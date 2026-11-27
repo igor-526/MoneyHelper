@@ -7,7 +7,7 @@ import { CategorySelect } from "@/features/categories/CategorySelect";
 import { useCategories } from "@/features/categories/useCategories";
 import { useWallets } from "@/features/wallets/useWallets";
 import { WalletRateCard } from "@/features/wallets/WalletRateCard";
-import { EmptyState, toLocalDateTime, useCurrencies, useIsMobile } from "@/shared/ui";
+import { EmptyState, Icon, toLocalDateTime, useCurrencies } from "@/shared/ui";
 import type { Transaction } from "./Transaction";
 import type { OperationFiltersState } from "./operationFilters";
 import type { TransactionKind } from "./operationKinds";
@@ -37,7 +37,6 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
     setPage(1); // любая смена фильтров сбрасывает пагинацию на первую страницу
   }
   const [formState, setFormState] = useState<FormState>({ open: false });
-  const isMobile = useIsMobile();
   const workspace = useCurrentWorkspace();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get("tab");
@@ -59,6 +58,10 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
     clearSelection();
   }
   const toggleSelection = (id: string) => {
+    if (selected.length === 1 && selected[0] === id) {
+      clearSelection();
+      return;
+    }
     setSelectionMode(true);
     setSelected((ids) => (ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]));
   };
@@ -158,29 +161,44 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
             <Flex gap={8} align="center" wrap>
               <Typography.Text role="status">Выбрано: {selected.length}</Typography.Text>
               <Button
+                aria-label="Перенести"
+                title="Перенести"
+                icon={<Icon name="folder-input" />}
                 disabled={!selected.length || batch.isPending}
                 onClick={() => setAction("move")}
-              >
-                Перенести
-              </Button>
+              />
               <Button
+                aria-label="Удалить"
+                title="Удалить"
+                icon={<Icon name="trash-2" />}
                 danger
                 disabled={!selected.length || batch.isPending}
                 onClick={() => setAction("delete")}
-              >
-                Удалить
-              </Button>
-              <Button disabled={batch.isPending} onClick={clearSelection}>
-                Отменить выбор
-              </Button>
+              />
+              <Button
+                aria-label="Отменить выбор"
+                title="Отменить выбор"
+                icon={<Icon name="x" />}
+                disabled={batch.isPending}
+                onClick={clearSelection}
+              />
             </Flex>
           ) : (
             <Flex gap={8} wrap>
-              <Button type="primary" block={isMobile} onClick={openCreate}>
-                Добавить
-              </Button>
+              <Button
+                aria-label="Добавить"
+                title="Добавить"
+                icon={<Icon name="plus" />}
+                type="primary"
+                onClick={openCreate}
+              />
               {items.some((item) => !item.linked_expense_id) ? (
-                <Button onClick={() => setSelectionMode(true)}>Выбрать операции</Button>
+                <Button
+                  aria-label="Выбрать операции"
+                  title="Выбрать операции"
+                  icon={<Icon name="list-checks" />}
+                  onClick={() => setSelectionMode(true)}
+                />
               ) : null}
             </Flex>
           )}

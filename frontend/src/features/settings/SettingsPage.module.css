@@ -1,0 +1,19 @@
+.actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.actions > button {
+  gap: 4px;
+  padding-inline: 4px;
+  font-size: 0.875rem;
+  line-height: 1.2;
+  white-space: normal;
+}
+
+.theme {
+  grid-area: 2 / 2;
+  align-self: start;
+  min-inline-size: 0;
+}

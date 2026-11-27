@@ -1,4 +1,5 @@
-import { Button } from "antd";
+import { Button, Modal } from "antd";
+import { useState } from "react";
 import { Icon } from "@/shared/ui";
 import { useLogout } from "./useLogout";
 
@@ -8,17 +9,28 @@ import { useLogout } from "./useLogout";
  * навигация здесь гонялась бы с реактивным редиректом `RequireAuth` за тем, что окажется в `state.from`.
  */
 export function LogoutButton() {
+  const [confirming, setConfirming] = useState(false);
   const logout = useLogout();
 
   return (
-    <Button
-      block
-      danger
-      icon={<Icon name="log-out" />}
-      loading={logout.isPending}
-      onClick={() => logout.mutate()}
-    >
-      Выйти
-    </Button>
+    <>
+      <Button block danger icon={<Icon name="log-out" />} onClick={() => setConfirming(true)}>
+        Выйти
+      </Button>
+      <Modal
+        open={confirming}
+        title="Выйти из аккаунта?"
+        okText="Выйти"
+        cancelText="Отмена"
+        okButtonProps={{ danger: true }}
+        cancelButtonProps={{ disabled: logout.isPending }}
+        closable={!logout.isPending}
+        keyboard={!logout.isPending}
+        mask={{ closable: !logout.isPending }}
+        confirmLoading={logout.isPending}
+        onOk={() => logout.mutate()}
+        onCancel={() => setConfirming(false)}
+      />
+    </>
   );
 }

@@ -14,6 +14,7 @@ import {
   Download,
   Ellipsis,
   Film,
+  FolderInput,
   Funnel,
   Gamepad2,
   Gift,
@@ -22,6 +23,7 @@ import {
   House,
   Landmark,
   Laptop,
+  ListChecks,
   LogOut,
   type LucideIcon,
   MapPin,
@@ -30,6 +32,7 @@ import {
   Pencil,
   PiggyBank,
   Plane,
+  Plus,
   Settings,
   Share,
   Shirt,
@@ -45,6 +48,7 @@ import {
   Wallet,
   WifiOff,
   Wine,
+  X,
   Zap,
 } from "lucide-react";
 
@@ -102,6 +106,10 @@ const UI_ICONS: Record<string, LucideIcon> = {
   "trash-2": Trash2,
   share: Share,
   "wifi-off": WifiOff,
+  "folder-input": FolderInput,
+  "list-checks": ListChecks,
+  plus: Plus,
+  x: X,
 };
 
 /**

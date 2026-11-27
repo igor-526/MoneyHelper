@@ -1,19 +1,19 @@
-import { Button, Flex, Popconfirm, Tag, Typography } from "antd";
-import { useState } from "react";
-import { useCurrencies } from "@/shared/ui";
+import { Button, Card, Flex, Popconfirm, Tag, theme, Tooltip } from "antd";
+import { type ReactNode, useState } from "react";
+import { Icon, useCurrencies } from "@/shared/ui";
 import { useCurrentWorkspaceId } from "./WorkspaceContext";
 import { useWorkspaceActions } from "./WorkspaceActionsContext";
 import { WorkspaceForm } from "./WorkspaceForm";
 import type { Workspace } from "./Workspace";
 import { useDeleteWorkspace } from "./useDeleteWorkspace";
 import { useWorkspaces } from "./useWorkspaces";
+import styles from "./WorkspacesSection.module.css";
 
 interface FormState {
   open: boolean;
   workspace?: Workspace;
 }
 
-/** Строка одного воркспейса: переключение/переименование/удаление. Сама владеет удалением (образец `WalletCard`). */
 function WorkspaceRow({
   workspace,
   isCurrent,
@@ -23,21 +23,49 @@ function WorkspaceRow({
   isCurrent: boolean;
   onEdit: (workspace: Workspace) => void;
 }) {
+  const { token } = theme.useToken();
   const { switchWorkspace } = useWorkspaceActions();
   const deleteWorkspace = useDeleteWorkspace();
   const { data: currencies } = useCurrencies();
   const currency = currencies?.find((item) => item.id === workspace.currency_id);
+  const identity = (
+    <span className={styles.identity}>
+      <span className={styles.name} title={workspace.name}>
+        {workspace.name}
+      </span>
+      {currency ? <Tag style={{ marginInlineEnd: 0 }}>{currency.code}</Tag> : null}
+    </span>
+  );
 
   return (
-    <Flex align="center" gap={8} wrap>
-      <Typography.Text strong={isCurrent}>{workspace.name}</Typography.Text>
-      {currency ? <Tag>{currency.code}</Tag> : null}
-      {isCurrent ? <Tag color="blue">текущий</Tag> : null}
-      <Flex gap={8} wrap style={{ marginLeft: "auto" }}>
-        {isCurrent ? null : (
-          <Button onClick={() => switchWorkspace(workspace.id)}>Переключить</Button>
+    <Card
+      size="small"
+      role="group"
+      aria-label={workspace.name}
+      aria-current={isCurrent ? "true" : undefined}
+      style={{ borderColor: isCurrent ? token.colorPrimary : undefined }}
+      styles={{ body: { paddingBlock: 4, paddingInline: 8 } }}
+    >
+      <Flex align="center" gap={4}>
+        {isCurrent ? (
+          <div className={styles.current}>{identity}</div>
+        ) : (
+          <Button
+            type="text"
+            className={styles.switch}
+            onClick={() => switchWorkspace(workspace.id)}
+          >
+            {identity}
+          </Button>
         )}
-        <Button onClick={() => onEdit(workspace)}>Переименовать</Button>
+        <Tooltip title="Переименовать">
+          <Button
+            type="text"
+            aria-label="Переименовать"
+            icon={<Icon name="pencil" size={16} />}
+            onClick={() => onEdit(workspace)}
+          />
+        </Tooltip>
         <Popconfirm
           title={`Удалить воркспейс «${workspace.name}»? Все его кошельки, категории и операции будут удалены.`}
           okText="Удалить"
@@ -45,17 +73,22 @@ function WorkspaceRow({
           cancelText="Отмена"
           onConfirm={() => deleteWorkspace.mutate(workspace.id)}
         >
-          <Button danger loading={deleteWorkspace.isPending}>
-            Удалить
-          </Button>
+          <Button
+            type="text"
+            danger
+            aria-label="Удалить"
+            title="Удалить"
+            icon={<Icon name="trash-2" size={16} />}
+            loading={deleteWorkspace.isPending}
+          />
         </Popconfirm>
       </Flex>
-    </Flex>
+    </Card>
   );
 }
 
 /** Секция управления воркспейсами в «Настройках»: переключение, создание, переименование, удаление. */
-export function WorkspacesSection() {
+export function WorkspacesSection({ actions }: { actions?: ReactNode }) {
   const workspacesQuery = useWorkspaces();
   const currentWorkspaceId = useCurrentWorkspaceId();
   const [formState, setFormState] = useState<FormState>({ open: false });
@@ -78,9 +111,10 @@ export function WorkspacesSection() {
           />
         ))}
       </Flex>
-      <Button onClick={openCreate} style={{ alignSelf: "flex-start" }}>
-        Создать воркспейс
-      </Button>
+      <div className={styles.actions}>
+        <Button onClick={openCreate}>Создать воркспейс</Button>
+        {actions}
+      </div>
       <WorkspaceForm open={formState.open} workspace={formState.workspace} onClose={closeForm} />
     </Flex>
   );

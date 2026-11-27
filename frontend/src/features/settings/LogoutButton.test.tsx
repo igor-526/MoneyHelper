@@ -1,19 +1,44 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api";
 import { FakeApiClient } from "@/test/FakeApiClient";
 import { renderApp } from "@/test/renderApp";
 import { withSession } from "@/test/session";
 
+vi.mock(import("@/shared/ui/theme/tokens"), async (importOriginal) => {
+  const tokens = await importOriginal();
+  return { ...tokens, APP_TOKENS: { ...tokens.APP_TOKENS, motion: false } };
+});
+
+async function confirmLogout() {
+  await userEvent.click(screen.getByRole("button", { name: "Выйти" }));
+  const dialog = await screen.findByRole("dialog", { name: "Выйти из аккаунта?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Выйти" }));
+}
+
 describe("LogoutButton", () => {
+  it("отмена закрывает модальное окно без запроса на выход", async () => {
+    const api = new FakeApiClient(withSession(() => undefined));
+    renderApp({ apiClient: api, path: "/settings" });
+    await screen.findByRole("heading", { name: "Настройки" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Выйти" }));
+    const dialog = await screen.findByRole("dialog", { name: "Выйти из аккаунта?" });
+    expect(api.requests.some((request) => request.path === "/api/auth/logout")).toBe(false);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Отмена" }));
+
+    await waitFor(() => expect(dialog).not.toBeVisible());
+    expect(api.requests.some((request) => request.path === "/api/auth/logout")).toBe(false);
+  });
+
   it("сбрасывает сессию и переводит на /login", async () => {
     const api = new FakeApiClient(withSession(() => undefined));
 
     renderApp({ apiClient: api, path: "/settings" });
     await screen.findByRole("heading", { name: "Настройки" });
 
-    await userEvent.click(screen.getByRole("button", { name: "Выйти" }));
+    await confirmLogout();
 
     expect(await screen.findByRole("heading", { name: "Вход" })).toBeInTheDocument();
   });
@@ -30,7 +55,7 @@ describe("LogoutButton", () => {
     renderApp({ apiClient: api, path: "/settings" });
     await screen.findByRole("heading", { name: "Настройки" });
 
-    await userEvent.click(screen.getByRole("button", { name: "Выйти" }));
+    await confirmLogout();
 
     expect(await screen.findByRole("heading", { name: "Вход" })).toBeInTheDocument();
   });
@@ -40,7 +65,7 @@ describe("LogoutButton", () => {
 
     renderApp({ apiClient: api, path: "/settings" });
     await screen.findByRole("heading", { name: "Настройки" });
-    await userEvent.click(screen.getByRole("button", { name: "Выйти" }));
+    await confirmLogout();
     await screen.findByRole("heading", { name: "Вход" });
 
     // Повторный заход на защищённую страницу тоже ведёт на /login (сессии больше нет).

@@ -16,8 +16,13 @@ export function InstallSection() {
 
   if (canInstall) {
     return (
-      <Button block type="primary" icon={<Icon name="download" />} onClick={handleInstall}>
-        Установить приложение
+      <Button
+        block
+        type="primary"
+        icon={<Icon name="download" size={16} />}
+        onClick={handleInstall}
+      >
+        Установить
       </Button>
     );
   }

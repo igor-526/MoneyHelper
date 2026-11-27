@@ -1,15 +1,22 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api";
 import { FakeApiClient } from "@/test/FakeApiClient";
 import { renderApp } from "@/test/renderApp";
 import { withSession } from "@/test/session";
 
+vi.mock(import("@/shared/ui/theme/tokens"), async (importOriginal) => {
+  const tokens = await importOriginal();
+  return { ...tokens, APP_TOKENS: { ...tokens.APP_TOKENS, motion: false } };
+});
+
 async function fillAndSubmit(current: string, next: string) {
-  await userEvent.type(screen.getByLabelText("Текущий пароль"), current);
-  await userEvent.type(screen.getByLabelText("Новый пароль"), next);
   await userEvent.click(screen.getByRole("button", { name: "Сменить пароль" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Смена пароля" }));
+  await userEvent.type(dialog.getByLabelText("Текущий пароль"), current);
+  await userEvent.type(dialog.getByLabelText("Новый пароль"), next);
+  await userEvent.click(dialog.getByRole("button", { name: "Сменить пароль" }));
 }
 
 describe("ChangePasswordForm", () => {
@@ -18,14 +25,18 @@ describe("ChangePasswordForm", () => {
 
     renderApp({ apiClient: api, path: "/settings" });
     await screen.findByRole("heading", { name: "Настройки" });
+    expect(screen.queryByLabelText("Текущий пароль")).not.toBeInTheDocument();
 
     await fillAndSubmit("correct-horse-battery", "new-password-1");
 
     expect(await screen.findByText("Пароль изменён")).toBeInTheDocument();
-    expect(screen.getByLabelText("Текущий пароль")).toHaveValue("");
-    expect(screen.getByLabelText("Новый пароль")).toHaveValue("");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     // Сессия осталась активной: защищённая страница по-прежнему доступна.
     expect(screen.getByRole("heading", { name: "Настройки" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Сменить пароль" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Смена пароля" }));
+    expect(dialog.getByLabelText("Текущий пароль")).toHaveValue("");
+    expect(dialog.getByLabelText("Новый пароль")).toHaveValue("");
   });
 
   it("неверный текущий пароль показывается у поля, а не «Сессия истекла»", async () => {

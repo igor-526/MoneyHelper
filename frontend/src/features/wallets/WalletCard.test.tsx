@@ -55,6 +55,19 @@ describe("WalletCard", () => {
     expect(screen.queryByText("USD")).not.toBeInTheDocument();
   });
 
+  it("действия карточки представлены подписанными иконками без видимого текста", () => {
+    const { wrapper } = setup(() => undefined);
+    render(<WalletCard wallet={WALLET} currencyCode="USD" onEdit={vi.fn()} />, { wrapper });
+
+    const editButton = screen.getByRole("button", { name: "Редактировать" });
+    const deleteButton = screen.getByRole("button", { name: "Удалить" });
+
+    expect(editButton.querySelector('[data-icon="pencil"]')).toBeInTheDocument();
+    expect(deleteButton.querySelector('[data-icon="trash-2"]')).toBeInTheDocument();
+    expect(editButton).toHaveTextContent(/^$/);
+    expect(deleteButton).toHaveTextContent(/^$/);
+  });
+
   it("нажатие «Редактировать» вызывает onEdit с этим кошельком", async () => {
     const { wrapper } = setup(() => undefined);
     const onEdit = vi.fn();

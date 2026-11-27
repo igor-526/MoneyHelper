@@ -35,7 +35,7 @@ describe("InstallSection", () => {
   it("показывает кнопку установки, когда установка доступна", async () => {
     const install = vi.fn(async () => true);
     renderSection({ canInstall: true, install });
-    await userEvent.click(screen.getByRole("button", { name: /Установить приложение/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Установить" }));
     expect(install).toHaveBeenCalledTimes(1);
   });
 
@@ -51,7 +51,7 @@ describe("InstallSection", () => {
 
   it("ошибка установки не остаётся молчаливой: показывается toast", async () => {
     renderSection({ canInstall: true, install: async () => Promise.reject(new Error("fail")) });
-    await userEvent.click(screen.getByRole("button", { name: /Установить приложение/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Установить" }));
     expect(await screen.findByText("Не удалось открыть установку приложения")).toBeInTheDocument();
   });
 

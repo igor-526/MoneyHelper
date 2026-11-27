@@ -1,4 +1,4 @@
-import { Button, Card, Flex, Popconfirm, Tag, Typography } from "antd";
+import { Button, Card, Flex, Popconfirm, Tag, Tooltip, Typography } from "antd";
 import { Icon } from "@/shared/ui";
 import type { Wallet } from "./Wallet";
 import { useDeleteWallet } from "./useDeleteWallet";
@@ -15,29 +15,39 @@ export function WalletCard({ wallet, currencyCode, onEdit }: WalletCardProps) {
   const deleteWallet = useDeleteWallet();
 
   return (
-    <Card>
-      <Flex vertical gap={12}>
-        <Flex align="center" gap={8}>
-          <Icon name={wallet.icon} />
-          <Typography.Text strong>{wallet.name}</Typography.Text>
-        </Flex>
+    <Card size="small" styles={{ body: { paddingBlock: 4 } }}>
+      <Flex align="center" gap={8}>
+        <Icon name={wallet.icon} />
+        <Typography.Text strong ellipsis title={wallet.name} style={{ flex: 1, minWidth: 0 }}>
+          {wallet.name}
+        </Typography.Text>
         {currencyCode !== undefined ? (
-          <Tag style={{ alignSelf: "flex-start" }}>{currencyCode}</Tag>
+          <Tag style={{ marginInlineEnd: 0 }}>{currencyCode}</Tag>
         ) : null}
-        <Flex gap={8}>
-          <Button onClick={() => onEdit(wallet)}>Редактировать</Button>
-          <Popconfirm
-            title={`Удалить кошелёк «${wallet.name}»?`}
-            okText="Удалить"
-            okType="danger"
-            cancelText="Отмена"
-            onConfirm={() => deleteWallet.mutate(wallet.id)}
-          >
-            <Button danger loading={deleteWallet.isPending}>
-              Удалить
-            </Button>
-          </Popconfirm>
-        </Flex>
+        <Tooltip title="Редактировать">
+          <Button
+            aria-label="Редактировать"
+            icon={<Icon name="pencil" size={16} />}
+            type="text"
+            onClick={() => onEdit(wallet)}
+          />
+        </Tooltip>
+        <Popconfirm
+          title={`Удалить кошелёк «${wallet.name}»?`}
+          okText="Удалить"
+          okType="danger"
+          cancelText="Отмена"
+          onConfirm={() => deleteWallet.mutate(wallet.id)}
+        >
+          <Button
+            aria-label="Удалить"
+            title="Удалить"
+            icon={<Icon name="trash-2" size={16} />}
+            type="text"
+            danger
+            loading={deleteWallet.isPending}
+          />
+        </Popconfirm>
       </Flex>
     </Card>
   );

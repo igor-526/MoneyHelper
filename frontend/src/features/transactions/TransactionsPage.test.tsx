@@ -444,7 +444,10 @@ describe("TransactionsPage", () => {
     render(<TransactionsPage />, { wrapper });
     await screen.findByText("Зарплата");
 
-    await userEvent.click(screen.getByRole("button", { name: "Добавить" }));
+    const add = screen.getByRole("button", { name: "Добавить" });
+    expect(add).toHaveTextContent(/^$/);
+    expect(add.querySelector('[data-icon="plus"]')).toBeInTheDocument();
+    await userEvent.click(add);
 
     expect(await screen.findByText("Создать пополнение")).toBeInTheDocument();
   });
@@ -720,6 +723,44 @@ it("открывает связанный расход из списка авт�
   expect(await screen.findByRole("dialog", { name: "Редактировать расход" })).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: "Расход" })).toHaveAttribute("aria-selected", "true");
   expect(api.requests.find((request) => request.path === `${EXPENSES_PATH}/linked`)).toBeTruthy();
+});
+
+it("иконки управляют выбором, а снятие последней отметки возвращает обычный режим", async () => {
+  const expenses = [...EXPENSES, operation("e2", "c2", [{ currency_id: "cur1", amount: "9.00" }])];
+  const { wrapper } = setup(defaultHandler({ expenses }), "/transactions?tab=expense");
+  render(<TransactionsPage />, { wrapper });
+
+  const enterSelection = await screen.findByRole("button", { name: "Выбрать операции" });
+  expect(enterSelection).toHaveTextContent(/^$/);
+  expect(enterSelection.querySelector('[data-icon="list-checks"]')).toBeInTheDocument();
+  await userEvent.click(enterSelection);
+
+  const move = screen.getByRole("button", { name: "Перенести" });
+  const remove = screen.getByRole("button", { name: "Удалить" });
+  const cancel = screen.getByRole("button", { name: "Отменить выбор" });
+  expect(move).toHaveTextContent(/^$/);
+  expect(remove).toHaveTextContent(/^$/);
+  expect(cancel).toHaveTextContent(/^$/);
+  expect(move).toBeDisabled();
+  expect(remove).toBeDisabled();
+  await userEvent.click(cancel);
+  await userEvent.click(screen.getByRole("button", { name: "Выбрать операции" }));
+
+  const first = screen.getByText("5.00 USD").closest('[role="button"]')!;
+  const second = screen.getByText("9.00 USD").closest('[role="button"]')!;
+  await userEvent.click(first);
+  await userEvent.click(second);
+  await userEvent.click(first);
+  expect(screen.getByText("Выбрано: 1")).toBeInTheDocument();
+  expect(second).toHaveAttribute("aria-pressed", "true");
+
+  await userEvent.click(second);
+  expect(screen.queryByText(/Выбрано:/)).not.toBeInTheDocument();
+  expect(second).not.toHaveAttribute("aria-pressed");
+  expect(screen.getByRole("button", { name: "Добавить" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Выбрать операции" })).toBeInTheDocument();
+  await userEvent.click(second);
+  expect(await screen.findByRole("dialog", { name: "Редактировать расход" })).toBeInTheDocument();
 });
 
 it("удержание выбирает операцию, а массовое удаление требует подтверждения", async () => {

@@ -1,4 +1,5 @@
-import { Button, Form, Input } from "antd";
+import { Button, Form, Input, Modal } from "antd";
+import { useState } from "react";
 import { applyFieldErrors, resolveErrorMessage, toApiError } from "@/shared/errors";
 import { useToast } from "@/shared/ui";
 import { useChangePassword } from "./useChangePassword";
@@ -11,6 +12,7 @@ interface ChangePasswordFormValues {
 const KNOWN_FIELDS = ["current_password", "new_password"] as const;
 
 export function ChangePasswordForm() {
+  const [open, setOpen] = useState(false);
   const [form] = Form.useForm<ChangePasswordFormValues>();
   const changePassword = useChangePassword();
   const toast = useToast();
@@ -19,7 +21,7 @@ export function ChangePasswordForm() {
     changePassword.mutate(values, {
       onSuccess: () => {
         toast.success("Пароль изменён");
-        form.resetFields();
+        setOpen(false);
       },
       onError: (submitError) => {
         const apiError = toApiError(submitError);
@@ -42,27 +44,49 @@ export function ChangePasswordForm() {
   };
 
   return (
-    <Form form={form} layout="vertical" onFinish={handleSubmit} disabled={changePassword.isPending}>
-      <Form.Item
-        name="current_password"
-        label="Текущий пароль"
-        rules={[{ required: true, message: "Введите текущий пароль" }]}
+    <>
+      <Button block onClick={() => setOpen(true)}>
+        Сменить пароль
+      </Button>
+      <Modal
+        title="Смена пароля"
+        open={open}
+        onCancel={() => setOpen(false)}
+        footer={null}
+        destroyOnHidden
+        closable={!changePassword.isPending}
+        keyboard={!changePassword.isPending}
+        mask={{ closable: !changePassword.isPending }}
       >
-        <Input.Password autoComplete="current-password" />
-      </Form.Item>
-      <Form.Item
-        name="new_password"
-        label="Новый пароль"
-        extra="Не менее 8 символов"
-        rules={[{ required: true, min: 8, message: "Пароль должен быть не короче 8 символов" }]}
-      >
-        <Input.Password autoComplete="new-password" />
-      </Form.Item>
-      <Form.Item style={{ marginBottom: 0 }}>
-        <Button type="primary" htmlType="submit" loading={changePassword.isPending}>
-          Сменить пароль
-        </Button>
-      </Form.Item>
-    </Form>
+        <Form
+          form={form}
+          layout="vertical"
+          onFinish={handleSubmit}
+          disabled={changePassword.isPending}
+          clearOnDestroy
+        >
+          <Form.Item
+            name="current_password"
+            label="Текущий пароль"
+            rules={[{ required: true, message: "Введите текущий пароль" }]}
+          >
+            <Input.Password autoComplete="current-password" />
+          </Form.Item>
+          <Form.Item
+            name="new_password"
+            label="Новый пароль"
+            extra="Не менее 8 символов"
+            rules={[{ required: true, min: 8, message: "Пароль должен быть не короче 8 символов" }]}
+          >
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+          <Form.Item style={{ marginBottom: 0 }}>
+            <Button type="primary" htmlType="submit" loading={changePassword.isPending}>
+              Сменить пароль
+            </Button>
+          </Form.Item>
+        </Form>
+      </Modal>
+    </>
   );
 }

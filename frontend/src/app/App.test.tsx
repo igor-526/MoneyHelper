@@ -28,14 +28,14 @@ describe("маршруты", () => {
     expect(await screen.findByRole("heading", { name: "Настройки" })).toBeInTheDocument();
   });
 
-  it("блок «Категории» на странице настроек виден и ссылка ведёт на /categories", async () => {
+  it("кнопка «Категории» в настройках ведёт на /categories", async () => {
     renderApp({
       apiClient: new FakeApiClient(withSession(withWallets)),
       path: "/settings",
     });
     await screen.findByRole("heading", { name: "Настройки" });
 
-    await userEvent.click(screen.getByRole("link", { name: "Открыть" }));
+    await userEvent.click(screen.getByRole("button", { name: "Категории" }));
 
     expect(await screen.findByRole("heading", { name: "Категории" })).toBeInTheDocument();
   });

@@ -67,37 +67,34 @@ function setup(handler: FakeHandler, switchWorkspace: (id: string) => void = vi.
 }
 
 describe("WorkspacesSection", () => {
-  it("текущий воркспейс помечен тегом и без кнопки «Переключить»", async () => {
+  it("текущий воркспейс выделен рамкой и без кнопки переключения", async () => {
     const { wrapper } = setup(handle(WORKSPACES_PAGE));
     render(<WorkspacesSection />, { wrapper });
 
-    await screen.findByText("Личное");
-    const currentRow = screen.getByText("Личное").closest("div.ant-flex") as HTMLElement;
-    expect(within(currentRow).getByText("текущий")).toBeInTheDocument();
-    expect(
-      within(currentRow).queryByRole("button", { name: "Переключить" }),
-    ).not.toBeInTheDocument();
+    const currentRow = await screen.findByRole("group", { name: "Личное" });
+    expect(currentRow).toHaveAttribute("aria-current", "true");
+    expect(currentRow.style.borderColor).toBeTruthy();
+    expect(within(currentRow).queryByRole("button", { name: /Личное/ })).not.toBeInTheDocument();
   });
 
   it("у каждого воркспейса показан код его валюты", async () => {
     const { wrapper } = setup(handle(WORKSPACES_PAGE));
     render(<WorkspacesSection />, { wrapper });
 
-    await screen.findByText("Личное");
-    const first = screen.getByText("Личное").closest("div.ant-flex") as HTMLElement;
-    const second = screen.getByText("Поездка в Китай").closest("div.ant-flex") as HTMLElement;
+    const first = await screen.findByRole("group", { name: "Личное" });
+    const second = screen.getByRole("group", { name: "Поездка в Китай" });
     expect(await within(first).findByText("RUB")).toBeInTheDocument();
     expect(await within(second).findByText("CNY")).toBeInTheDocument();
   });
 
-  it("кнопка «Переключить» у не текущего воркспейса вызывает switchWorkspace", async () => {
+  it("нажатие на неактивный воркспейс вызывает switchWorkspace", async () => {
     const switchWorkspace = vi.fn();
     const { wrapper } = setup(handle(WORKSPACES_PAGE), switchWorkspace);
     render(<WorkspacesSection />, { wrapper });
 
-    await screen.findByText("Поездка в Китай");
-    const row = screen.getByText("Поездка в Китай").closest("div.ant-flex") as HTMLElement;
-    await userEvent.click(within(row).getByRole("button", { name: "Переключить" }));
+    const row = await screen.findByRole("group", { name: "Поездка в Китай" });
+    expect(row).not.toHaveAttribute("aria-current");
+    await userEvent.click(within(row).getByRole("button", { name: /Поездка в Китай/ }));
 
     expect(switchWorkspace).toHaveBeenCalledWith("2");
   });
@@ -113,22 +110,23 @@ describe("WorkspacesSection", () => {
   });
 
   it("«Переименовать» открывает форму с предзаполненным названием", async () => {
-    const { wrapper } = setup(handle(WORKSPACES_PAGE));
+    const switchWorkspace = vi.fn();
+    const { wrapper } = setup(handle(WORKSPACES_PAGE), switchWorkspace);
     render(<WorkspacesSection />, { wrapper });
-    await screen.findByText("Личное");
 
-    const row = screen.getByText("Личное").closest("div.ant-flex") as HTMLElement;
+    const row = await screen.findByRole("group", { name: "Поездка в Китай" });
     await userEvent.click(within(row).getByRole("button", { name: "Переименовать" }));
 
-    expect(await screen.findByLabelText("Название")).toHaveValue("Личное");
+    expect(await screen.findByLabelText("Название")).toHaveValue("Поездка в Китай");
+    expect(switchWorkspace).not.toHaveBeenCalled();
   });
 
   it("подтверждение в Popconfirm вызывает DELETE /api/workspaces/{id}", async () => {
-    const { api, wrapper } = setup(handle(WORKSPACES_PAGE));
+    const switchWorkspace = vi.fn();
+    const { api, wrapper } = setup(handle(WORKSPACES_PAGE), switchWorkspace);
     render(<WorkspacesSection />, { wrapper });
-    await screen.findByText("Поездка в Китай");
 
-    const row = screen.getByText("Поездка в Китай").closest("div.ant-flex") as HTMLElement;
+    const row = await screen.findByRole("group", { name: "Поездка в Китай" });
     await userEvent.click(within(row).getByRole("button", { name: "Удалить" }));
     const popup = await screen.findByRole("tooltip");
     await userEvent.click(within(popup).getByRole("button", { name: "Удалить" }));
@@ -138,5 +136,6 @@ describe("WorkspacesSection", () => {
         api.requests.some((r) => r.method === "DELETE" && r.path === "/api/workspaces/2"),
       ).toBe(true),
     );
+    expect(switchWorkspace).not.toHaveBeenCalled();
   });
 });
