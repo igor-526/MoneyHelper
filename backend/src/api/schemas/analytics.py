@@ -64,3 +64,4 @@ class ExchangeRateHistoryOut(BaseModel):
     base_currency_id: UUID
     quote_currency_id: UUID
     points: list[ExchangeRatePointOut]
+    wallet_points: dict[UUID, list[ExchangeRatePointOut]]

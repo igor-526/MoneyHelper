@@ -37,6 +37,10 @@ async def get_exchange_rate_history(
         base_currency_id=history.base_currency_id,
         quote_currency_id=history.quote_currency_id,
         points=[ExchangeRatePointOut(date=point.date, rate=point.rate) for point in history.points],
+        wallet_points={
+            wallet_id: [ExchangeRatePointOut(date=point.date, rate=point.rate) for point in points]
+            for wallet_id, points in history.wallet_points.items()
+        },
     )
 
 

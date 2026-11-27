@@ -1,15 +1,16 @@
 import { Flex, theme, Typography } from "antd";
+import { Fragment } from "react";
+import { CategoryPath } from "@/features/categories/CategoryPath";
 import { formatAmount, Icon } from "@/shared/ui";
-import { type CategoryRow, shareOf } from "./categoryRows";
+import { type CategoryGroup, type CategoryRow, shareOf } from "./categoryRows";
 
 export interface CategoryListProps {
-  rows: CategoryRow[];
+  groups: CategoryGroup[];
   total: string;
   currencyCode: string;
 }
 
-/** Первая строка — «По всем категориям» (итог), далее категории в порядке `rows`. */
-export function CategoryList({ rows, total, currencyCode }: CategoryListProps) {
+export function CategoryList({ groups, total, currencyCode }: CategoryListProps) {
   const { token } = theme.useToken();
   const rowStyle = {
     padding: `${token.paddingSM}px 0`,
@@ -24,20 +25,62 @@ export function CategoryList({ rows, total, currencyCode }: CategoryListProps) {
           {formatAmount(total)} {currencyCode}
         </Typography.Text>
       </Flex>
-      {rows.map((row) => (
-        <Flex key={row.id} role="listitem" justify="space-between" gap={8} style={rowStyle}>
-          <Flex align="center" gap={8} style={{ minWidth: 0 }}>
-            {row.icon ? <Icon name={row.icon} /> : null}
-            <Typography.Text ellipsis>{row.name}</Typography.Text>
-          </Flex>
-          <Flex vertical align="flex-end">
-            <Typography.Text>
-              {formatAmount(row.amount)} {currencyCode}
-            </Typography.Text>
-            <Typography.Text type="secondary">{shareOf(row, total).toFixed(1)}%</Typography.Text>
-          </Flex>
-        </Flex>
+      {groups.map((group) => (
+        <Fragment key={group.id}>
+          <CategoryListRow row={group} total={total} currencyCode={currencyCode} />
+          {group.descendants.map((row) => (
+            <CategoryListRow
+              key={row.id}
+              row={row}
+              total={total}
+              currencyCode={currencyCode}
+              path={row.path}
+            />
+          ))}
+        </Fragment>
       ))}
+    </Flex>
+  );
+}
+
+function CategoryListRow({
+  row,
+  total,
+  currencyCode,
+  path,
+}: {
+  row: CategoryRow;
+  total: string;
+  currencyCode: string;
+  path?: string[];
+}) {
+  const { token } = theme.useToken();
+
+  return (
+    <Flex
+      role="listitem"
+      justify="space-between"
+      gap={8}
+      style={{
+        paddingBlock: token.paddingSM,
+        paddingInlineStart: path ? token.paddingLG : 0,
+        borderBottom: `1px solid ${token.colorBorderSecondary}`,
+      }}
+    >
+      <Flex align="center" gap={8} style={{ minWidth: 0 }}>
+        {row.icon ? (
+          <span style={{ display: "flex", flexShrink: 0 }}>
+            <Icon name={row.icon} />
+          </span>
+        ) : null}
+        <CategoryPath path={path ?? [row.name]} />
+      </Flex>
+      <Flex vertical align="flex-end" style={{ flexShrink: 0 }}>
+        <Typography.Text>
+          {formatAmount(row.amount)} {currencyCode}
+        </Typography.Text>
+        <Typography.Text type="secondary">{shareOf(row, total).toFixed(1)}%</Typography.Text>
+      </Flex>
     </Flex>
   );
 }

@@ -71,15 +71,19 @@ async def test_auto_topup_lifecycle_and_analytics() -> None:
     rates_params = {"currency_id": str(cny.id)}
     rates = client.get(rates_url, params=rates_params)
     assert rates.json()["points"] == [{"date": "2026-01-15", "rate": "12.0000000000"}]
+    assert rates.json()["wallet_points"] == {wallet_id: rates.json()["points"]}
     analytics = client.get(f"{root}/analytics", params={"group_by": "wallet", "include_excluded": "true"})
     assert analytics.json()["buckets"] == [{"group_key": wallet_id, "income": "0.00", "expense": "36.00"}]
 
     excluded = {**payload, "auto_topup_amount": "42", "exclude_from_analytics": True}
     assert client.put(expense_url, json=excluded).status_code == 200
     assert client.get(topup_url).json()["exclude_from_analytics"] is True
-    assert client.get(rates_url, params=rates_params).json()["points"] == []
+    excluded_rates = client.get(rates_url, params=rates_params).json()
+    assert excluded_rates["points"] == []
+    assert excluded_rates["wallet_points"] == {}
     included = client.get(rates_url, params={**rates_params, "include_excluded": "true"})
     assert included.json()["points"] == [{"date": "2026-01-15", "rate": "14.0000000000"}]
+    assert included.json()["wallet_points"] == {wallet_id: included.json()["points"]}
     assert client.get(expense_url).json()["auto_topup_amount"] == "42"
     assert client.put(expense_url, json=payload).status_code == 200
     assert client.get(topup_url).status_code == 404

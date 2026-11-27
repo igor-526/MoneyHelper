@@ -146,6 +146,7 @@ async def test_exchange_rate_history_returns_daily_points() -> None:
         "base_currency_id": str(env.cny.id),
         "quote_currency_id": str(env.rub.id),
         "points": [{"date": "2026-01-15", "rate": "12.0000000000"}],
+        "wallet_points": {str(env.cny_wallet): [{"date": "2026-01-15", "rate": "12.0000000000"}]},
     }
 
 

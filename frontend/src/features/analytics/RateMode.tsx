@@ -51,6 +51,10 @@ function WorkspaceRateMode({
     currencies.find((currency) => currency.id === (query.data?.quote_currency_id ?? quoteId))
       ?.code ?? "…";
   const points = useMemo(() => query.data?.points ?? [], [query.data?.points]);
+  const series = wallets.flatMap((wallet) => {
+    const walletPoints = query.data?.wallet_points?.[wallet.id];
+    return walletPoints?.length ? [{ id: wallet.id, name: wallet.name, points: walletPoints }] : [];
+  });
   const stats = useMemo(() => rateStats(points), [points]);
   const isLoadingOptions = walletsPending || currenciesPending;
 
@@ -93,7 +97,7 @@ function WorkspaceRateMode({
       ) : points.length > 0 && selectedCurrency ? (
         <Flex vertical gap={16}>
           <ExchangeRateChart
-            points={points}
+            series={series}
             currencyCode={selectedCurrency.code}
             quoteCode={quoteCode}
           />

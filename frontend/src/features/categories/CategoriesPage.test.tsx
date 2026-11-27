@@ -60,7 +60,26 @@ describe("CategoriesPage", () => {
     expect(await screen.findByText("Зарплата")).toBeInTheDocument();
     expect(screen.getByText("Продукты")).toBeInTheDocument();
     const tags = document.querySelectorAll(".ant-tag");
-    expect(Array.from(tags).map((tag) => tag.textContent)).toEqual(["Доход", "Расход"]);
+    expect(Array.from(tags).map((tag) => tag.textContent)).toEqual(["Д", "Р"]);
+  });
+
+  it("показывает путь к подкатегории внутри её названия", async () => {
+    const { wrapper } = setup(() =>
+      categoriesPage([
+        ...CATEGORIES,
+        { ...CATEGORIES[1], id: "3", parent_id: "2", name: "Овощи" },
+        { ...CATEGORIES[1], id: "4", parent_id: "3", name: "Помидоры" },
+      ]),
+    );
+    render(<CategoriesPage />, { wrapper });
+
+    const child = await screen.findByTitle("Продукты / Овощи");
+    const grandchild = screen.getByTitle("Продукты / Овощи / Помидоры");
+    expect(child).toHaveTextContent("Продукты / Овощи");
+    expect(grandchild).toHaveTextContent("Продукты / Овощи / Помидоры");
+    expect(
+      child.compareDocumentPosition(grandchild) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("переключение фильтра меняет отображаемый набор и повторно запрашивает список с нужным type", async () => {
@@ -72,8 +91,7 @@ describe("CategoriesPage", () => {
     await screen.findByText("Зарплата");
     expect(screen.getByText("Продукты")).toBeInTheDocument();
 
-    // Радио-инпут `Segmented` скрыт (`pointer-events: none`), клик идёт по видимой подписи;
-    // текст «Доход» неоднозначен (есть ещё в теге карточки), поэтому область сужена до фильтра.
+    // Радио-инпут `Segmented` скрыт (`pointer-events: none`), клик идёт по видимой подписи.
     const filterGroup = screen.getByRole("radiogroup", { name: "Фильтр по типу" });
     await userEvent.click(within(filterGroup).getByText("Доход"));
 

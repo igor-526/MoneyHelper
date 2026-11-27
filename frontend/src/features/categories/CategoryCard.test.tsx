@@ -51,7 +51,7 @@ describe("CategoryCard", () => {
 
     expect(document.querySelector('[data-icon="banknote"]')).toBeInTheDocument();
     expect(screen.getByText("Зарплата")).toBeInTheDocument();
-    expect(screen.getByText("Доход")).toBeInTheDocument();
+    expect(screen.getByTitle("Доход")).toHaveTextContent("Д");
   });
 
   it("отображает иконку, название и индикатор типа «Расход»", () => {
@@ -60,7 +60,7 @@ describe("CategoryCard", () => {
 
     expect(document.querySelector('[data-icon="coins"]')).toBeInTheDocument();
     expect(screen.getByText("Продукты")).toBeInTheDocument();
-    expect(screen.getByText("Расход")).toBeInTheDocument();
+    expect(screen.getByTitle("Расход")).toHaveTextContent("Р");
   });
 
   it("нажатие «Редактировать» вызывает onEdit с этой категорией", async () => {
@@ -68,7 +68,10 @@ describe("CategoryCard", () => {
     const onEdit = vi.fn();
     render(<CategoryCard category={INCOME} onEdit={onEdit} />, { wrapper });
 
-    await userEvent.click(screen.getByRole("button", { name: "Редактировать" }));
+    const edit = screen.getByRole("button", { name: "Редактировать" });
+    expect(edit).toHaveTextContent(/^$/);
+    expect(edit.querySelector('[data-icon="pencil"]')).toBeInTheDocument();
+    await userEvent.click(edit);
 
     expect(onEdit).toHaveBeenCalledWith(INCOME);
   });
@@ -77,7 +80,10 @@ describe("CategoryCard", () => {
     const { api, wrapper } = setup(() => undefined);
     render(<CategoryCard category={INCOME} onEdit={vi.fn()} />, { wrapper });
 
-    await userEvent.click(screen.getByRole("button", { name: "Удалить" }));
+    const remove = screen.getByRole("button", { name: "Удалить" });
+    expect(remove).toHaveTextContent(/^$/);
+    expect(remove.querySelector('[data-icon="trash-2"]')).toBeInTheDocument();
+    await userEvent.click(remove);
     const popup = await screen.findByRole("tooltip");
     await userEvent.click(within(popup).getByRole("button", { name: "Удалить" }));
 

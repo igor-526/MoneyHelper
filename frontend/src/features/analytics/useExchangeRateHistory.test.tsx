@@ -12,7 +12,12 @@ const CURRENCY_ID = "20000000-0000-4000-8000-000000000001";
 
 function setup() {
   const api = new FakeApiClient(() =>
-    Promise.resolve({ base_currency_id: CURRENCY_ID, quote_currency_id: "rub", points: [] }),
+    Promise.resolve({
+      base_currency_id: CURRENCY_ID,
+      quote_currency_id: "rub",
+      points: [],
+      wallet_points: {},
+    }),
   );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   function wrapper({ children }: PropsWithChildren) {

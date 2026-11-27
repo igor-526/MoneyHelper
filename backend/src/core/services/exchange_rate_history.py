@@ -26,6 +26,7 @@ class ExchangeRateHistory:
     base_currency_id: UUID
     quote_currency_id: UUID
     points: tuple[ExchangeRatePoint, ...]
+    wallet_points: dict[UUID, tuple[ExchangeRatePoint, ...]]
 
 
 class ExchangeRateHistoryService:
@@ -73,23 +74,33 @@ class ExchangeRateHistoryService:
             workspace_id, date_from=date_from, date_to=date_to, include_excluded=include_excluded
         )
         legs_by_transaction: dict[UUID, dict[UUID, Decimal]] = defaultdict(dict)
-        date_by_transaction: dict[UUID, date] = {}
+        context_by_transaction: dict[UUID, tuple[date, UUID]] = {}
         for leg in legs:
             legs_by_transaction[leg.transaction_id][leg.currency_id] = leg.amount
-            date_by_transaction[leg.transaction_id] = leg.occurred_at.date()
+            context_by_transaction[leg.transaction_id] = (leg.occurred_at.date(), leg.wallet_id)
 
         samples_by_date: dict[date, list[Decimal]] = defaultdict(list)
+        samples_by_wallet: dict[UUID, dict[date, list[Decimal]]] = defaultdict(lambda: defaultdict(list))
         for transaction_id, amounts in legs_by_transaction.items():
             if base.id in amounts and quote_currency_id in amounts:
-                samples_by_date[date_by_transaction[transaction_id]].append(
-                    amounts[quote_currency_id] / amounts[base.id]
-                )
+                point_date, wallet_id = context_by_transaction[transaction_id]
+                rate = amounts[quote_currency_id] / amounts[base.id]
+                samples_by_date[point_date].append(rate)
+                samples_by_wallet[wallet_id][point_date].append(rate)
 
-        points = tuple(
-            ExchangeRatePoint(
-                date=point_date,
-                rate=(sum(samples, Decimal("0")) / len(samples)).quantize(RATE_QUANTUM, rounding=ROUND_HALF_UP),
-            )
-            for point_date, samples in sorted(samples_by_date.items())
+        return ExchangeRateHistory(
+            base.id,
+            quote_currency_id,
+            _daily_points(samples_by_date),
+            {wallet_id: _daily_points(samples) for wallet_id, samples in samples_by_wallet.items()},
         )
-        return ExchangeRateHistory(base.id, quote_currency_id, points)
+
+
+def _daily_points(samples_by_date: dict[date, list[Decimal]]) -> tuple[ExchangeRatePoint, ...]:
+    return tuple(
+        ExchangeRatePoint(
+            date=point_date,
+            rate=(sum(samples, Decimal("0")) / len(samples)).quantize(RATE_QUANTUM, rounding=ROUND_HALF_UP),
+        )
+        for point_date, samples in sorted(samples_by_date.items())
+    )

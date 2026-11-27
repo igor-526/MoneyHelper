@@ -4,7 +4,7 @@ import { useCategories } from "@/features/categories/useCategories";
 import { useCurrentWorkspace } from "@/features/workspaces/useCurrentWorkspace";
 import { EmptyState, useCurrencies } from "@/shared/ui";
 import type { AnalyticsRange } from "./Analytics";
-import { buildCategoryRows, type SortDirection, sortRows, totalAmount } from "./categoryRows";
+import { buildCategoryGroups, type SortDirection, sortRows, totalAmount } from "./categoryRows";
 import { CategoryList } from "./CategoryList";
 import { CategoryPie } from "./CategoryPie";
 import { unconvertedMessage } from "./unconvertedMessage";
@@ -28,33 +28,29 @@ export function CategoriesMode({ range }: { range: AnalyticsRange }) {
   const [direction, setDirection] = useState<SortDirection>("desc");
 
   const query = useAnalytics({ ...range, groupBy: "category", type: "expense" });
-  const { data: categories = [] } = useCategories("expense");
+  const categories = useCategories("expense");
   const { data: currencies = [] } = useCurrencies();
   const workspace = useCurrentWorkspace();
 
   const currencyCode =
     currencies.find((currency) => currency.id === workspace?.currency_id)?.code ?? "…";
-  const rows = useMemo(
-    () =>
-      buildCategoryRows(
-        query.data?.buckets ?? [],
-        new Map(categories.map((category) => [category.id, category])),
-      ),
-    [query.data, categories],
+  const groups = useMemo(
+    () => buildCategoryGroups(query.data?.buckets ?? [], categories.data ?? []),
+    [query.data, categories.data],
   );
-  const total = totalAmount(rows);
+  const total = totalAmount(groups);
   const unconvertedCodes = (query.data?.unconverted_currencies ?? []).map(
     (id) => currencies.find((currency) => currency.id === id)?.code ?? "…",
   );
 
-  if (query.isPending) return <Spin />;
+  if (query.isPending || categories.isPending) return <Spin />;
 
   return (
     <Flex vertical gap={16}>
       {unconvertedCodes.length > 0 ? (
         <Alert type="warning" title={unconvertedMessage(unconvertedCodes, currencyCode)} />
       ) : null}
-      {rows.length === 0 ? (
+      {groups.length === 0 ? (
         <EmptyState icon="trending-up" title="Нет расходов за выбранный период" />
       ) : (
         <>
@@ -74,13 +70,13 @@ export function CategoriesMode({ range }: { range: AnalyticsRange }) {
                 {SORT_LABELS[direction]}
               </Button>
               <CategoryList
-                rows={sortRows(rows, direction)}
+                groups={sortRows(groups, direction)}
                 total={total}
                 currencyCode={currencyCode}
               />
             </>
           ) : (
-            <CategoryPie rows={rows} total={total} currencyCode={currencyCode} />
+            <CategoryPie rows={groups} total={total} currencyCode={currencyCode} />
           )}
         </>
       )}

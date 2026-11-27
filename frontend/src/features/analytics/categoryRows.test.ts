@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Category } from "@/features/categories/Category";
 import {
-  buildCategoryRows,
+  buildCategoryGroups,
   type CategoryRow,
   foldRows,
   shareOf,
@@ -9,18 +9,19 @@ import {
   totalAmount,
 } from "./categoryRows";
 
-const CATEGORIES = new Map<string, Category>([
-  ["c1", { id: "c1", type: "expense", name: "Продукты", icon: "coins" } as Category],
-  ["c2", { id: "c2", type: "expense", name: "Кафе", icon: "coins" } as Category],
-]);
+function category(id: string, name: string, parent_id?: string): Category {
+  return { id, type: "expense", name, icon: "coins", parent_id, created_at: "", updated_at: null };
+}
+
+const CATEGORIES = [category("c1", "Продукты"), category("c2", "Кафе")];
 
 function row(id: string, name: string, amount: string): CategoryRow {
   return { id, name, icon: undefined, amount };
 }
 
-describe("buildCategoryRows", () => {
-  it("превращает корзины в строки с названием и иконкой, нулевые расходы отбрасывает", () => {
-    const rows = buildCategoryRows(
+describe("buildCategoryGroups", () => {
+  it("отбрасывает деревья с нулевыми расходами", () => {
+    const rows = buildCategoryGroups(
       [
         { group_key: "c1", income: "0", expense: "150.00" },
         { group_key: "c2", income: "0", expense: "0.00" },
@@ -28,13 +29,46 @@ describe("buildCategoryRows", () => {
       CATEGORIES,
     );
 
-    expect(rows).toEqual([{ id: "c1", name: "Продукты", icon: "coins", amount: "150.00" }]);
+    expect(rows).toEqual([
+      { id: "c1", name: "Продукты", icon: "coins", amount: "150.00", descendants: [] },
+    ]);
   });
 
   it("неизвестная категория получает прочерк вместо названия", () => {
-    const rows = buildCategoryRows([{ group_key: "zz", income: "0", expense: "5.00" }], CATEGORIES);
+    const rows = buildCategoryGroups(
+      [{ group_key: "zz", income: "0", expense: "5.00" }],
+      CATEGORIES,
+    );
 
     expect(rows[0]?.name).toBe("…");
+  });
+
+  it("показывает корень без собственной корзины и точный итог без повторного счёта", () => {
+    const categories = [
+      category("c1", "Продукты"),
+      category("c2", "Овощи", "c1"),
+      category("c3", "Томаты", "c2"),
+      category("c4", "Кафе"),
+    ];
+    const groups = buildCategoryGroups(
+      [
+        { group_key: "c4", income: "0", expense: "0.29" },
+        { group_key: "c3", income: "0", expense: "0.2" },
+        { group_key: "c2", income: "0", expense: "0.10" },
+      ],
+      categories,
+    );
+
+    expect(sortRows(groups, "desc").map(({ id }) => id)).toEqual(["c1", "c4"]);
+    expect(sortRows(groups, "asc").map(({ id }) => id)).toEqual(["c4", "c1"]);
+    expect(groups[0]).toMatchObject({
+      amount: "0.30",
+      descendants: [
+        { path: ["Продукты", "Овощи"], amount: "0.10" },
+        { path: ["Продукты", "Овощи", "Томаты"], amount: "0.2" },
+      ],
+    });
+    expect(totalAmount(groups)).toBe("0.59");
   });
 });
 
@@ -51,6 +85,15 @@ describe("sortRows", () => {
 
     expect(sortRows(equal, "desc").map((r) => r.id)).toEqual(["a", "b"]);
     expect(equal.map((r) => r.id)).toEqual(["b", "a"]);
+  });
+
+  it("сохраняет дробную точность при сравнении больших сумм", () => {
+    const amounts = [
+      row("a", "А", "1234567890123456.00000001"),
+      row("b", "Б", "1234567890123456.00000002"),
+    ];
+
+    expect(sortRows(amounts, "desc").map((r) => r.id)).toEqual(["b", "a"]);
   });
 });
 

@@ -56,6 +56,24 @@ const CATEGORIES = [
   },
   { id: "c2", type: "expense", name: "Продукты", icon: "coins", created_at: "", updated_at: null },
   { id: "c3", type: "expense", name: "Кафе", icon: "coins", created_at: "", updated_at: null },
+  {
+    id: "c4",
+    type: "expense",
+    name: "Овощи",
+    parent_id: "c2",
+    icon: "coins",
+    created_at: "",
+    updated_at: null,
+  },
+  {
+    id: "c5",
+    type: "expense",
+    name: "Томаты",
+    parent_id: "c4",
+    icon: "coins",
+    created_at: "",
+    updated_at: null,
+  },
 ];
 
 const CURRENCIES = [
@@ -132,7 +150,7 @@ describe("AnalyticsPage", () => {
   it("переключатель включает исключённые операции во всех режимах", async () => {
     const { api, wrapper } = setup((request) =>
       request.path.endsWith("/rates")
-        ? { base_currency_id: "cur3", quote_currency_id: "cur2", points: [] }
+        ? { base_currency_id: "cur3", quote_currency_id: "cur2", points: [], wallet_points: {} }
         : analyticsResult(request.query?.group_by === "day" ? [] : BUCKETS),
     );
     render(<AnalyticsPage />, { wrapper });
@@ -206,6 +224,31 @@ describe("AnalyticsPage", () => {
     expect(screen.getByRole("img", { name: /Круговая диаграмма/ })).toBeInTheDocument();
     expect(screen.getByText("700.00 RUB · 70.0%")).toBeInTheDocument();
     expect(screen.queryByText("По всем категориям")).not.toBeInTheDocument();
+  });
+
+  it("сортирует только корни по итогам деревьев и строит диаграмму без потомков", async () => {
+    const { wrapper } = setup(() =>
+      analyticsResult([
+        ...BUCKETS,
+        { group_key: "c5", income: "0", expense: "250.00" },
+        { group_key: "c4", income: "0", expense: "450.00" },
+      ]),
+    );
+    render(<AnalyticsPage />, { wrapper });
+    await screen.findByText("По всем категориям");
+
+    const products = ["Продукты", "Продукты / Овощи", "Продукты / Овощи / Томаты"];
+    expect(categoryNames()).toEqual(["По всем категориям", ...products, "Кафе"]);
+    expect(screen.getByText("1700.00 RUB")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Сначала большие" }));
+    expect(categoryNames()).toEqual(["По всем категориям", "Кафе", ...products]);
+
+    await userEvent.click(screen.getByText("Диаграмма"));
+    const legend = within(screen.getByRole("list", { name: "Легенда диаграммы" }));
+    expect(legend.getAllByRole("listitem")).toHaveLength(2);
+    expect(legend.getByText("1000.00 RUB · 58.8%")).toBeInTheDocument();
+    expect(legend.getByText("700.00 RUB · 41.2%")).toBeInTheDocument();
+    expect(legend.queryByText(/Овощи|Томаты/)).not.toBeInTheDocument();
   });
 
   it("кнопка «Месяц» запрашивает аналитику за текущий календарный месяц", async () => {

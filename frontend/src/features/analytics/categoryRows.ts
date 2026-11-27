@@ -1,4 +1,5 @@
 import type { Category } from "@/features/categories/Category";
+import { categoryTreeRows } from "@/features/categories/categoryTree";
 import type { AnalyticsBucket } from "./Analytics";
 import { sumAmounts } from "./sumAmounts";
 
@@ -9,30 +10,68 @@ export interface CategoryRow {
   amount: string;
 }
 
-export type SortDirection = "desc" | "asc";
-
-/** Расходы по категориям; категория, которой нет в справочнике (например удалена), получает прочерк. */
-export function buildCategoryRows(
-  buckets: AnalyticsBucket[],
-  categoryById: Map<string, Category>,
-): CategoryRow[] {
-  return buckets
-    .filter((bucket) => Number(bucket.expense) > 0)
-    .map((bucket) => {
-      const category = categoryById.get(bucket.group_key);
-      return {
-        id: bucket.group_key,
-        name: category?.name ?? "…",
-        icon: category?.icon,
-        amount: bucket.expense,
-      };
-    });
+export interface CategoryGroup extends CategoryRow {
+  descendants: CategoryDescendant[];
 }
 
-export function sortRows(rows: CategoryRow[], direction: SortDirection): CategoryRow[] {
+export interface CategoryDescendant extends CategoryRow {
+  path: string[];
+}
+
+export type SortDirection = "desc" | "asc";
+
+export function buildCategoryGroups(
+  buckets: AnalyticsBucket[],
+  categories: Category[],
+): CategoryGroup[] {
+  const expenses = new Map(
+    buckets
+      .filter((bucket) => Number(bucket.expense) > 0)
+      .map((bucket) => [bucket.group_key, bucket.expense]),
+  );
+  const groups: CategoryGroup[] = [];
+  let root: CategoryGroup | undefined;
+
+  for (const { category, depth, path } of categoryTreeRows(categories)) {
+    const expense = expenses.get(category.id);
+    expenses.delete(category.id);
+    if (depth === 0) {
+      root = {
+        id: category.id,
+        name: category.name,
+        icon: category.icon,
+        amount: expense ?? "0",
+        descendants: [],
+      };
+      groups.push(root);
+    } else if (expense) {
+      root?.descendants.push({
+        id: category.id,
+        name: category.name,
+        icon: category.icon,
+        amount: expense,
+        path,
+      });
+    }
+  }
+
+  for (const group of groups) {
+    group.amount = sumAmounts([group.amount, ...group.descendants.map((row) => row.amount)]);
+  }
+
+  for (const [id, amount] of expenses) {
+    groups.push({ id, name: "…", icon: undefined, amount, descendants: [] });
+  }
+
+  return groups.filter((group) => Number(group.amount) > 0);
+}
+
+export function sortRows<T extends CategoryRow>(rows: T[], direction: SortDirection): T[] {
   const sign = direction === "desc" ? -1 : 1;
   return [...rows].sort(
-    (a, b) => sign * (Number(a.amount) - Number(b.amount)) || a.name.localeCompare(b.name),
+    (a, b) =>
+      sign * Math.sign(Number(sumAmounts([a.amount, `-${b.amount}`]))) ||
+      a.name.localeCompare(b.name),
   );
 }
 

@@ -38,4 +38,5 @@ export interface ExchangeRateHistory {
   base_currency_id: string;
   quote_currency_id: string;
   points: ExchangeRatePoint[];
+  wallet_points: Record<string, ExchangeRatePoint[]>;
 }

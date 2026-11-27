@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
     { id: "cny", code: "CNY", name: "Юань", decimalPlaces: 2 },
     { id: "vnd", code: "VND", name: "Донг", decimalPlaces: 0 },
   ],
+  walletPoints: {} as Record<string, { date: string; rate: string }[]>,
   points: [
     { date: "2026-01-01", rate: "10.0000000000" },
     { date: "2026-01-03", rate: "14.0000000000" },
@@ -43,7 +44,12 @@ vi.mock("./useExchangeRateHistory", () => ({
   useExchangeRateHistory: (base: string, _range: unknown, quote: string) => {
     state.requestedPair(base, quote);
     return {
-      data: { base_currency_id: base, quote_currency_id: quote, points: state.points },
+      data: {
+        base_currency_id: base,
+        quote_currency_id: quote,
+        points: state.points,
+        wallet_points: state.walletPoints,
+      },
       isPending: false,
     };
   },
@@ -64,16 +70,27 @@ describe("RateMode", () => {
         updated_at: null,
       },
     ];
+    state.walletPoints = {};
     state.points = [
       { date: "2026-01-01", rate: "10.0000000000" },
       { date: "2026-01-03", rate: "14.0000000000" },
     ];
   });
 
-  it("показывает плавный график и агрегаты выбранной валюты", () => {
+  it("подписывает ряды с наблюдениями и берёт агрегаты из общих точек", () => {
+    state.wallets.push(
+      { ...state.wallets[0]!, id: "wallet-second", name: "Второй кошелёк" },
+      { ...state.wallets[0]!, id: "wallet-empty", name: "Кошелёк без наблюдений" },
+    );
+    state.walletPoints = {
+      "wallet-cny": [{ date: "2026-01-01", rate: "9" }],
+      "wallet-second": [{ date: "2026-01-03", rate: "20" }],
+    };
     render(<RateMode range={{}} />);
 
     expect(screen.getByText("CNY — Юань")).toBeInTheDocument();
+    expect(screen.getByLabelText("Кошельки на графике")).toHaveTextContent("CNYВторой кошелёк");
+    expect(screen.queryByText("Кошелёк без наблюдений")).not.toBeInTheDocument();
     expect(screen.queryByText("Сумма")).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "График курса CNY к RUB" })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Статистика курса" })).toHaveTextContent(

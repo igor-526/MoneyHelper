@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -65,13 +65,19 @@ class Environment:
         ).id
 
     async def add_topup(
-        self, rub: str, cny: str, occurred_at: datetime, *, exclude_from_analytics: bool = False
+        self,
+        rub: str,
+        cny: str,
+        occurred_at: datetime,
+        *,
+        exclude_from_analytics: bool = False,
+        wallet_id: UUID | None = None,
     ) -> None:
         await self.transactions.add(
             Transaction(
                 id=uuid4(),
                 workspace_id=self.workspace_id,
-                wallet_id=self.wallet_id,
+                wallet_id=wallet_id or self.wallet_id,
                 category_id=self.income_id,
                 legs=(
                     TransactionLeg(currency_id=self.rub.id, amount=Decimal(rub)),
@@ -107,6 +113,35 @@ async def test_daily_rates_are_simple_averages_and_sorted() -> None:
         ("2026-01-01", Decimal("12.0000000000")),
         ("2026-01-02", Decimal("12.0000000000")),
     ]
+
+
+async def test_wallet_rates_do_not_change_the_weight_of_individual_topups() -> None:
+    env = Environment()
+    await env.setup()
+    second_wallet_id = uuid4()
+    await env.wallets.add(
+        Wallet(
+            id=second_wallet_id,
+            workspace_id=env.workspace_id,
+            name="Второй",
+            icon="wallet",
+            currency_id=env.cny.id,
+            created_at=datetime(2026, 1, 1),
+        )
+    )
+    occurred_at = datetime(2026, 1, 1)
+    await env.add_topup("100", "10", occurred_at)
+    await env.add_topup("140", "10", occurred_at)
+    await env.add_topup("180", "10", occurred_at, wallet_id=second_wallet_id)
+    await env.add_topup("500", "10", occurred_at, wallet_id=second_wallet_id, exclude_from_analytics=True)
+
+    history = await env.history()
+
+    assert history.points[0].rate == Decimal("14.0000000000")
+    assert {wallet: points[0].rate for wallet, points in history.wallet_points.items()} == {
+        env.wallet_id: Decimal("12.0000000000"),
+        second_wallet_id: Decimal("18.0000000000"),
+    }
 
 
 async def test_range_filters_samples_before_daily_aggregation() -> None:
@@ -161,6 +196,7 @@ async def test_other_workspace_topups_are_not_used() -> None:
     )
 
     assert history.points == ()
+    assert history.wallet_points == {}
 
 
 async def test_history_excludes_flagged_topups_unless_requested() -> None:
