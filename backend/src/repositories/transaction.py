@@ -309,6 +309,21 @@ class TransactionRepository:
         await self._insert_legs(transaction_id, legs)
         return await self.get_by_id(transaction_id, workspace_id)
 
+    async def lock_operations(self, workspace_id: UUID, ids: Sequence[UUID]) -> None:
+        await self._session.execute(
+            select(transactions.c.id)
+            .where(transactions.c.workspace_id == workspace_id, transactions.c.id.in_(ids))
+            .order_by(transactions.c.id)
+            .with_for_update()
+        )
+
+    async def move_operations(self, workspace_id: UUID, ids: Sequence[UUID], category_id: UUID, now: datetime) -> None:
+        await self._session.execute(
+            sa_update(transactions)
+            .where(transactions.c.workspace_id == workspace_id, transactions.c.id.in_(ids))
+            .values(category_id=category_id, updated_at=now)
+        )
+
     async def delete(self, transaction_id: UUID, workspace_id: UUID) -> bool:
         result = await self._session.execute(
             sa_delete(transactions)

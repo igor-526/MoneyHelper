@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
 
+from api.schemas.operation_batch import OperationBatchDelete, OperationBatchMove
 from api.schemas.transaction import (
     TransactionCreate,
     TransactionListParams,
@@ -60,6 +61,24 @@ async def list_transactions(
         limit=params.limit,
         offset=params.offset,
     )
+
+
+@router.post("/bulk/delete", status_code=status.HTTP_204_NO_CONTENT)
+async def bulk_delete_transactions(
+    body: OperationBatchDelete,
+    workspace_id: Annotated[UUID, Depends(require_workspace)],
+    service: Annotated[TransactionService, Depends(get_transaction_service)],
+) -> None:
+    await service.batch.delete(workspace_id, body.ids)
+
+
+@router.post("/bulk/move", status_code=status.HTTP_204_NO_CONTENT)
+async def bulk_move_transactions(
+    body: OperationBatchMove,
+    workspace_id: Annotated[UUID, Depends(require_workspace)],
+    service: Annotated[TransactionService, Depends(get_transaction_service)],
+) -> None:
+    await service.batch.move(workspace_id, body.ids, body.category_id)
 
 
 @router.get("/{transaction_id}", response_model=TransactionOut)

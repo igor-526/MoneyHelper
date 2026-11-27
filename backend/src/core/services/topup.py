@@ -16,6 +16,7 @@ from core.protocols import (
     WorkspaceCurrencyReader,
 )
 from core.services.money_validation import validate_leg_amount
+from core.services.operation_batch import OperationBatch
 from core.services.operation_equivalent import amount_in_currency
 from core.services.transaction_kind import get_of_type
 
@@ -44,6 +45,7 @@ class TopupService:
         self._currencies = currencies
         self._workspaces = workspaces
         self._legs_rules = legs_rules
+        self.batch = OperationBatch(transactions, categories, clock, CategoryType.INCOME)
         self._clock = clock
         self._operation_clock = operation_clock
         self._ids = ids

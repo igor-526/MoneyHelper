@@ -721,3 +721,85 @@ it("открывает связанный расход из списка авт�
   expect(screen.getByRole("tab", { name: "Расход" })).toHaveAttribute("aria-selected", "true");
   expect(api.requests.find((request) => request.path === `${EXPENSES_PATH}/linked`)).toBeTruthy();
 });
+
+it("удержание выбирает операцию, а массовое удаление требует подтверждения", async () => {
+  const expenses = [...EXPENSES, operation("e2", "c2", [{ currency_id: "cur1", amount: "9.00" }])];
+  const fallback = defaultHandler({ expenses });
+  const { api, wrapper } = setup((request) => {
+    if (request.path.endsWith("/bulk/delete")) return undefined;
+    return fallback(request);
+  }, "/transactions?tab=expense");
+  render(<TransactionsPage />, { wrapper });
+  const first = (await screen.findByText("5.00 USD")).closest('[role="button"]')!;
+  fireEvent(
+    first,
+    Object.assign(new Event("pointerdown", { bubbles: true }), {
+      isPrimary: true,
+      button: 0,
+      clientX: 0,
+      clientY: 0,
+    }),
+  );
+  expect(await screen.findByText("Выбрано: 1")).toBeInTheDocument();
+  fireEvent.pointerUp(first);
+  fireEvent.click(first);
+  expect(first).toHaveAttribute("aria-pressed", "true");
+  await userEvent.click((await screen.findByText("9.00 USD")).closest('[role="button"]')!);
+  expect(screen.getByText("Выбрано: 2")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Удалить" }));
+  let dialog = await screen.findByRole("dialog", { name: "Удалить операции" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Отмена" }));
+  await waitFor(() => expect(dialog).not.toBeVisible());
+  expect(api.requests.some((request) => request.path.endsWith("/bulk/delete"))).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: "Удалить" }));
+  dialog = await screen.findByRole("dialog", { name: "Удалить операции" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Удалить" }));
+  await waitFor(() =>
+    expect(api.requests).toContainEqual(
+      expect.objectContaining({
+        method: "POST",
+        path: `${EXPENSES_PATH}/bulk/delete`,
+        body: { ids: ["e1", "e2"] },
+      }),
+    ),
+  );
+});
+
+it("переносит выбранное ручное пополнение и пропускает автоматическое", async () => {
+  const fallback = defaultHandler({
+    topups: [
+      ...TOPUPS,
+      {
+        ...operation("p2", "c1", TOPUP_LEGS_RUB),
+        linked_expense_id: "e1",
+      },
+    ],
+  });
+  const { api, wrapper } = setup((request) => {
+    if (request.path.endsWith("/bulk/move")) return undefined;
+    return fallback(request);
+  });
+  render(<TransactionsPage />, { wrapper });
+  await userEvent.click(await screen.findByRole("button", { name: "Выбрать операции" }));
+  const automatic = screen.getByRole("button", { name: "Открыть связанный расход" });
+  expect(automatic).toHaveAttribute("aria-disabled", "true");
+  await userEvent.click(automatic);
+  expect(screen.getByText("Выбрано: 0")).toBeInTheDocument();
+  await userEvent.click(screen.getAllByText("10.00 USD")[0]!);
+  await userEvent.click(screen.getByRole("button", { name: "Перенести" }));
+  const dialog = await screen.findByRole("dialog", { name: "Перенести операции" });
+  await chooseFromDropdown(
+    within(dialog).getByRole("combobox", { name: "Новая категория" }),
+    "Зарплата",
+  );
+  await userEvent.click(within(dialog).getByRole("button", { name: "Перенести" }));
+  await waitFor(() =>
+    expect(api.requests).toContainEqual(
+      expect.objectContaining({
+        method: "POST",
+        path: `${TOPUPS_PATH}/bulk/move`,
+        body: { ids: ["p1"], category_id: "c1" },
+      }),
+    ),
+  );
+});

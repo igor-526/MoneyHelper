@@ -277,6 +277,17 @@ class InMemoryTransactionRepository:
         self._transactions[transaction_id] = updated
         return updated
 
+    async def lock_operations(self, workspace_id: UUID, ids: Sequence[UUID]) -> None:
+        pass
+
+    async def move_operations(self, workspace_id: UUID, ids: Sequence[UUID], category_id: UUID, now: datetime) -> None:
+        for transaction_id in ids:
+            operation = await self.get_by_id(transaction_id, workspace_id)
+            if operation is not None:
+                self._transactions[transaction_id] = operation.model_copy(
+                    update={"category_id": category_id, "updated_at": now}
+                )
+
     async def delete(self, transaction_id: UUID, workspace_id: UUID) -> bool:
         transaction = self._transactions.get(transaction_id)
         if transaction is None or transaction.workspace_id != workspace_id:

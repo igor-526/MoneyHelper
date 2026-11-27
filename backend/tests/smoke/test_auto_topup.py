@@ -85,7 +85,16 @@ async def test_auto_topup_lifecycle_and_analytics() -> None:
     assert client.get(topup_url).status_code == 404
     assert client.get(expense_url).json()["auto_topup_amount"] is None
     assert client.put(expense_url, json={**payload, "auto_topup_amount": "36"}).status_code == 200
-    assert client.delete(expense_url).status_code == 204
+    replacement = await make_category(categories, workspace_id, CategoryType.EXPENSE)
+    move = client.post(
+        f"{root}/transactions/bulk/move", json={"ids": [expense_id], "category_id": str(replacement.id)}
+    )
+    assert move.status_code == 204
+    assert client.get(expense_url).json()["category_id"] == str(replacement.id)
+    linked = client.get(f"{root}/topups").json()["items"][0]
+    assert linked["category_id"] == str(income.id)
+    assert client.post(f"{root}/topups/bulk/delete", json={"ids": [linked["id"]]}).status_code == 409
+    assert client.post(f"{root}/transactions/bulk/delete", json={"ids": [expense_id]}).status_code == 204
     assert client.get(f"{root}/topups").json()["total"] == 0
 
 

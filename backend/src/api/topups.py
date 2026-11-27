@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
 
+from api.schemas.operation_batch import OperationBatchDelete, OperationBatchMove
 from api.schemas.topup import TopupCreate, TopupListParams, TopupOut, TopupUpdate
 from core.entities import TransactionLeg
 from core.schemas import Page
@@ -55,6 +56,24 @@ async def list_topups(
         limit=params.limit,
         offset=params.offset,
     )
+
+
+@router.post("/bulk/delete", status_code=status.HTTP_204_NO_CONTENT)
+async def bulk_delete_topups(
+    body: OperationBatchDelete,
+    workspace_id: Annotated[UUID, Depends(require_workspace)],
+    service: Annotated[TopupService, Depends(get_topup_service)],
+) -> None:
+    await service.batch.delete(workspace_id, body.ids)
+
+
+@router.post("/bulk/move", status_code=status.HTTP_204_NO_CONTENT)
+async def bulk_move_topups(
+    body: OperationBatchMove,
+    workspace_id: Annotated[UUID, Depends(require_workspace)],
+    service: Annotated[TopupService, Depends(get_topup_service)],
+) -> None:
+    await service.batch.move(workspace_id, body.ids, body.category_id)
 
 
 @router.get("/{topup_id}", response_model=TopupOut)

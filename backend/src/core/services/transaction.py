@@ -16,6 +16,7 @@ from core.protocols import (
     WorkspaceCurrencyReader,
 )
 from core.services.money_validation import validate_leg_amount
+from core.services.operation_batch import OperationBatch
 from core.services.operation_equivalent import ExpenseEquivalent
 from core.services.transaction_kind import get_of_type
 
@@ -41,6 +42,7 @@ class TransactionService:
         self._wallets = wallets
         self._categories = categories
         self._currencies = currencies
+        self.batch = OperationBatch(transactions, categories, clock, CategoryType.EXPENSE)
         self._clock = clock
         self._operation_clock = operation_clock
         self._ids = ids

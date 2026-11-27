@@ -1,8 +1,9 @@
 import { CompactPagination } from "./CompactPagination";
-import { Button, Flex, Spin } from "antd";
+import { Button, Flex, Modal, Spin, Typography } from "antd";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useCurrentWorkspace } from "@/features/workspaces/useCurrentWorkspace";
+import { CategorySelect } from "@/features/categories/CategorySelect";
 import { useCategories } from "@/features/categories/useCategories";
 import { useWallets } from "@/features/wallets/useWallets";
 import { WalletRateCard } from "@/features/wallets/WalletRateCard";
@@ -12,6 +13,8 @@ import type { OperationFiltersState } from "./operationFilters";
 import type { TransactionKind } from "./operationKinds";
 import { TransactionCard } from "./TransactionCard";
 import { DEFAULT_PAGE_SIZE, useTransaction } from "./useTransactions";
+
+import { useOperationBatch } from "./useOperationBatch";
 
 const EXPENSE_PARAM = "expense";
 
@@ -37,6 +40,40 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
   const isMobile = useIsMobile();
   const workspace = useCurrentWorkspace();
   const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get("tab");
+  const selectionScope = `${workspace?.id ?? ""}:${tab ?? ""}:${page}`;
+  const [scope, setScope] = useState(selectionScope);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [action, setAction] = useState<"move" | "delete">();
+  const [categoryId, setCategoryId] = useState<string>();
+  const batch = useOperationBatch(kind.categoryType);
+  const clearSelection = () => {
+    setSelected([]);
+    setSelectionMode(false);
+    setAction(undefined);
+    setCategoryId(undefined);
+  };
+  if (scope !== selectionScope || pageFilters !== filters) {
+    setScope(selectionScope);
+    clearSelection();
+  }
+  const toggleSelection = (id: string) => {
+    setSelectionMode(true);
+    setSelected((ids) => (ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]));
+  };
+  const submitBatch = () => {
+    if (!selected.length || (action === "move" && !categoryId)) return;
+    batch.mutate(
+      { ids: selected, category_id: action === "move" ? categoryId : undefined },
+      {
+        onSuccess: () => {
+          clearSelection();
+          setPage(1);
+        },
+      },
+    );
+  };
   const expenseId =
     kind.categoryType === "expense" && searchParams.get("tab") === "expense"
       ? (searchParams.get(EXPENSE_PARAM) ?? undefined)
@@ -117,14 +154,36 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
         />
       ) : (
         <>
-          <Button
-            type="primary"
-            block={isMobile}
-            style={{ alignSelf: "flex-start" }}
-            onClick={openCreate}
-          >
-            Добавить
-          </Button>
+          {selectionMode ? (
+            <Flex gap={8} align="center" wrap>
+              <Typography.Text role="status">Выбрано: {selected.length}</Typography.Text>
+              <Button
+                disabled={!selected.length || batch.isPending}
+                onClick={() => setAction("move")}
+              >
+                Перенести
+              </Button>
+              <Button
+                danger
+                disabled={!selected.length || batch.isPending}
+                onClick={() => setAction("delete")}
+              >
+                Удалить
+              </Button>
+              <Button disabled={batch.isPending} onClick={clearSelection}>
+                Отменить выбор
+              </Button>
+            </Flex>
+          ) : (
+            <Flex gap={8} wrap>
+              <Button type="primary" block={isMobile} onClick={openCreate}>
+                Добавить
+              </Button>
+              {items.some((item) => !item.linked_expense_id) ? (
+                <Button onClick={() => setSelectionMode(true)}>Выбрать операции</Button>
+              ) : null}
+            </Flex>
+          )}
           <Flex vertical gap={8}>
             {items.map((transaction) => {
               const category = categoryById.get(transaction.category_id);
@@ -138,6 +197,13 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
                   workspaceCurrencyId={workspace?.currency_id}
                   decimalPlacesById={decimalPlacesById}
                   onEdit={openEdit}
+                  selectionMode={selectionMode}
+                  selected={selected.includes(transaction.id)}
+                  onSelect={
+                    transaction.linked_expense_id || batch.isPending
+                      ? undefined
+                      : () => toggleSelection(transaction.id)
+                  }
                 />
               );
             })}
@@ -149,6 +215,42 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
           />
         </>
       )}
+      {action ? (
+        <Modal
+          open
+          title={action === "move" ? "Перенести операции" : "Удалить операции"}
+          okText={action === "move" ? "Перенести" : "Удалить"}
+          cancelText="Отмена"
+          confirmLoading={batch.isPending}
+          closable={!batch.isPending}
+          mask={{ closable: !batch.isPending }}
+          keyboard={!batch.isPending}
+          cancelButtonProps={{ disabled: batch.isPending }}
+          okButtonProps={{
+            danger: action === "delete",
+            disabled: action === "move" && !categoryId,
+          }}
+          onOk={submitBatch}
+          onCancel={() => {
+            setAction(undefined);
+            setCategoryId(undefined);
+          }}
+        >
+          {action === "move" ? (
+            <CategorySelect
+              aria-label="Новая категория"
+              placeholder="Новая категория"
+              style={{ width: "100%" }}
+              categories={categories}
+              value={categoryId}
+              onChange={setCategoryId}
+              disabled={batch.isPending}
+            />
+          ) : (
+            <Typography.Text>Выбрано для удаления: {selected.length}</Typography.Text>
+          )}
+        </Modal>
+      ) : null}
       {expenseId && linkedExpenseQuery.isPending ? <Spin /> : null}
       <kind.Form
         open={formState.open || Boolean(expenseId && linkedExpenseQuery.data)}

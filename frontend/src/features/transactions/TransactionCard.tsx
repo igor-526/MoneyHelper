@@ -2,6 +2,7 @@ import { Card, Flex, Typography } from "antd";
 import dayjs from "dayjs";
 import type { KeyboardEvent } from "react";
 import { formatAmount, Icon } from "@/shared/ui";
+import { useOperationHold } from "./useOperationHold";
 import type { Transaction } from "./Transaction";
 
 export interface TransactionCardProps {
@@ -11,6 +12,9 @@ export interface TransactionCardProps {
   currencyCodeById: Map<string, string>;
   workspaceCurrencyId?: string;
   decimalPlacesById?: Map<string, number>;
+  selected?: boolean;
+  selectionMode?: boolean;
+  onSelect?: () => void;
   onEdit: (transaction: Transaction) => void;
 }
 
@@ -23,7 +27,17 @@ export function TransactionCard({
   workspaceCurrencyId,
   decimalPlacesById,
   onEdit,
+  selected,
+  selectionMode,
+  onSelect,
 }: TransactionCardProps) {
+  const { consumeClick, ...pointerHandlers } = useOperationHold(
+    selectionMode ? undefined : onSelect,
+  );
+  const activate = () => {
+    if (selectionMode) onSelect?.();
+    else onEdit(transaction);
+  };
   const workspaceCode = workspaceCurrencyId ? currencyCodeById.get(workspaceCurrencyId) : undefined;
   const formatForCurrency = (amount: string, currencyId: string) =>
     formatAmount(amount, Math.min(decimalPlacesById?.get(currencyId) ?? 2, 2));
@@ -31,7 +45,7 @@ export function TransactionCard({
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      onEdit(transaction);
+      activate();
     }
   };
 
@@ -42,12 +56,22 @@ export function TransactionCard({
       aria-label={transaction.linked_expense_id ? "Открыть связанный расход" : undefined}
       role="button"
       tabIndex={0}
-      onClick={() => onEdit(transaction)}
+      aria-pressed={selectionMode && onSelect ? Boolean(selected) : undefined}
+      aria-disabled={selectionMode && !onSelect ? true : undefined}
+      style={onSelect ? { userSelect: "none" } : undefined}
+      {...pointerHandlers}
+      onContextMenu={(event) => {
+        if (onSelect) event.preventDefault();
+      }}
+      onClick={() => {
+        if (!consumeClick()) activate();
+      }}
       onKeyDown={handleKeyDown}
     >
       <Flex vertical gap={4}>
         <Flex align="center" justify="space-between" gap={8}>
           <Flex align="center" gap={8} style={{ minWidth: 0 }}>
+            {selectionMode && onSelect ? <span aria-hidden>{selected ? "☑" : "☐"}</span> : null}
             {category ? <Icon name={category.icon} /> : null}
             <Typography.Text strong ellipsis>
               {category?.name ?? "…"}
