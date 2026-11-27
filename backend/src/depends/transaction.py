@@ -11,12 +11,14 @@ from core.protocols import (
     OperationClock,
     TransactionRepository,
     WalletRepository,
+    WorkspaceRepository,
 )
 from core.services.transaction import TransactionService
 from depends.category import get_category_repository
 from depends.currency import get_currency_repository
 from depends.providers import get_clock, get_id_generator, get_operation_clock
 from depends.wallet import get_wallet_repository
+from depends.workspace import get_workspace_repository
 from repositories.transaction import TransactionRepository as SqlTransactionRepository
 from utils.database import get_session
 
@@ -33,5 +35,6 @@ def get_transaction_service(
     clock: Annotated[Clock, Depends(get_clock)],
     operation_clock: Annotated[OperationClock, Depends(get_operation_clock)],
     ids: Annotated[IdGenerator, Depends(get_id_generator)],
+    workspaces: Annotated[WorkspaceRepository, Depends(get_workspace_repository)],
 ) -> TransactionService:
-    return TransactionService(transactions, wallets, categories, currencies, clock, operation_clock, ids)
+    return TransactionService(transactions, wallets, categories, currencies, clock, operation_clock, ids, workspaces)

@@ -1,7 +1,9 @@
 import { Button, Checkbox, Drawer, Form, Input, Modal, Select } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect } from "react";
+import { CategorySelect } from "@/features/categories/CategorySelect";
 import { useCategories } from "@/features/categories/useCategories";
+import { useCurrentWorkspace } from "@/features/workspaces/useCurrentWorkspace";
 import { useWallets } from "@/features/wallets/useWallets";
 import { applyFieldErrors, resolveErrorMessage, toApiError } from "@/shared/errors";
 import {
@@ -33,6 +35,7 @@ interface TransactionFormFields {
   wallet_id: string;
   category_id: string;
   amount: string;
+  auto_topup_amount?: string;
   occurred_at?: Dayjs;
   comment?: string;
   exclude_from_analytics?: boolean;
@@ -42,6 +45,7 @@ const KNOWN_FIELDS = [
   "wallet_id",
   "category_id",
   "amount",
+  "auto_topup_amount",
   "occurred_at",
   "comment",
   "exclude_from_analytics",
@@ -63,9 +67,12 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
   const mutation = transaction ? updateTransaction : createTransaction;
 
   const walletId = Form.useWatch("wallet_id", form);
-  const walletCurrency = currencies.find(
-    (currency) => currency.id === wallets.find((wallet) => wallet.id === walletId)?.currency_id,
-  );
+  const workspace = useCurrentWorkspace();
+  const selectedWallet = wallets.find((wallet) => wallet.id === walletId);
+  const walletCurrency = currencies.find((currency) => currency.id === selectedWallet?.currency_id);
+  const workspaceCurrency = currencies.find((currency) => currency.id === workspace?.currency_id);
+  const canAutoTopup = Boolean(selectedWallet?.auto_topup_category_id);
+  const editingWithoutWallet = Boolean(transaction && !selectedWallet);
 
   useEffect(() => {
     if (!open) return;
@@ -74,6 +81,7 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
       wallet_id: transaction?.wallet_id,
       category_id: transaction?.category_id,
       amount: formatAmount(transaction?.legs[0]?.amount ?? ""),
+      auto_topup_amount: formatAmount(transaction?.auto_topup_amount ?? ""),
       occurred_at: dayjs(transaction?.occurred_at),
       comment: transaction?.comment ?? undefined,
       exclude_from_analytics: transaction?.exclude_from_analytics ?? false,
@@ -81,10 +89,20 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
   }, [open, transaction, form]);
 
   const handleSubmit = (fields: TransactionFormFields) => {
+    if (editingWithoutWallet) return;
+
     const payload: TransactionFormValues = {
       wallet_id: fields.wallet_id,
       category_id: fields.category_id,
-      amount: fields.amount,
+      amount: formatAmount(fields.amount, Math.min(walletCurrency?.decimalPlaces ?? 2, 2)),
+      ...(canAutoTopup && fields.auto_topup_amount
+        ? {
+            auto_topup_amount: formatAmount(
+              fields.auto_topup_amount,
+              Math.min(workspaceCurrency?.decimalPlaces ?? 2, 2),
+            ),
+          }
+        : {}),
       occurred_at: fields.occurred_at && toOccurredAt(fields.occurred_at, transaction?.occurred_at),
       comment: fields.comment,
       exclude_from_analytics: fields.exclude_from_analytics ?? false,
@@ -107,7 +125,7 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
     const onSuccess = () => {
       toast.success(transaction ? "Расход обновлён" : "Расход создан");
       if (!transaction && fields.add_another) {
-        form.setFieldsValue({ amount: "", comment: undefined });
+        form.setFieldsValue({ amount: "", auto_topup_amount: "", comment: undefined });
         return;
       }
       onClose();
@@ -132,16 +150,17 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
         label="Кошелёк"
         rules={[{ required: true, message: "Выберите кошелёк" }]}
       >
-        <Select options={wallets.map((wallet) => ({ value: wallet.id, label: wallet.name }))} />
+        <Select
+          options={wallets.map((wallet) => ({ value: wallet.id, label: wallet.name }))}
+          onChange={() => form.setFieldValue("auto_topup_amount", undefined)}
+        />
       </Form.Item>
       <Form.Item
         name="category_id"
         label="Категория"
         rules={[{ required: true, message: "Выберите категорию" }]}
       >
-        <Select
-          options={categories.map((category) => ({ value: category.id, label: category.name }))}
-        />
+        <CategorySelect categories={categories} />
       </Form.Item>
       <Form.Item
         name="amount"
@@ -150,6 +169,28 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
       >
         <MoneyInput value="" onChange={() => {}} decimalPlaces={walletCurrency?.decimalPlaces} />
       </Form.Item>
+      {canAutoTopup ? (
+        <Form.Item
+          name="auto_topup_amount"
+          label={
+            workspaceCurrency ? `Сумма списания (${workspaceCurrency.code})` : "Сумма списания"
+          }
+          rules={[
+            {
+              validator: (_, value: string | undefined) =>
+                !value || /[1-9]/.test(value)
+                  ? Promise.resolve()
+                  : Promise.reject(new Error("Введите сумму больше нуля")),
+            },
+          ]}
+        >
+          <MoneyInput
+            value=""
+            onChange={() => {}}
+            decimalPlaces={workspaceCurrency?.decimalPlaces}
+          />
+        </Form.Item>
+      ) : null}
       <Form.Item name="occurred_at" label="Дата">
         <DayPicker />
       </Form.Item>
@@ -167,7 +208,13 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
       </Form.Item>
       {transaction ? null : <AddAnotherCheckbox />}
       <Form.Item style={{ marginBottom: 0 }}>
-        <Button type="primary" htmlType="submit" block loading={mutation.isPending}>
+        <Button
+          type="primary"
+          htmlType="submit"
+          block
+          disabled={editingWithoutWallet}
+          loading={mutation.isPending}
+        >
           {transaction ? "Сохранить" : "Создать"}
         </Button>
       </Form.Item>

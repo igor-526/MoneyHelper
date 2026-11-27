@@ -3,7 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from core.entities import CategoryType, Transaction, TransactionLeg, Wallet
+from core.entities import CategoryType, Currency, Transaction, TransactionLeg, Wallet
 from core.exceptions import ClientError, NotFoundError
 from core.protocols import (
     CategoryRepository,
@@ -13,8 +13,10 @@ from core.protocols import (
     OperationClock,
     TransactionRepository,
     WalletRepository,
+    WorkspaceCurrencyReader,
 )
 from core.services.money_validation import validate_leg_amount
+from core.services.operation_equivalent import ExpenseEquivalent
 from core.services.transaction_kind import get_of_type
 
 NOT_FOUND_MESSAGE = "Операция не найдена"
@@ -33,6 +35,7 @@ class TransactionService:
         clock: Clock,
         operation_clock: OperationClock,
         ids: IdGenerator,
+        workspaces: WorkspaceCurrencyReader,
     ) -> None:
         self._transactions = transactions
         self._wallets = wallets
@@ -41,6 +44,8 @@ class TransactionService:
         self._clock = clock
         self._operation_clock = operation_clock
         self._ids = ids
+        self._workspaces = workspaces
+        self._equivalent = ExpenseEquivalent(transactions)
 
     async def create_transaction(
         self,
@@ -52,10 +57,14 @@ class TransactionService:
         occurred_at: datetime | None,
         comment: str | None = None,
         exclude_from_analytics: bool = False,
+        auto_topup_amount: Decimal | None = None,
     ) -> Transaction:
+        if auto_topup_amount is not None:
+            await self._categories.lock_tree(workspace_id)
         wallet = await self._validate_transaction_input(
             workspace_id, wallet_id=wallet_id, category_id=category_id, amount=amount
         )
+        topup_legs = await self._auto_topup_legs(wallet, amount, auto_topup_amount)
         now = self._clock.now()
         transaction = Transaction(
             id=self._ids.new(),
@@ -68,9 +77,14 @@ class TransactionService:
             exclude_from_analytics=exclude_from_analytics,
             created_at=now,
         )
-        return await self._transactions.add(transaction)
+        stored = await self._transactions.add(transaction)
+        return await self._sync_topup(stored, wallet.auto_topup_category_id, topup_legs, auto_topup_amount, now)
 
     async def get_transaction(self, transaction_id: UUID, workspace_id: UUID) -> Transaction:
+        transaction = await self._get_expense(transaction_id, workspace_id)
+        return (await self._with_equivalent(workspace_id, [transaction]))[0]
+
+    async def _get_expense(self, transaction_id: UUID, workspace_id: UUID) -> Transaction:
         transaction = await get_of_type(
             self._transactions, self._categories, transaction_id, workspace_id, CategoryType.EXPENSE
         )
@@ -118,7 +132,7 @@ class TransactionService:
             comment_query=comment_query,
             date_to=date_to,
         )
-        return items, total
+        return await self._with_equivalent(workspace_id, items), total
 
     async def update_transaction(
         self,
@@ -131,11 +145,15 @@ class TransactionService:
         occurred_at: datetime | None,
         comment: str | None = None,
         exclude_from_analytics: bool = False,
+        auto_topup_amount: Decimal | None = None,
     ) -> Transaction:
-        await self.get_transaction(transaction_id, workspace_id)
+        if auto_topup_amount is not None:
+            await self._categories.lock_tree(workspace_id)
+        await self._get_expense(transaction_id, workspace_id)
         wallet = await self._validate_transaction_input(
             workspace_id, wallet_id=wallet_id, category_id=category_id, amount=amount
         )
+        topup_legs = await self._auto_topup_legs(wallet, amount, auto_topup_amount)
         now = self._clock.now()
         transaction = await self._transactions.update(
             transaction_id,
@@ -150,13 +168,85 @@ class TransactionService:
         )
         if transaction is None:
             raise NotFoundError(NOT_FOUND_MESSAGE)
-        return transaction
+        return await self._sync_topup(transaction, wallet.auto_topup_category_id, topup_legs, auto_topup_amount, now)
 
     async def delete_transaction(self, transaction_id: UUID, workspace_id: UUID) -> None:
-        await self.get_transaction(transaction_id, workspace_id)
+        await self._get_expense(transaction_id, workspace_id)
         deleted = await self._transactions.delete(transaction_id, workspace_id)
         if not deleted:
             raise NotFoundError(NOT_FOUND_MESSAGE)
+
+    async def _with_equivalent(self, workspace_id: UUID, transactions: list[Transaction]) -> list[Transaction]:
+        if not transactions:
+            return transactions
+        currency = await self._workspace_currency(workspace_id)
+        return (
+            transactions if currency is None else await self._equivalent.resolve(workspace_id, currency, transactions)
+        )
+
+    async def _workspace_currency(self, workspace_id: UUID) -> Currency | None:
+        currency_id = await self._workspaces.get_currency_id(workspace_id)
+        return await self._currencies.get_by_id(currency_id) if currency_id is not None else None
+
+    async def _auto_topup_legs(
+        self, wallet: Wallet, amount: Decimal, topup_amount: Decimal | None
+    ) -> tuple[TransactionLeg, ...]:
+        if topup_amount is None:
+            return ()
+        if wallet.auto_topup_category_id is None:
+            raise ClientError("Для кошелька не включено автопополнение")
+        workspace_currency = await self._workspace_currency(wallet.workspace_id)
+        if workspace_currency is None:
+            raise NotFoundError("Валюта воркспейса не найдена")
+        if workspace_currency.id == wallet.currency_id:
+            raise ClientError("Валюты кошелька и автопополнения должны отличаться")
+        await validate_leg_amount(self._currencies, workspace_currency.id, topup_amount)
+        return (
+            TransactionLeg(currency_id=wallet.currency_id, amount=amount),
+            TransactionLeg(currency_id=workspace_currency.id, amount=topup_amount),
+        )
+
+    async def _sync_topup(
+        self,
+        expense: Transaction,
+        category_id: UUID | None,
+        legs: tuple[TransactionLeg, ...],
+        topup_amount: Decimal | None,
+        now: datetime,
+    ) -> Transaction:
+        linked = (await self._transactions.list_linked_topups(expense.workspace_id, [expense.id])).get(expense.id)
+        if category_id is None or not legs:
+            if linked is not None:
+                await self._transactions.delete(linked.id, expense.workspace_id)
+            return expense
+        if linked is None:
+            await self._transactions.add(
+                Transaction(
+                    id=self._ids.new(),
+                    workspace_id=expense.workspace_id,
+                    wallet_id=expense.wallet_id,
+                    category_id=category_id,
+                    legs=legs,
+                    occurred_at=expense.occurred_at,
+                    comment=expense.comment,
+                    exclude_from_analytics=expense.exclude_from_analytics,
+                    linked_expense_id=expense.id,
+                    created_at=now,
+                )
+            )
+        else:
+            await self._transactions.update(
+                linked.id,
+                expense.workspace_id,
+                wallet_id=expense.wallet_id,
+                category_id=category_id,
+                legs=legs,
+                occurred_at=expense.occurred_at,
+                comment=expense.comment,
+                exclude_from_analytics=expense.exclude_from_analytics,
+                now=now,
+            )
+        return expense.model_copy(update={"auto_topup_amount": topup_amount, "workspace_amount": topup_amount})
 
     async def _validate_transaction_input(
         self, workspace_id: UUID, *, wallet_id: UUID, category_id: UUID, amount: Decimal

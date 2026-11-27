@@ -7,6 +7,7 @@ from sqlalchemy import (
     PrimaryKeyConstraint,
     String,
     Table,
+    UniqueConstraint,
     false,
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -24,6 +25,14 @@ transactions = Table(
     Column("occurred_at", DateTime(timezone=False), nullable=False),
     Column("exclude_from_analytics", Boolean, nullable=False, server_default=false()),
     Column("comment", String(1000), nullable=True),
+    Column(
+        "linked_expense_id",
+        UUID(as_uuid=True),
+        ForeignKey("transactions.id", name="fk_transactions_linked_expense", ondelete="CASCADE"),
+        nullable=True,
+    ),
+    UniqueConstraint("linked_expense_id", name="uq_transactions_linked_expense"),
+    CheckConstraint("linked_expense_id <> id", name="ck_transactions_linked_expense_not_self"),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=True),
 )

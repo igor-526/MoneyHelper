@@ -22,17 +22,18 @@ function wallet(currencyId: string): Wallet {
 }
 
 describe("rateCurrencies", () => {
-  it("объединяет валюту воркспейса и кошельков, исключает RUB и сортирует", () => {
+  it("объединяет валюту воркспейса и кошельков, исключает валюту котировки и сортирует", () => {
     expect(
       rateCurrencies(
         "usd",
         [wallet("rub"), wallet("usdt"), wallet("cny"), wallet("cny")],
         currencies,
+        "rub",
       ),
     ).toEqual([currencies[2], currencies[3], currencies[1]]);
   });
 
   it("возвращает пустой список для только рублёвого воркспейса", () => {
-    expect(rateCurrencies("rub", [wallet("rub")], currencies)).toEqual([]);
+    expect(rateCurrencies("rub", [wallet("rub")], currencies, "rub")).toEqual([]);
   });
 });

@@ -37,8 +37,8 @@ it("скрывает пустые даты на графике, сохраняя
   expect(screen.getByTestId("chart")).toHaveTextContent("2026-01-01,2026-01-03");
   expect(screen.getByTestId("chart")).not.toHaveTextContent("2026-01-02");
   const table = screen.getByRole("table", { name: "Статистика дневных трат" });
-  expect(within(table).getByText("Сумма").closest("tr")).toHaveTextContent("30.00 RUB");
-  expect(within(table).getByText("Минимум").closest("tr")).toHaveTextContent("0.00 RUB");
-  expect(within(table).getByText("Средняя").closest("tr")).toHaveTextContent("10.00 RUB");
-  expect(within(table).getByText("Медиана").closest("tr")).toHaveTextContent("10.00 RUB");
+  expect(within(table).getByText("Сумма").closest("tr")).toHaveTextContent("30 RUB");
+  expect(within(table).getByText("Минимум").closest("tr")).toHaveTextContent("0 RUB");
+  expect(within(table).getByText("Средняя").closest("tr")).toHaveTextContent("10 RUB");
+  expect(within(table).getByText("Медиана").closest("tr")).toHaveTextContent("10 RUB");
 });

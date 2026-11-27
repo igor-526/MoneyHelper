@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from api.schemas.local_datetime import validate_local_datetime
 from api.schemas.operation_filter import OperationIds
-from api.schemas.transaction import COMMENT_MAX_LENGTH, TransactionLegOut, normalize_comment_text
+from api.schemas.transaction import COMMENT_MAX_LENGTH, TransactionLegOut, WorkspaceAmount, normalize_comment_text
 from core.schemas import Money, PageParams
 
 
@@ -48,6 +48,8 @@ class TopupOut(BaseModel):
     comment: str | None
     created_at: datetime
     updated_at: datetime | None
+    linked_expense_id: UUID | None = None
+    workspace_amount: WorkspaceAmount | None = None
 
 
 class TopupListParams(PageParams):

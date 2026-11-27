@@ -1,7 +1,10 @@
-import { Button, Drawer, Form, Input, Modal } from "antd";
+import { Button, Checkbox, Drawer, Form, Input, Modal, Typography } from "antd";
 import { useEffect } from "react";
+import { CategorySelect } from "@/features/categories/CategorySelect";
+import { useCategories } from "@/features/categories/useCategories";
+import { useCurrentWorkspace } from "@/features/workspaces/useCurrentWorkspace";
 import { applyFieldErrors, resolveErrorMessage, toApiError } from "@/shared/errors";
-import { CurrencyPicker, IconPicker, useIsMobile, useToast } from "@/shared/ui";
+import { CurrencyPicker, IconPicker, useCurrencies, useIsMobile, useToast } from "@/shared/ui";
 import type { Wallet, WalletFormValues } from "./Wallet";
 import { useCreateWallet } from "./useCreateWallet";
 import { useUpdateWallet } from "./useUpdateWallet";
@@ -13,16 +16,36 @@ export interface WalletFormProps {
   wallet?: Wallet;
 }
 
-const KNOWN_FIELDS = ["name", "icon", "currency_id"] as const;
+interface WalletFormFields extends WalletFormValues {
+  auto_topup_enabled?: boolean;
+}
+
+const KNOWN_FIELDS = ["name", "icon", "currency_id", "auto_topup_category_id"] as const;
 
 /** Один компонент для создания и редактирования кошелька (design.md, раздел «WalletForm»). */
 export function WalletForm({ open, onClose, wallet }: WalletFormProps) {
-  const [form] = Form.useForm<WalletFormValues>();
+  const [form] = Form.useForm<WalletFormFields>();
   const isMobile = useIsMobile();
   const toast = useToast();
   const createWallet = useCreateWallet();
   const updateWallet = useUpdateWallet();
   const mutation = wallet ? updateWallet : createWallet;
+  const workspace = useCurrentWorkspace();
+  const currencyId = Form.useWatch("currency_id", form);
+  const autoTopupEnabled = Form.useWatch("auto_topup_enabled", form);
+  const canEnableAutoTopup = Boolean(
+    workspace && currencyId && currencyId !== workspace.currency_id,
+  );
+  const { data: currencies = [] } = useCurrencies();
+  const workspaceCurrency = currencies.find((currency) => currency.id === workspace?.currency_id);
+
+  const { data: categories = [] } = useCategories(
+    "income",
+    open &&
+      (Boolean(wallet?.auto_topup_category_id) ||
+        (Boolean(autoTopupEnabled) && canEnableAutoTopup)),
+  );
+  const autoTopupCategory = categories.find(({ id }) => id === wallet?.auto_topup_category_id);
 
   useEffect(() => {
     if (!open) return;
@@ -37,7 +60,11 @@ export function WalletForm({ open, onClose, wallet }: WalletFormProps) {
     }
   }, [open, wallet, form]);
 
-  const handleSubmit = (values: WalletFormValues) => {
+  const handleSubmit = ({
+    auto_topup_enabled,
+    auto_topup_category_id,
+    ...values
+  }: WalletFormFields) => {
     const onError = (submitError: unknown) => {
       const apiError = toApiError(submitError);
 
@@ -63,7 +90,10 @@ export function WalletForm({ open, onClose, wallet }: WalletFormProps) {
     if (wallet) {
       updateWallet.mutate({ id: wallet.id, values }, { onSuccess, onError });
     } else {
-      createWallet.mutate(values, { onSuccess, onError });
+      createWallet.mutate(
+        auto_topup_enabled && canEnableAutoTopup ? { ...values, auto_topup_category_id } : values,
+        { onSuccess, onError },
+      );
     }
   };
 
@@ -90,8 +120,48 @@ export function WalletForm({ open, onClose, wallet }: WalletFormProps) {
         label="Валюта"
         rules={[{ required: true, message: "Выберите валюту" }]}
       >
-        <CurrencyPicker value={undefined} onChange={() => {}} />
+        <CurrencyPicker
+          value={undefined}
+          onChange={(id) => {
+            if (id === workspace?.currency_id) form.setFieldValue("auto_topup_enabled", false);
+          }}
+          disabled={Boolean(wallet?.auto_topup_category_id)}
+        />
       </Form.Item>
+      {wallet ? (
+        wallet.auto_topup_category_id ? (
+          <>
+            <Typography.Paragraph>Автопополнение при расходе включено</Typography.Paragraph>
+            {workspaceCurrency ? (
+              <Typography.Paragraph>
+                Валюта пополнения: {workspaceCurrency.code}
+              </Typography.Paragraph>
+            ) : null}
+            {autoTopupCategory ? (
+              <Typography.Paragraph>
+                Категория автопополнения: {autoTopupCategory.name}
+              </Typography.Paragraph>
+            ) : null}
+          </>
+        ) : null
+      ) : (
+        <>
+          <Form.Item name="auto_topup_enabled" valuePropName="checked" preserve={false}>
+            <Checkbox disabled={!canEnableAutoTopup}>Автопополнение при расходе</Checkbox>
+          </Form.Item>
+          {autoTopupEnabled && canEnableAutoTopup ? (
+            <Form.Item
+              extra={workspaceCurrency ? `Валюта пополнения: ${workspaceCurrency.code}` : undefined}
+              name="auto_topup_category_id"
+              label="Категория автопополнения"
+              preserve={false}
+              rules={[{ required: true, message: "Выберите категорию дохода" }]}
+            >
+              <CategorySelect categories={categories} />
+            </Form.Item>
+          ) : null}
+        </>
+      )}
       <Form.Item style={{ marginBottom: 0 }}>
         <Button type="primary" htmlType="submit" block loading={mutation.isPending}>
           {wallet ? "Сохранить" : "Создать"}

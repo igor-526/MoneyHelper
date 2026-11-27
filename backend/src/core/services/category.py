@@ -1,10 +1,12 @@
 from uuid import UUID
 
 from core.entities import Category, CategoryType
-from core.exceptions import NotFoundError
+from core.exceptions import ClientError, ConflictError, NotFoundError
 from core.protocols import CategoryRepository, Clock, IdGenerator
 
 NOT_FOUND_MESSAGE = "Категория не найдена"
+PARENT_NOT_FOUND_MESSAGE = "Родительская категория не найдена"
+CYCLE_MESSAGE = "В качестве родителя нельзя выбрать саму категорию или её потомка"
 
 
 class CategoryService:
@@ -13,13 +15,18 @@ class CategoryService:
         self._clock = clock
         self._ids = ids
 
-    async def create_category(self, workspace_id: UUID, *, type: CategoryType, name: str, icon: str) -> Category:
+    async def create_category(
+        self, workspace_id: UUID, *, type: CategoryType, name: str, icon: str, parent_id: UUID | None = None
+    ) -> Category:
+        await self._categories.lock_tree(workspace_id)
+        await self._get_parent(workspace_id, type, parent_id)
         category = Category(
             id=self._ids.new(),
             workspace_id=workspace_id,
             type=type,
             name=name,
             icon=icon,
+            parent_id=parent_id,
             created_at=self._clock.now(),
         )
         return await self._categories.add(category)
@@ -38,16 +45,56 @@ class CategoryService:
         return items, total
 
     async def update_category(
-        self, category_id: UUID, workspace_id: UUID, *, type: CategoryType, name: str, icon: str
+        self,
+        category_id: UUID,
+        workspace_id: UUID,
+        *,
+        type: CategoryType,
+        name: str,
+        icon: str,
+        parent_id: UUID | None = None,
     ) -> Category:
+        await self._categories.lock_tree(workspace_id)
+        current = await self.get_category(category_id, workspace_id)
+        if current.type != type:
+            if await self._categories.has_children(category_id, workspace_id):
+                raise ConflictError("Нельзя изменить тип категории с дочерними категориями")
+            if await self._categories.has_linked_expenses(category_id, workspace_id):
+                raise ConflictError("Нельзя изменить тип категории расходов со связанными автопополнениями")
+        if parent_id == category_id:
+            raise ClientError(CYCLE_MESSAGE)
+        parent = await self._get_parent(workspace_id, type, parent_id)
+        visited = {category_id}
+        while parent is not None:
+            if parent.id in visited:
+                raise ClientError(CYCLE_MESSAGE)
+            visited.add(parent.id)
+            if parent.parent_id is None:
+                break
+            parent = await self._categories.get_by_id(parent.parent_id, workspace_id)
         category = await self._categories.update(
-            category_id, workspace_id, type=type, name=name, icon=icon, now=self._clock.now()
+            category_id, workspace_id, type=type, name=name, icon=icon, now=self._clock.now(), parent_id=parent_id
         )
         if category is None:
             raise NotFoundError(NOT_FOUND_MESSAGE)
         return category
 
     async def delete_category(self, category_id: UUID, workspace_id: UUID) -> None:
+        await self._categories.lock_tree(workspace_id)
+        if await self._categories.has_children(category_id, workspace_id):
+            raise ConflictError("Нельзя удалить категорию с дочерними категориями")
         deleted = await self._categories.delete(category_id, workspace_id)
         if not deleted:
             raise NotFoundError(NOT_FOUND_MESSAGE)
+
+    async def _get_parent(
+        self, workspace_id: UUID, category_type: CategoryType, parent_id: UUID | None
+    ) -> Category | None:
+        if parent_id is None:
+            return None
+        parent = await self._categories.get_by_id(parent_id, workspace_id)
+        if parent is None:
+            raise NotFoundError(PARENT_NOT_FOUND_MESSAGE)
+        if parent.type != category_type:
+            raise ClientError("Тип родительской категории должен совпадать с типом дочерней")
+        return parent

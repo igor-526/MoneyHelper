@@ -13,6 +13,15 @@ class InMemoryTransactionRepository:
     def __init__(self, categories: InMemoryCategoryRepository) -> None:
         self._categories = categories
         self._transactions: dict[UUID, Transaction] = {}
+        categories.register_linked_expense_reader(self._has_linked_expenses)
+
+    def _has_linked_expenses(self, category_id: UUID, workspace_id: UUID) -> bool:
+        return any(
+            expense is not None and expense.workspace_id == workspace_id and expense.category_id == category_id
+            for topup in self._transactions.values()
+            if topup.linked_expense_id is not None
+            for expense in (self._transactions.get(topup.linked_expense_id),)
+        )
 
     async def _filter(
         self,
@@ -63,6 +72,16 @@ class InMemoryTransactionRepository:
         transaction = self._transactions.get(transaction_id)
         return transaction if transaction is not None and transaction.workspace_id == workspace_id else None
 
+    async def list_linked_topups(self, workspace_id: UUID, expense_ids: Sequence[UUID]) -> dict[UUID, Transaction]:
+        linked = {}
+        for transaction in self._transactions.values():
+            if transaction.workspace_id != workspace_id:
+                continue
+            expense_id = transaction.linked_expense_id
+            if expense_id is not None and expense_id in expense_ids:
+                linked[expense_id] = transaction
+        return linked
+
     # Объявлены раньше `list`/`count` — та же причина, что и у `_filter` выше.
     async def list_legs_for_analytics(
         self,
@@ -78,6 +97,8 @@ class InMemoryTransactionRepository:
     ) -> list[LegRecord]:
         records = []
         for transaction in self._transactions.values():
+            if transaction.linked_expense_id is not None:
+                continue
             if transaction.exclude_from_analytics and not include_excluded:
                 continue
             if transaction.workspace_id != workspace_id:
@@ -141,6 +162,7 @@ class InMemoryTransactionRepository:
         date_from: datetime | None,
         date_to: datetime | None,
         include_excluded: bool = False,
+        wallet_ids: Sequence[UUID] | None = None,
     ) -> list[DatedTopupLegRecord]:
         records = []
         for transaction in await self._filter(
@@ -150,12 +172,14 @@ class InMemoryTransactionRepository:
             type=CategoryType.INCOME,
             date_from=date_from,
             date_to=date_to,
+            wallet_ids=wallet_ids,
         ):
             if transaction.exclude_from_analytics and not include_excluded:
                 continue
             for leg in transaction.legs:
                 records.append(
                     DatedTopupLegRecord(
+                        wallet_id=transaction.wallet_id,
                         transaction_id=transaction.id,
                         currency_id=leg.currency_id,
                         amount=leg.amount,
@@ -257,6 +281,8 @@ class InMemoryTransactionRepository:
         transaction = self._transactions.get(transaction_id)
         if transaction is None or transaction.workspace_id != workspace_id:
             return False
+        for linked in (await self.list_linked_topups(workspace_id, [transaction_id])).values():
+            del self._transactions[linked.id]
         del self._transactions[transaction_id]
         return True
 

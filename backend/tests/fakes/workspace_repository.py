@@ -16,7 +16,7 @@ class InMemoryWorkspaceRepository:
         """Синхронно кладёт воркспейс в фейк — удобно в тестах других роутеров, которым не нужен async."""
         self._workspaces[workspace.id] = workspace
 
-    async def get_by_id(self, workspace_id: UUID, user_id: UUID) -> Workspace | None:
+    async def get_by_id(self, workspace_id: UUID, user_id: UUID, *, for_update: bool = False) -> Workspace | None:
         workspace = self._workspaces.get(workspace_id)
         return workspace if workspace is not None and workspace.user_id == user_id else None
 

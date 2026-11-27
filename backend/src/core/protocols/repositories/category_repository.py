@@ -6,6 +6,12 @@ from core.entities import Category, CategoryType
 
 
 class CategoryRepository(Protocol):
+    async def lock_tree(self, workspace_id: UUID) -> None: ...
+
+    async def has_children(self, category_id: UUID, workspace_id: UUID) -> bool: ...
+
+    async def has_linked_expenses(self, category_id: UUID, workspace_id: UUID) -> bool: ...
+
     async def add(self, category: Category) -> Category: ...
 
     async def get_by_id(self, category_id: UUID, workspace_id: UUID) -> Category | None: ...
@@ -17,7 +23,15 @@ class CategoryRepository(Protocol):
     async def count(self, workspace_id: UUID, *, type: CategoryType | None) -> int: ...
 
     async def update(
-        self, category_id: UUID, workspace_id: UUID, *, type: CategoryType, name: str, icon: str, now: datetime
+        self,
+        category_id: UUID,
+        workspace_id: UUID,
+        *,
+        type: CategoryType,
+        name: str,
+        icon: str,
+        now: datetime,
+        parent_id: UUID | None = None,
     ) -> Category | None: ...
 
     async def delete(self, category_id: UUID, workspace_id: UUID) -> bool: ...

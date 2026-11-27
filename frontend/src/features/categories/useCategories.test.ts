@@ -102,3 +102,27 @@ describe("useCategories", () => {
     expect(result.current.data).toBeUndefined();
   });
 });
+
+it("загружает корень и потомка с разных страниц", async () => {
+  const child = { ...CATEGORIES_PAGE.items[1], type: "income", parent_id: "101" };
+  const root = { ...CATEGORIES_PAGE.items[0], id: "101" };
+  const items = [
+    child,
+    ...Array.from({ length: 99 }, (_, index) => ({
+      ...child,
+      id: `placeholder-${index}`,
+      parent_id: null,
+    })),
+  ];
+  const { api, wrapper } = setup(({ query }) => ({
+    items: query?.offset === 0 ? items : [root],
+    total: 101,
+    offset: query?.offset,
+    limit: 100,
+  }));
+  const { result } = renderHook(() => useCategories("income"), { wrapper });
+
+  await waitFor(() => expect(result.current.data).toHaveLength(101));
+  expect(api.requests.map(({ query }) => query?.offset)).toEqual([0, 100]);
+  expect(result.current.data?.[0]?.parent_id).toBe(root.id);
+});

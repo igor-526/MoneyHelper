@@ -1,9 +1,17 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from core.entities import Wallet
+from core.entities import CategoryType, Wallet
 from core.exceptions import ClientError, ConflictError, NotFoundError
-from core.protocols import Clock, CurrencyRepository, IdGenerator, WalletRepository, WalletUsageChecker
+from core.protocols import (
+    CategoryRepository,
+    Clock,
+    CurrencyRepository,
+    IdGenerator,
+    WalletRepository,
+    WalletUsageChecker,
+    WorkspaceCurrencyReader,
+)
 
 NOT_FOUND_MESSAGE = "Кошелёк не найден"
 CURRENCY_CHANGE_CONFLICT_MESSAGE = "Валюту кошелька нельзя изменить: есть операции"
@@ -17,21 +25,36 @@ class WalletService:
         usage_checkers: Sequence[WalletUsageChecker],
         clock: Clock,
         ids: IdGenerator,
+        categories: CategoryRepository,
+        workspaces: WorkspaceCurrencyReader,
     ) -> None:
         self._wallets = wallets
         self._currencies = currencies
         self._usage_checkers = usage_checkers
         self._clock = clock
         self._ids = ids
+        self._categories = categories
+        self._workspaces = workspaces
 
-    async def create_wallet(self, workspace_id: UUID, *, name: str, icon: str, currency_id: UUID) -> Wallet:
+    async def create_wallet(
+        self,
+        workspace_id: UUID,
+        *,
+        name: str,
+        icon: str,
+        currency_id: UUID,
+        auto_topup_category_id: UUID | None = None,
+    ) -> Wallet:
         await self._ensure_currency_exists(currency_id)
+        if auto_topup_category_id is not None:
+            await self._validate_auto_topup(workspace_id, currency_id, auto_topup_category_id)
         wallet = Wallet(
             id=self._ids.new(),
             workspace_id=workspace_id,
             name=name,
             icon=icon,
             currency_id=currency_id,
+            auto_topup_category_id=auto_topup_category_id,
             created_at=self._clock.now(),
         )
         return await self._wallets.add(wallet)
@@ -52,6 +75,8 @@ class WalletService:
     ) -> Wallet:
         current = await self.get_wallet(wallet_id, workspace_id)
         if currency_id != current.currency_id:
+            if current.auto_topup_category_id is not None:
+                raise ConflictError("Валюту кошелька с автопополнением нельзя изменить")
             await self._ensure_currency_exists(currency_id)
             await self._ensure_wallet_unused(wallet_id)
         wallet = await self._wallets.update(
@@ -65,6 +90,19 @@ class WalletService:
         deleted = await self._wallets.delete(wallet_id, workspace_id)
         if not deleted:
             raise NotFoundError(NOT_FOUND_MESSAGE)
+
+    async def _validate_auto_topup(self, workspace_id: UUID, currency_id: UUID, category_id: UUID) -> None:
+        await self._categories.lock_tree(workspace_id)
+        category = await self._categories.get_by_id(category_id, workspace_id)
+        if category is None:
+            raise NotFoundError("Категория не найдена")
+        if category.type is not CategoryType.INCOME:
+            raise ClientError("Для автопополнения нужна категория дохода")
+        workspace_currency_id = await self._workspaces.get_currency_id(workspace_id)
+        if workspace_currency_id is None:
+            raise NotFoundError("Воркспейс не найден")
+        if currency_id == workspace_currency_id:
+            raise ClientError("Валюты кошелька и автопополнения должны отличаться")
 
     async def _ensure_currency_exists(self, currency_id: UUID) -> None:
         if await self._currencies.missing_ids([currency_id]):

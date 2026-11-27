@@ -18,7 +18,9 @@ async def create_category(
     workspace_id: Annotated[UUID, Depends(require_workspace)],
     category_service: Annotated[CategoryService, Depends(get_category_service)],
 ) -> CategoryOut:
-    category = await category_service.create_category(workspace_id, type=body.type, name=body.name, icon=body.icon)
+    category = await category_service.create_category(
+        workspace_id, type=body.type, name=body.name, icon=body.icon, parent_id=body.parent_id
+    )
     return CategoryOut.model_validate(category)
 
 
@@ -57,7 +59,7 @@ async def update_category(
     category_service: Annotated[CategoryService, Depends(get_category_service)],
 ) -> CategoryOut:
     category = await category_service.update_category(
-        category_id, workspace_id, type=body.type, name=body.name, icon=body.icon
+        category_id, workspace_id, type=body.type, name=body.name, icon=body.icon, parent_id=body.parent_id
     )
     return CategoryOut.model_validate(category)
 

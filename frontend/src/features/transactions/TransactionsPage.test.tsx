@@ -161,9 +161,11 @@ function requestsTo(api: FakeApiClient, path: string) {
 
 /** Опция ищется внутри последнего выпадающего списка, а не по всему документу (тексты дублируют карточки). */
 async function chooseFromDropdown(combobox: HTMLElement, optionLabel: string) {
-  await userEvent.click(combobox);
+  if (combobox.getAttribute("aria-expanded") !== "true") await userEvent.click(combobox);
   const dropdown = await waitFor(() => {
-    const nodes = document.querySelectorAll(".ant-select-dropdown-list");
+    const nodes = document.querySelectorAll(
+      ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+    );
     if (nodes.length === 0) throw new Error("Выпадающий список ещё не отрисован");
     return nodes[nodes.length - 1] as HTMLElement;
   });
@@ -178,10 +180,9 @@ async function openFilters(): Promise<HTMLElement> {
 /** Один фильтр через окно фильтров: открыть, выбрать значение, «Применить». */
 async function chooseOption(comboboxName: string, optionLabel: string) {
   const dialog = await openFilters();
-  await userEvent.click(
-    within(dialog).getAllByRole("checkbox", { name: "Выбрать всё" })[
-      comboboxName === "Кошелёк" ? 0 : 1
-    ]!,
+  await chooseFromDropdown(
+    within(dialog).getByRole("combobox", { name: comboboxName }),
+    "Выбрать всё",
   );
   await chooseFromDropdown(
     within(dialog).getByRole("combobox", { name: comboboxName }),
@@ -284,7 +285,9 @@ describe("TransactionsPage", () => {
     const dialog = await openFilters();
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Категория" }));
     const dropdown = await waitFor(() => {
-      const nodes = document.querySelectorAll(".ant-select-dropdown-list");
+      const nodes = document.querySelectorAll(
+        ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+      );
       if (nodes.length === 0) throw new Error("не отрисован");
       return nodes[nodes.length - 1] as HTMLElement;
     });
@@ -304,9 +307,13 @@ describe("TransactionsPage", () => {
     await openTab("Пополнение");
 
     const dialog = await openFilters();
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Кошелёк" }));
     expect(
-      within(dialog).getAllByRole("checkbox", { name: "Выбрать всё" })[0],
-    ).toBePartiallyChecked();
+      await screen.findByText("Карта", { selector: ".ant-select-item-option-selected *" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Наличные", { selector: ".ant-select-item-option-selected *" }),
+    ).not.toBeInTheDocument();
   });
 
   it("на основном экране фильтров нет, они открываются кнопкой на панели вкладок", async () => {
@@ -330,7 +337,10 @@ describe("TransactionsPage", () => {
     const before = requestsTo(api, TOPUPS_PATH).length;
 
     const dialog = await openFilters();
-    await userEvent.click(within(dialog).getAllByRole("checkbox", { name: "Выбрать всё" })[0]!);
+    await chooseFromDropdown(
+      within(dialog).getByRole("combobox", { name: "Кошелёк" }),
+      "Выбрать всё",
+    );
     await chooseFromDropdown(within(dialog).getByRole("combobox", { name: "Кошелёк" }), "Карта");
     expect(requestsTo(api, TOPUPS_PATH)).toHaveLength(before);
 
@@ -347,7 +357,10 @@ describe("TransactionsPage", () => {
     await screen.findByText("Зарплата");
 
     const dialog = await openFilters();
-    await userEvent.click(within(dialog).getAllByRole("checkbox", { name: "Выбрать всё" })[0]!);
+    await chooseFromDropdown(
+      within(dialog).getByRole("combobox", { name: "Кошелёк" }),
+      "Выбрать всё",
+    );
     await chooseFromDropdown(within(dialog).getByRole("combobox", { name: "Кошелёк" }), "Карта");
     await userEvent.click(within(dialog).getByRole("button", { name: /Close|Закрыть/ }));
 
@@ -475,7 +488,10 @@ describe("TransactionsPage", () => {
     await screen.findByText("Продукты");
 
     const dialog = await openFilters();
-    await userEvent.click(within(dialog).getAllByRole("checkbox", { name: "Выбрать всё" })[1]!);
+    await chooseFromDropdown(
+      within(dialog).getByRole("combobox", { name: "Категория" }),
+      "Выбрать всё",
+    );
     await chooseFromDropdown(
       within(dialog).getByRole("combobox", { name: "Категория" }),
       "Продукты",
@@ -673,4 +689,35 @@ describe("TransactionsPage", () => {
     await waitFor(() => expect(rateCount()).toBeGreaterThan(ratesBefore));
     expect(balanceCount()).toBe(0);
   });
+});
+
+it("открывает связанный расход из списка автопополнений", async () => {
+  const expenses = [
+    {
+      ...operation("linked", "c2", [{ currency_id: "cur2", amount: "3.00" }]),
+      wallet_id: "w2",
+      workspace_amount: "36.00",
+    },
+  ];
+  const linkedTopup = {
+    ...operation("auto", "c1", [
+      { currency_id: "cur1", amount: "36.00" },
+      { currency_id: "cur2", amount: "3.00" },
+    ]),
+    wallet_id: "w2",
+    linked_expense_id: "linked",
+    workspace_amount: "36.00",
+  };
+  const fallback = defaultHandler({ topups: [linkedTopup], expenses });
+  const { api, wrapper } = setup((request) =>
+    request.path === `${EXPENSES_PATH}/linked` ? expenses[0] : fallback(request),
+  );
+  render(<TransactionsPage />, { wrapper });
+  const link = await screen.findByRole("button", { name: "Открыть связанный расход" });
+  expect(within(link).getByText("Автопополнение")).toBeInTheDocument();
+  expect(within(link).getAllByText("36.00 USD")).toHaveLength(1);
+  await userEvent.click(link);
+  expect(await screen.findByRole("dialog", { name: "Редактировать расход" })).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "Расход" })).toHaveAttribute("aria-selected", "true");
+  expect(api.requests.find((request) => request.path === `${EXPENSES_PATH}/linked`)).toBeTruthy();
 });

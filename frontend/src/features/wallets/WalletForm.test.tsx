@@ -38,6 +38,14 @@ const WALLET: Wallet = {
 function withCurrencies(handler: FakeHandler): FakeHandler {
   return (request) => {
     if (request.path === "/api/currencies") return CURRENCIES_PAGE;
+    if (request.path === "/api/workspaces")
+      return { ...CURRENCIES_PAGE, items: [{ id: TEST_WORKSPACE_ID, currency_id: "2" }], total: 1 };
+    if (request.path.endsWith("/categories"))
+      return {
+        ...CURRENCIES_PAGE,
+        items: [{ id: "income-1", type: "income", name: "Конвертация" }],
+        total: 1,
+      };
     return handler(request);
   };
 }
@@ -183,4 +191,49 @@ describe("WalletForm", () => {
     expect(document.querySelector(".ant-modal")).toBeInTheDocument();
     expect(document.querySelector(".ant-drawer")).not.toBeInTheDocument();
   });
+});
+
+it("требует категорию дохода для автопополнения в основной валюте", async () => {
+  const { api, wrapper } = setup(() => ({ ...WALLET, auto_topup_category_id: "income-1" }));
+  const onClose = vi.fn();
+  render(<WalletForm open onClose={onClose} />, { wrapper });
+  await userEvent.type(screen.getByLabelText("Название"), "Конвертация");
+  await selectIcon("wallet");
+  await selectCurrency("USD — Доллар США");
+  const toggle = screen.getByRole("checkbox", { name: "Автопополнение при расходе" });
+  await waitFor(() => expect(toggle).toBeEnabled());
+  await userEvent.click(toggle);
+  expect(screen.getByText("Валюта пополнения: RUB")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Создать" }));
+  expect(await screen.findByText("Выберите категорию дохода")).toBeInTheDocument();
+  expect(api.requests.some((request) => request.method === "POST")).toBe(false);
+  await userEvent.click(screen.getByLabelText("Категория автопополнения"));
+  await userEvent.click(
+    await screen.findByText("Конвертация", { selector: ".ant-select-item-option-content span" }),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Создать" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(api.requests.find((request) => request.method === "POST")?.body).toEqual({
+    name: "Конвертация",
+    icon: "wallet",
+    currency_id: "1",
+    auto_topup_category_id: "income-1",
+  });
+});
+
+it("показывает сохранённую настройку и не позволяет менять валюту", async () => {
+  const { wrapper } = setup(() => WALLET);
+  render(
+    <WalletForm
+      open
+      wallet={{ ...WALLET, auto_topup_category_id: "income-1" }}
+      onClose={vi.fn()}
+    />,
+    { wrapper },
+  );
+  expect(await screen.findByText("Категория автопополнения: Конвертация")).toBeInTheDocument();
+  expect(screen.getByRole("combobox")).toBeDisabled();
+  expect(
+    screen.queryByRole("checkbox", { name: "Автопополнение при расходе" }),
+  ).not.toBeInTheDocument();
 });

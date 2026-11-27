@@ -28,14 +28,18 @@ function setup() {
 }
 
 describe("useExchangeRateHistory", () => {
-  it("передаёт валюту и диапазон", async () => {
+  it("передаёт валюту, котировку и диапазон", async () => {
     const { api, wrapper } = setup();
     const { result } = renderHook(
       () =>
-        useExchangeRateHistory(CURRENCY_ID, {
-          dateFrom: "2026-01-01T00:00:00",
-          dateTo: "2026-01-31T23:59:59",
-        }),
+        useExchangeRateHistory(
+          CURRENCY_ID,
+          {
+            dateFrom: "2026-01-01T00:00:00",
+            dateTo: "2026-01-31T23:59:59",
+          },
+          "rub",
+        ),
       { wrapper },
     );
 
@@ -44,6 +48,7 @@ describe("useExchangeRateHistory", () => {
       path: `/api/workspaces/${WORKSPACE_ID}/analytics/rates`,
       query: {
         currency_id: CURRENCY_ID,
+        quote_currency_id: "rub",
         date_from: "2026-01-01T00:00:00",
         date_to: "2026-01-31T23:59:59",
       },

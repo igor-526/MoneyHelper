@@ -1,6 +1,6 @@
 import { Input } from "antd";
 import type { ChangeEvent } from "react";
-import { isValidMoneyAmount, normalizeMoneyAmount } from "./moneyInput";
+import { formatAmount, isValidMoneyAmount, normalizeMoneyAmount } from "./moneyInput";
 
 export interface MoneyInputProps {
   value: string;
@@ -33,7 +33,7 @@ export function MoneyInput({
   return (
     <Input
       id={id}
-      value={value}
+      value={decimalPlaces === 0 ? formatAmount(value ?? "", 0) : value}
       onChange={handleChange}
       inputMode="decimal"
       autoComplete="off"

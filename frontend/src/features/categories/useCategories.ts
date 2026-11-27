@@ -12,18 +12,26 @@ export function categoryListKey(workspaceId: string, type: CategoryType | undefi
   return [...categoriesQueryKey(workspaceId), type ?? "all"] as const;
 }
 
-/** Персональный объём категорий пользователя мал, поэтому одной страницы с максимальным limit достаточно. */
-export function useCategories(type: CategoryType | undefined) {
+export function useCategories(type: CategoryType | undefined, enabled = true) {
   const api = useApiClient();
   const workspaceId = useCurrentWorkspaceId();
   return useQuery({
+    enabled,
     queryKey: categoryListKey(workspaceId, type),
     queryFn: async ({ signal }) => {
-      const page = await api.get<Page<Category>>(`/api/workspaces/${workspaceId}/categories`, {
-        query: { type, limit: 100, offset: 0 },
-        signal,
-      });
-      return page.items;
+      const categories: Category[] = [];
+      const limit = 100;
+      let total: number;
+      do {
+        const page = await api.get<Page<Category>>(`/api/workspaces/${workspaceId}/categories`, {
+          query: { type, limit, offset: categories.length },
+          signal,
+        });
+        if (page.items.length === 0) break;
+        categories.push(...page.items);
+        total = page.total;
+      } while (categories.length < total);
+      return categories;
     },
   });
 }

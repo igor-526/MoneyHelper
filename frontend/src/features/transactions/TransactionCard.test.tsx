@@ -161,3 +161,36 @@ describe("TransactionCard", () => {
     expect(screen.queryByRole("button", { name: "Удалить" })).not.toBeInTheDocument();
   });
 });
+
+it.each([
+  ["360.00", "360.00 RUB"],
+  [null, "Нет курса к RUB"],
+])("показывает эквивалент %s для валютного расхода", (workspace_amount, label) => {
+  render(
+    <TransactionCard
+      transaction={{ ...TRANSACTION, workspace_amount }}
+      walletName="Карта"
+      category={undefined}
+      currencyCodeById={CURRENCY_CODE_BY_ID}
+      workspaceCurrencyId="cur2"
+      onEdit={vi.fn()}
+    />,
+  );
+  expect(screen.getByText("150.00 USD")).toBeInTheDocument();
+  expect(screen.getByText(label)).toBeInTheDocument();
+});
+
+it("показывает целое число для валюты без дробной части и без дублирования", () => {
+  render(
+    <TransactionCard
+      transaction={{ ...TRANSACTION, workspace_amount: "150.00000000" }}
+      walletName="Карта"
+      category={undefined}
+      currencyCodeById={new Map([["cur1", "VND"]])}
+      decimalPlacesById={new Map([["cur1", 0]])}
+      workspaceCurrencyId="cur1"
+      onEdit={vi.fn()}
+    />,
+  );
+  expect(screen.getAllByText("150 VND")).toHaveLength(1);
+});

@@ -1,3 +1,4 @@
+import { formatStatisticUnits } from "./formatStatistic";
 import type { DailySpending } from "./dailySpending";
 
 export interface SpendingStat {
@@ -14,15 +15,6 @@ function unitsOf(value: string, scale: number): bigint {
   return BigInt(integer + fraction.padEnd(scale, "0"));
 }
 
-function amountOf(units: bigint, scale: number): string {
-  const digits = units.toString().padStart(scale + 1, "0");
-  return scale === 0 ? digits : `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
-}
-
-function divideRounded(units: bigint, divisor: bigint): bigint {
-  return (units + divisor / 2n) / divisor;
-}
-
 export function spendingStats(series: DailySpending[]): SpendingStat[] {
   if (series.length === 0) return [];
   const scale = Math.max(...series.map((item) => scaleOf(item.amount)));
@@ -33,13 +25,13 @@ export function spendingStats(series: DailySpending[]): SpendingStat[] {
   const middle = Math.floor(values.length / 2);
   const median =
     values.length % 2 === 0
-      ? divideRounded(values[middle - 1]! + values[middle]!, 2n)
-      : values[middle]!;
+      ? formatStatisticUnits(values[middle - 1]! + values[middle]!, scale, 2n)
+      : formatStatisticUnits(values[middle]!, scale);
   return [
-    { label: "Сумма", value: amountOf(total, scale) },
-    { label: "Минимум", value: amountOf(values[0]!, scale) },
-    { label: "Максимум", value: amountOf(values.at(-1)!, scale) },
-    { label: "Средняя", value: amountOf(divideRounded(total, BigInt(values.length)), scale) },
-    { label: "Медиана", value: amountOf(median, scale) },
+    { label: "Сумма", value: formatStatisticUnits(total, scale) },
+    { label: "Минимум", value: formatStatisticUnits(values[0]!, scale) },
+    { label: "Максимум", value: formatStatisticUnits(values.at(-1)!, scale) },
+    { label: "Средняя", value: formatStatisticUnits(total, scale, BigInt(values.length)) },
+    { label: "Медиана", value: median },
   ];
 }

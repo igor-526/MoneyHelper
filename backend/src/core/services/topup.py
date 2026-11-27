@@ -3,7 +3,7 @@ from datetime import datetime
 from uuid import UUID
 
 from core.entities import Category, CategoryType, Transaction, TransactionLeg, Wallet
-from core.exceptions import ClientError, NotFoundError
+from core.exceptions import ClientError, ConflictError, NotFoundError
 from core.protocols import (
     CategoryRepository,
     Clock,
@@ -16,6 +16,7 @@ from core.protocols import (
     WorkspaceCurrencyReader,
 )
 from core.services.money_validation import validate_leg_amount
+from core.services.operation_equivalent import amount_in_currency
 from core.services.transaction_kind import get_of_type
 
 NOT_FOUND_MESSAGE = "Пополнение не найдено"
@@ -119,6 +120,12 @@ class TopupService:
             comment_query=comment_query,
             date_to=date_to,
         )
+        currency_id = await self._workspaces.get_currency_id(workspace_id)
+        if currency_id is not None:
+            items = [
+                topup.model_copy(update={"workspace_amount": amount_in_currency(topup, currency_id)})
+                for topup in items
+            ]
         return items, total
 
     async def update_topup(
@@ -133,7 +140,9 @@ class TopupService:
         comment: str | None = None,
         exclude_from_analytics: bool = False,
     ) -> Transaction:
-        await self.get_topup(topup_id, workspace_id)
+        current = await self.get_topup(topup_id, workspace_id)
+        if current.linked_expense_id is not None:
+            raise ConflictError("Автопополнение изменяется через связанный расход")
         await self._validate_topup_input(workspace_id, wallet_id=wallet_id, category_id=category_id, legs=legs)
         now = self._clock.now()
         topup = await self._transactions.update(
@@ -152,7 +161,9 @@ class TopupService:
         return topup
 
     async def delete_topup(self, topup_id: UUID, workspace_id: UUID) -> None:
-        await self.get_topup(topup_id, workspace_id)
+        current = await self.get_topup(topup_id, workspace_id)
+        if current.linked_expense_id is not None:
+            raise ConflictError("Автопополнение изменяется через связанный расход")
         deleted = await self._transactions.delete(topup_id, workspace_id)
         if not deleted:
             raise NotFoundError(NOT_FOUND_MESSAGE)

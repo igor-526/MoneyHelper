@@ -65,6 +65,29 @@ describe("useWallets", () => {
     });
   });
 
+  it("загружает настроенный кошелёк со второй страницы", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => ({
+      ...WALLETS_PAGE.items[0],
+      id: `wallet-${index}`,
+    }));
+    const configuredWallet = {
+      ...WALLETS_PAGE.items[1],
+      id: "wallet-100",
+      auto_topup_category_id: "income",
+    };
+    const { api, wrapper } = setup(({ query }) => ({
+      items: query?.offset === 0 ? firstPage : [configuredWallet],
+      total: 101,
+      limit: 100,
+      offset: query?.offset,
+    }));
+    const { result } = renderHook(() => useWallets(), { wrapper });
+
+    await waitFor(() => expect(result.current.data).toHaveLength(101));
+    expect(api.requests.map(({ query }) => query?.offset)).toEqual([0, 100]);
+    expect(result.current.data?.at(-1)).toEqual(configuredWallet);
+  });
+
   it("состояние ошибки", async () => {
     // kind не из RETRYABLE_KINDS — ошибка наступает сразу, без ожидания retryDelay.
     const { wrapper } = setup(() => {

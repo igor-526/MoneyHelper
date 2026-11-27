@@ -8,3 +8,4 @@ class Wallet(Entity, TimestampMixin):
     name: str
     icon: str
     currency_id: UUID
+    auto_topup_category_id: UUID | None = None

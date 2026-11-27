@@ -9,6 +9,8 @@ export interface TransactionCardProps {
   walletName: string | undefined;
   category: { name: string; icon: string } | undefined;
   currencyCodeById: Map<string, string>;
+  workspaceCurrencyId?: string;
+  decimalPlacesById?: Map<string, number>;
   onEdit: (transaction: Transaction) => void;
 }
 
@@ -18,8 +20,14 @@ export function TransactionCard({
   walletName,
   category,
   currencyCodeById,
+  workspaceCurrencyId,
+  decimalPlacesById,
   onEdit,
 }: TransactionCardProps) {
+  const workspaceCode = workspaceCurrencyId ? currencyCodeById.get(workspaceCurrencyId) : undefined;
+  const formatForCurrency = (amount: string, currencyId: string) =>
+    formatAmount(amount, Math.min(decimalPlacesById?.get(currencyId) ?? 2, 2));
+  const hasWorkspaceLeg = transaction.legs.some((leg) => leg.currency_id === workspaceCurrencyId);
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -31,6 +39,7 @@ export function TransactionCard({
     <Card
       size="small"
       hoverable
+      aria-label={transaction.linked_expense_id ? "Открыть связанный расход" : undefined}
       role="button"
       tabIndex={0}
       onClick={() => onEdit(transaction)}
@@ -47,11 +56,28 @@ export function TransactionCard({
           <Flex vertical align="flex-end">
             {transaction.legs.map((leg) => (
               <Typography.Text key={leg.currency_id} strong>
-                {formatAmount(leg.amount)} {currencyCodeById.get(leg.currency_id) ?? "…"}
+                {formatForCurrency(leg.amount, leg.currency_id)}{" "}
+                {currencyCodeById.get(leg.currency_id) ?? "…"}
               </Typography.Text>
             ))}
+            {workspaceCurrencyId &&
+            workspaceCode &&
+            !hasWorkspaceLeg &&
+            transaction.workspace_amount !== undefined ? (
+              <Typography.Text type="secondary">
+                {transaction.workspace_amount === null
+                  ? `Нет курса к ${workspaceCode}`
+                  : `${formatForCurrency(transaction.workspace_amount, workspaceCurrencyId)} ${workspaceCode}`}
+              </Typography.Text>
+            ) : null}
           </Flex>
         </Flex>
+        {transaction.linked_expense_id ? (
+          <Flex align="center" justify="space-between" gap={8} wrap>
+            <Typography.Text type="secondary">Автопополнение</Typography.Text>
+            <Typography.Text underline>Открыть расход</Typography.Text>
+          </Flex>
+        ) : null}
         <Typography.Text type="secondary" ellipsis>
           {walletName ?? "…"} · {dayjs(transaction.occurred_at).format("DD.MM.YYYY HH:mm")}
         </Typography.Text>

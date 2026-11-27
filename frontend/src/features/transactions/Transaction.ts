@@ -18,6 +18,9 @@ export interface Transaction {
   comment: string | null;
   created_at: string;
   updated_at: string | null;
+  workspace_amount?: string | null;
+  auto_topup_amount?: string | null;
+  linked_expense_id?: string | null;
 }
 
 /** Тело запроса расхода `TransactionCreate`/`TransactionUpdate`: валюта — валюта кошелька, не передаётся. */
@@ -25,6 +28,7 @@ export interface TransactionFormValues {
   wallet_id: string;
   category_id: string;
   amount: string;
+  auto_topup_amount?: string | null;
   occurred_at?: string;
   exclude_from_analytics?: boolean;
   comment?: string;

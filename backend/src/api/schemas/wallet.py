@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from core.schemas import IconName
 
 
-class WalletCreate(BaseModel):
+class WalletUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=100)
@@ -22,7 +22,8 @@ class WalletCreate(BaseModel):
         return stripped
 
 
-WalletUpdate = WalletCreate
+class WalletCreate(WalletUpdate):
+    auto_topup_category_id: UUID | None = None
 
 
 class WalletOut(BaseModel):
@@ -32,5 +33,6 @@ class WalletOut(BaseModel):
     name: str
     icon: str
     currency_id: UUID
+    auto_topup_category_id: UUID | None = None
     created_at: datetime
     updated_at: datetime | None

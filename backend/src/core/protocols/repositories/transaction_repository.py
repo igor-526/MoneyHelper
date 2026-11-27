@@ -4,9 +4,14 @@ from typing import Protocol
 from uuid import UUID
 
 from core.entities import CategoryType, LegRecord, TopupLegRecord, Transaction, TransactionLeg
+from core.protocols.exchange_rate_history_reader import ExchangeRateHistoryReader
 
 
-class TransactionRepository(Protocol):
+class ExpenseEquivalentReader(ExchangeRateHistoryReader, Protocol):
+    async def list_linked_topups(self, workspace_id: UUID, expense_ids: Sequence[UUID]) -> dict[UUID, Transaction]: ...
+
+
+class TransactionRepository(ExpenseEquivalentReader, Protocol):
     async def add(self, transaction: Transaction) -> Transaction: ...
 
     async def get_by_id(self, transaction_id: UUID, workspace_id: UUID) -> Transaction | None: ...

@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import datetime
 from uuid import UUID
 
@@ -8,6 +9,22 @@ from core.exceptions import AlreadyExistsError
 class InMemoryCategoryRepository:
     def __init__(self) -> None:
         self._categories: dict[UUID, Category] = {}
+        self._linked_expense_reader: Callable[[UUID, UUID], bool] | None = None
+
+    async def lock_tree(self, workspace_id: UUID) -> None:
+        pass
+
+    async def has_children(self, category_id: UUID, workspace_id: UUID) -> bool:
+        return any(
+            category.workspace_id == workspace_id and category.parent_id == category_id
+            for category in self._categories.values()
+        )
+
+    async def has_linked_expenses(self, category_id: UUID, workspace_id: UUID) -> bool:
+        return self._linked_expense_reader is not None and self._linked_expense_reader(category_id, workspace_id)
+
+    def register_linked_expense_reader(self, reader: Callable[[UUID, UUID], bool]) -> None:
+        self._linked_expense_reader = reader
 
     async def add(self, category: Category) -> Category:
         self._check_duplicate(category.workspace_id, category.type, category.name, exclude_id=None)
@@ -37,13 +54,23 @@ class InMemoryCategoryRepository:
         )
 
     async def update(
-        self, category_id: UUID, workspace_id: UUID, *, type: CategoryType, name: str, icon: str, now: datetime
+        self,
+        category_id: UUID,
+        workspace_id: UUID,
+        *,
+        type: CategoryType,
+        name: str,
+        icon: str,
+        now: datetime,
+        parent_id: UUID | None = None,
     ) -> Category | None:
         category = self._categories.get(category_id)
         if category is None or category.workspace_id != workspace_id:
             return None
         self._check_duplicate(workspace_id, type, name, exclude_id=category_id)
-        updated = category.model_copy(update={"type": type, "name": name, "icon": icon, "updated_at": now})
+        updated = category.model_copy(
+            update={"type": type, "name": name, "icon": icon, "updated_at": now, "parent_id": parent_id}
+        )
         self._categories[category_id] = updated
         return updated
 

@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 
-from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, Wallet
+from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, Wallet, Workspace
 from core.exceptions import ClientError, NotFoundError
 from core.services.transaction import TransactionService
 from tests.fakes import (
@@ -14,11 +14,14 @@ from tests.fakes import (
     InMemoryCurrencyRepository,
     InMemoryTransactionRepository,
     InMemoryWalletRepository,
+    InMemoryWorkspaceRepository,
     SequentialIdGenerator,
 )
 
 
-def make_service() -> tuple[
+def make_service(
+    workspaces: InMemoryWorkspaceRepository | None = None,
+) -> tuple[
     TransactionService,
     InMemoryTransactionRepository,
     InMemoryWalletRepository,
@@ -32,7 +35,14 @@ def make_service() -> tuple[
     currencies = InMemoryCurrencyRepository()
     clock = FixedClock()
     service = TransactionService(
-        transactions, wallets, categories, currencies, clock, FixedOperationClock(), SequentialIdGenerator()
+        transactions,
+        wallets,
+        categories,
+        currencies,
+        clock,
+        FixedOperationClock(),
+        SequentialIdGenerator(),
+        workspaces if workspaces is not None else InMemoryWorkspaceRepository(),
     )
     return service, transactions, wallets, categories, currencies, clock
 
@@ -675,3 +685,44 @@ async def test_update_transaction_sets_and_clears_comment() -> None:
         occurred_at=None,
     )
     assert cleared.comment is None
+
+
+async def test_expense_equivalent_supports_full_amount_precision() -> None:
+    workspaces = InMemoryWorkspaceRepository()
+    service, transactions, wallets, categories, currencies, clock = make_service(workspaces)
+    workspace_id = uuid4()
+    base = await make_currency(currencies, code="USD", decimal_places=8)
+    quote = await make_currency(currencies, code="RUB")
+    await workspaces.add(
+        Workspace(id=workspace_id, user_id=uuid4(), name="Тестовый", currency_id=quote.id, created_at=clock.now())
+    )
+    wallet = await make_wallet(wallets, workspace_id, base.id)
+    expense_category = await make_category(categories, workspace_id)
+    income_category = await make_category(categories, workspace_id, CategoryType.INCOME)
+    occurred_at = datetime(2026, 1, 1, 12)
+    await transactions.add(
+        Transaction(
+            id=uuid4(),
+            workspace_id=workspace_id,
+            wallet_id=wallet.id,
+            category_id=income_category.id,
+            legs=(
+                TransactionLeg(currency_id=base.id, amount=Decimal("0.00000001")),
+                TransactionLeg(currency_id=quote.id, amount=Decimal("1000000000000000")),
+            ),
+            occurred_at=occurred_at,
+            exclude_from_analytics=True,
+            created_at=clock.now(),
+        )
+    )
+    expense = await service.create_transaction(
+        workspace_id,
+        wallet_id=wallet.id,
+        category_id=expense_category.id,
+        amount=Decimal("9999999999999999"),
+        occurred_at=occurred_at,
+    )
+
+    resolved = await service.get_transaction(expense.id, workspace_id)
+
+    assert resolved.workspace_amount == Decimal("999999999999999900000000000000000000000.00")

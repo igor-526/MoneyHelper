@@ -1,4 +1,4 @@
-import { Button, Checkbox, Flex, Select, Typography } from "antd";
+import { Flex, Select, Typography } from "antd";
 
 interface Props {
   label: string;
@@ -7,10 +7,25 @@ interface Props {
   onChange: (value: string[]) => void;
 }
 
+const SELECT_ALL = "select-all";
+const INVERT = "invert";
+
 export function FilterMultiSelect({ label, options, value, onChange }: Props) {
-  const selected = value ?? options.map((option) => option.value);
+  const available = options.map((option) => option.value);
+  const selected = value ?? available;
   const selectedSet = new Set(selected);
-  const count = options.filter((option) => selectedSet.has(option.value)).length;
+  const allSelected = available.every((id) => selectedSet.has(id));
+
+  const handleChange = (next: string[]) => {
+    if (next.includes(SELECT_ALL)) {
+      onChange(allSelected ? [] : available);
+    } else if (next.includes(INVERT)) {
+      onChange(available.filter((id) => !selectedSet.has(id)));
+    } else {
+      onChange(next);
+    }
+  };
+
   return (
     <Flex vertical gap={8}>
       <Typography.Text>{label}</Typography.Text>
@@ -19,34 +34,20 @@ export function FilterMultiSelect({ label, options, value, onChange }: Props) {
         aria-label={label}
         placeholder={label}
         value={selected}
-        options={options}
-        onChange={onChange}
+        options={[
+          {
+            value: SELECT_ALL,
+            label: "Выбрать всё",
+            title: allSelected ? "Снять выбор со всех" : undefined,
+            disabled: available.length === 0,
+          },
+          { value: INVERT, label: "Инвертировать выбор", disabled: available.length === 0 },
+          ...options,
+        ]}
+        onChange={handleChange}
         maxTagCount="responsive"
         style={{ width: "100%" }}
       />
-      <Flex gap={8} align="center" wrap>
-        <Checkbox
-          style={{ minHeight: 44, alignItems: "center" }}
-          checked={options.length > 0 && count === options.length}
-          indeterminate={count > 0 && count < options.length}
-          onChange={(event) =>
-            onChange(event.target.checked ? options.map((option) => option.value) : [])
-          }
-        >
-          Выбрать всё
-        </Checkbox>
-        <Button
-          onClick={() =>
-            onChange(
-              options
-                .filter((option) => !selectedSet.has(option.value))
-                .map((option) => option.value),
-            )
-          }
-        >
-          Инвертировать
-        </Button>
-      </Flex>
     </Flex>
   );
 }

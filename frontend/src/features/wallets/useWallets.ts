@@ -8,18 +8,25 @@ export function walletsQueryKey(workspaceId: string) {
   return ["wallets", workspaceId] as const;
 }
 
-/** Персональный объём кошельков пользователя мал, поэтому одной страницы с максимальным limit достаточно. */
 export function useWallets() {
   const api = useApiClient();
   const workspaceId = useCurrentWorkspaceId();
   return useQuery({
     queryKey: walletsQueryKey(workspaceId),
     queryFn: async ({ signal }) => {
-      const page = await api.get<Page<Wallet>>(`/api/workspaces/${workspaceId}/wallets`, {
-        query: { limit: 100, offset: 0 },
-        signal,
-      });
-      return page.items;
+      const wallets: Wallet[] = [];
+      const limit = 100;
+      let total: number;
+      do {
+        const page = await api.get<Page<Wallet>>(`/api/workspaces/${workspaceId}/wallets`, {
+          query: { limit, offset: wallets.length },
+          signal,
+        });
+        if (page.items.length === 0) break;
+        wallets.push(...page.items);
+        total = page.total;
+      } while (wallets.length < total);
+      return wallets;
     },
   });
 }

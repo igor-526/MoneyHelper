@@ -23,6 +23,7 @@ def _map_row(row: Row[Any], legs: tuple[TransactionLeg, ...]) -> Transaction:
         occurred_at=row.occurred_at,
         comment=row.comment,
         exclude_from_analytics=row.exclude_from_analytics,
+        linked_expense_id=row.linked_expense_id,
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
@@ -42,6 +43,7 @@ class TransactionRepository:
                 occurred_at=transaction.occurred_at,
                 comment=transaction.comment,
                 exclude_from_analytics=transaction.exclude_from_analytics,
+                linked_expense_id=transaction.linked_expense_id,
                 created_at=transaction.created_at,
                 updated_at=transaction.updated_at,
             )
@@ -61,6 +63,20 @@ class TransactionRepository:
             return None
         legs = await self._load_legs(transaction_id)
         return _map_row(row, legs)
+
+    async def list_linked_topups(self, workspace_id: UUID, expense_ids: Sequence[UUID]) -> dict[UUID, Transaction]:
+        if not expense_ids:
+            return {}
+        rows = (
+            await self._session.execute(
+                select(transactions).where(
+                    transactions.c.workspace_id == workspace_id,
+                    transactions.c.linked_expense_id.in_(expense_ids),
+                )
+            )
+        ).all()
+        legs = await self._load_legs_map([row.id for row in rows])
+        return {row.linked_expense_id: _map_row(row, legs[row.id]) for row in rows}
 
     # `list_legs_for_analytics`/`list_topup_legs_for_rates` объявлены раньше `list`/`count` в теле класса:
     # имя `list` внутри тела класса начинает ссылаться на одноимённый метод сразу после его определения
@@ -93,7 +109,7 @@ class TransactionRepository:
                     categories, categories.c.id == transactions.c.category_id
                 )
             )
-            .where(transactions.c.workspace_id == workspace_id)
+            .where(transactions.c.workspace_id == workspace_id, transactions.c.linked_expense_id.is_(None))
         )
         if date_from is not None:
             query = query.where(transactions.c.occurred_at >= date_from)
@@ -156,6 +172,7 @@ class TransactionRepository:
         date_from: datetime | None,
         date_to: datetime | None,
         include_excluded: bool = False,
+        wallet_ids: Sequence[UUID] | None = None,
     ) -> list[DatedTopupLegRecord]:
         query = (
             select(
@@ -163,6 +180,7 @@ class TransactionRepository:
                 transaction_legs.c.currency_id,
                 transaction_legs.c.amount,
                 transactions.c.occurred_at,
+                transactions.c.wallet_id,
             )
             .select_from(
                 transaction_legs.join(transactions, transactions.c.id == transaction_legs.c.transaction_id).join(
@@ -177,9 +195,12 @@ class TransactionRepository:
             query = query.where(transactions.c.occurred_at <= date_to)
         if not include_excluded:
             query = query.where(transactions.c.exclude_from_analytics.is_(False))
+        if wallet_ids is not None:
+            query = query.where(transactions.c.wallet_id.in_(wallet_ids))
         rows = await self._session.execute(query)
         return [
             DatedTopupLegRecord(
+                wallet_id=row.wallet_id,
                 transaction_id=row.transaction_id,
                 currency_id=row.currency_id,
                 amount=row.amount,

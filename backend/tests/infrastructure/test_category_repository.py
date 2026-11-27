@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -5,11 +6,13 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import delete, insert, select
 from sqlalchemy.exc import IntegrityError, ProgrammingError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, User, Wallet, Workspace
-from core.exceptions import AlreadyExistsError, ConflictError
+from core.exceptions import AlreadyExistsError, ClientError, ConflictError
+from core.services.category import CategoryService
 from models import categories as categories_table
+from models import currencies as currencies_table
 from models import users as users_table
 from repositories.category import CategoryRepository
 from repositories.currency import CurrencyRepository
@@ -17,6 +20,7 @@ from repositories.transaction import TransactionRepository
 from repositories.user import UserRepository
 from repositories.wallet import WalletRepository
 from repositories.workspace import WorkspaceRepository
+from tests.fakes import FixedClock, SequentialIdGenerator
 from tests.infrastructure.factories import make_workspace_currency
 
 pytestmark = pytest.mark.infrastructure
@@ -56,8 +60,17 @@ def make_category(
     name: str = "Зарплата",
     icon: str = "wallet",
     created_at: datetime = DEFAULT_CREATED_AT,
+    parent_id: UUID | None = None,
 ) -> Category:
-    return Category(id=uuid4(), workspace_id=workspace_id, type=type, name=name, icon=icon, created_at=created_at)
+    return Category(
+        id=uuid4(),
+        workspace_id=workspace_id,
+        type=type,
+        name=name,
+        icon=icon,
+        parent_id=parent_id,
+        created_at=created_at,
+    )
 
 
 async def test_add_and_get_by_id(db_session: AsyncSession) -> None:
@@ -305,13 +318,90 @@ async def test_deleting_user_cascades_to_categories(db_session: AsyncSession) ->
     repo = CategoryRepository(db_session)
     category = make_category(workspace.id)
     await repo.add(category)
+    child = make_category(workspace.id, name="Дочерняя", parent_id=category.id)
+    await repo.add(child)
     await db_session.flush()
 
     await db_session.execute(delete(users_table).where(users_table.c.id == user.id))
     await db_session.flush()
 
-    rows = (await db_session.execute(select(categories_table).where(categories_table.c.id == category.id))).all()
+    rows = (
+        await db_session.execute(select(categories_table).where(categories_table.c.workspace_id == workspace.id))
+    ).all()
     assert rows == []
+
+
+async def test_competing_parent_moves_cannot_commit_a_cycle(engine: AsyncEngine) -> None:
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    async with sessions.begin() as session:
+        workspace = await make_workspace(session)
+        repo = CategoryRepository(session)
+        first = await repo.add(make_category(workspace.id, name="Первая"))
+        second = await repo.add(make_category(workspace.id, name="Вторая"))
+
+    async def move(category: Category, target: Category) -> None:
+        async with sessions.begin() as session:
+            service = CategoryService(CategoryRepository(session), FixedClock(), SequentialIdGenerator())
+            await service.update_category(
+                category.id,
+                workspace.id,
+                type=category.type,
+                name=category.name,
+                icon=category.icon,
+                parent_id=target.id,
+            )
+
+    try:
+        results = await asyncio.wait_for(
+            asyncio.gather(move(first, second), move(second, first), return_exceptions=True), timeout=10
+        )
+        assert sum(result is None for result in results) == 1
+        assert sum(isinstance(result, ClientError) for result in results) == 1
+        async with sessions() as session:
+            first_saved = await CategoryRepository(session).get_by_id(first.id, workspace.id)
+            second_saved = await CategoryRepository(session).get_by_id(second.id, workspace.id)
+            assert first_saved is not None
+            assert second_saved is not None
+            assert (first_saved.parent_id, second_saved.parent_id) in {(second.id, None), (None, first.id)}
+    finally:
+        async with sessions.begin() as session:
+            await session.execute(delete(users_table).where(users_table.c.id == workspace.user_id))
+            await session.execute(delete(currencies_table).where(currencies_table.c.id == workspace.currency_id))
+
+
+async def test_auto_topup_category_cannot_be_changed_or_deleted(db_session: AsyncSession) -> None:
+    workspace = await make_workspace(db_session)
+    wallet_currency = await make_workspace_currency(db_session)
+    repo = CategoryRepository(db_session)
+    category = await repo.add(make_category(workspace.id))
+    await WalletRepository(db_session).add(
+        Wallet(
+            id=uuid4(),
+            workspace_id=workspace.id,
+            name="Кошелёк",
+            icon="wallet",
+            currency_id=wallet_currency.id,
+            auto_topup_category_id=category.id,
+            created_at=DEFAULT_CREATED_AT,
+        )
+    )
+
+    with pytest.raises(ConflictError, match="изменить тип категории автопополнения"):
+        async with db_session.begin_nested():
+            await repo.update(
+                category.id,
+                workspace.id,
+                type=CategoryType.EXPENSE,
+                name=category.name,
+                icon=category.icon,
+                now=DEFAULT_CREATED_AT,
+            )
+
+    with pytest.raises(ConflictError, match="удалить категорию автопополнения"):
+        async with db_session.begin_nested():
+            await repo.delete(category.id, workspace.id)
+
+    assert await repo.get_by_id(category.id, workspace.id) == category
 
 
 async def test_delete_category_with_transactions_raises_conflict_error(db_session: AsyncSession) -> None:

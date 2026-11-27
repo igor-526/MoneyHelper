@@ -56,3 +56,14 @@ export function useTransactions(filters: OperationFilters, pagination: Operation
       }),
   });
 }
+
+export function useTransaction(id: string | undefined) {
+  const api = useApiClient();
+  const workspaceId = useCurrentWorkspaceId();
+  return useQuery({
+    queryKey: [...transactionsQueryKey(workspaceId), id],
+    enabled: id !== undefined,
+    queryFn: ({ signal }) =>
+      api.get<Transaction>(`/api/workspaces/${workspaceId}/transactions/${id}`, { signal }),
+  });
+}

@@ -39,12 +39,11 @@ class WorkspaceRepository:
         )
         return workspace
 
-    async def get_by_id(self, workspace_id: UUID, user_id: UUID) -> Workspace | None:
-        row = (
-            await self._session.execute(
-                select(workspaces).where(workspaces.c.id == workspace_id, workspaces.c.user_id == user_id)
-            )
-        ).first()
+    async def get_by_id(self, workspace_id: UUID, user_id: UUID, *, for_update: bool = False) -> Workspace | None:
+        query = select(workspaces).where(workspaces.c.id == workspace_id, workspaces.c.user_id == user_id)
+        if for_update:
+            query = query.with_for_update(key_share=True)
+        row = (await self._session.execute(query)).first()
         return _map_row(row) if row is not None else None
 
     async def get_currency_id(self, workspace_id: UUID) -> UUID | None:

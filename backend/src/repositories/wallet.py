@@ -22,6 +22,7 @@ def _map_row(row: Row[Any]) -> Wallet:
         name=row.name,
         icon=row.icon,
         currency_id=row.currency_id,
+        auto_topup_category_id=row.auto_topup_category_id,
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
@@ -40,6 +41,7 @@ class WalletRepository:
                 name=wallet.name,
                 icon=wallet.icon,
                 currency_id=wallet.currency_id,
+                auto_topup_category_id=wallet.auto_topup_category_id,
                 created_at=wallet.created_at,
                 updated_at=wallet.updated_at,
             )

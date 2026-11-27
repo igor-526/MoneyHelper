@@ -49,19 +49,24 @@ class ExchangeRateHistoryService:
         date_from: datetime | None,
         date_to: datetime | None,
         include_excluded: bool = False,
+        quote_currency_id: UUID | None = None,
     ) -> ExchangeRateHistory:
         if date_from is not None and date_to is not None and date_from > date_to:
             raise ClientError(INVALID_DATE_RANGE_MESSAGE)
         workspace_currency_id = await self._workspaces.get_currency_id(workspace_id)
         if workspace_currency_id is None:
             raise NotFoundError(WORKSPACE_NOT_FOUND_MESSAGE)
-        rub = await self._currencies.get_by_code("RUB")
-        if rub is None:
-            raise NotFoundError(RUB_NOT_FOUND_MESSAGE)
+        if quote_currency_id != workspace_currency_id:
+            rub = await self._currencies.get_by_code("RUB")
+            if rub is None:
+                raise NotFoundError(RUB_NOT_FOUND_MESSAGE)
+            if quote_currency_id is not None and quote_currency_id != rub.id:
+                raise ClientError("Недопустимая валюта котировки")
+            quote_currency_id = rub.id
         base = await self._currencies.get_by_id(base_currency_id)
         wallet_currency_ids = set((await self._wallets.get_currency_id_by_wallet(workspace_id)).values())
         allowed_currency_ids = wallet_currency_ids | {workspace_currency_id}
-        if base is None or base.id == rub.id or base.id not in allowed_currency_ids:
+        if base is None or base.id == quote_currency_id or base.id not in allowed_currency_ids:
             raise ClientError(INVALID_BASE_CURRENCY_MESSAGE)
 
         legs = await self._history.list_dated_topup_legs(
@@ -75,8 +80,10 @@ class ExchangeRateHistoryService:
 
         samples_by_date: dict[date, list[Decimal]] = defaultdict(list)
         for transaction_id, amounts in legs_by_transaction.items():
-            if base.id in amounts and rub.id in amounts:
-                samples_by_date[date_by_transaction[transaction_id]].append(amounts[rub.id] / amounts[base.id])
+            if base.id in amounts and quote_currency_id in amounts:
+                samples_by_date[date_by_transaction[transaction_id]].append(
+                    amounts[quote_currency_id] / amounts[base.id]
+                )
 
         points = tuple(
             ExchangeRatePoint(
@@ -85,4 +92,4 @@ class ExchangeRateHistoryService:
             )
             for point_date, samples in sorted(samples_by_date.items())
         )
-        return ExchangeRateHistory(base.id, rub.id, points)
+        return ExchangeRateHistory(base.id, quote_currency_id, points)

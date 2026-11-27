@@ -1,7 +1,9 @@
 from datetime import datetime
+from decimal import Decimal
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
 
 from api.schemas.operation_filter import OperationIds
 from core.schemas import Money, PageParams
@@ -22,6 +24,7 @@ class TransactionCreate(BaseModel):
     wallet_id: UUID
     category_id: UUID
     amount: Money = Field(gt=0)
+    auto_topup_amount: Money | None = Field(default=None, gt=0)
     occurred_at: datetime | None = None
     exclude_from_analytics: bool = False
     comment: str | None = Field(default=None, max_length=COMMENT_MAX_LENGTH)
@@ -49,6 +52,9 @@ class TransactionLegOut(BaseModel):
     amount: Money
 
 
+WorkspaceAmount = Annotated[Decimal, PlainSerializer(lambda value: format(value, "f"), return_type=str)]
+
+
 class TransactionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -61,6 +67,8 @@ class TransactionOut(BaseModel):
     comment: str | None
     created_at: datetime
     updated_at: datetime | None
+    auto_topup_amount: Money | None = None
+    workspace_amount: WorkspaceAmount | None = None
 
 
 class TransactionListParams(PageParams):

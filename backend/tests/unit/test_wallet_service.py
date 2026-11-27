@@ -13,6 +13,7 @@ from tests.fakes import (
     InMemoryCurrencyRepository,
     InMemoryTransactionRepository,
     InMemoryWalletRepository,
+    InMemoryWorkspaceRepository,
     SequentialIdGenerator,
 )
 
@@ -38,10 +39,19 @@ async def make_service_with_usage(
 ) -> ServiceWithUsage:
     wallets = InMemoryWalletRepository()
     currencies = InMemoryCurrencyRepository()
-    transactions = InMemoryTransactionRepository(InMemoryCategoryRepository())
+    categories = InMemoryCategoryRepository()
+    transactions = InMemoryTransactionRepository(categories)
     if known_currencies:
         await currencies.upsert_many(known_currencies)
-    service = WalletService(wallets, currencies, [transactions], FixedClock(), SequentialIdGenerator())
+    service = WalletService(
+        wallets,
+        currencies,
+        [transactions],
+        FixedClock(),
+        SequentialIdGenerator(),
+        categories,
+        InMemoryWorkspaceRepository(),
+    )
     return service, wallets, currencies, transactions
 
 

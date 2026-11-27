@@ -14,3 +14,4 @@ class Category(Entity, TimestampMixin):
     type: CategoryType
     name: str
     icon: str
+    parent_id: UUID | None = None

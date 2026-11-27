@@ -6,6 +6,7 @@ export interface Category {
   type: CategoryType;
   name: string;
   icon: string;
+  parent_id?: string | null;
   created_at: string;
   updated_at: string | null;
 }
@@ -15,4 +16,5 @@ export interface CategoryFormValues {
   type: CategoryType;
   name: string;
   icon: string;
+  parent_id?: string | null;
 }

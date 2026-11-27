@@ -3,6 +3,7 @@ import { MobileDateRange } from "@/shared/ui/MobileDateRange";
 import { Button, Flex } from "antd";
 import { useState } from "react";
 import type { CategoryType } from "@/features/categories/Category";
+import { categoryOptions } from "@/features/categories/categoryTree";
 import { useCategories } from "@/features/categories/useCategories";
 import { useWallets } from "@/features/wallets/useWallets";
 import { FiltersDialog } from "@/shared/ui";
@@ -42,7 +43,7 @@ function FiltersForm({ onClose, value, categoryType, onApply }: FiltersFormProps
         <FilterMultiSelect
           label="Категория"
           value={draft.categoryIds}
-          options={categories.map((category) => ({ value: category.id, label: category.name }))}
+          options={categoryOptions(categories)}
           onChange={(categoryIds) => setDraft({ ...draft, categoryIds })}
         />
       ) : null}

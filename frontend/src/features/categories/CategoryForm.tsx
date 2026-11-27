@@ -3,6 +3,8 @@ import { useEffect } from "react";
 import { applyFieldErrors, resolveErrorMessage, toApiError } from "@/shared/errors";
 import { IconPicker, useIsMobile, useToast } from "@/shared/ui";
 import type { Category, CategoryFormValues, CategoryType } from "./Category";
+import { CategorySelect } from "./CategorySelect";
+import { useCategories } from "./useCategories";
 import { useCreateCategory } from "./useCreateCategory";
 import { useUpdateCategory } from "./useUpdateCategory";
 
@@ -15,8 +17,10 @@ export interface CategoryFormProps {
   category?: Category;
 }
 
-const KNOWN_FIELDS = ["type", "name", "icon"] as const;
+const KNOWN_FIELDS = ["type", "name", "icon", "parent_id"] as const;
 const NAME_CONFLICT_MESSAGE = "Категория с таким названием уже существует в этом типе";
+const DUPLICATE_CATEGORY_DETAIL =
+  "Категория с таким названием уже существует среди категорий этого типа";
 
 const TYPE_OPTIONS = [
   { label: "Доход", value: "income" },
@@ -32,6 +36,9 @@ export function CategoryForm({ open, onClose, defaultType, category }: CategoryF
   const updateCategory = useUpdateCategory();
   const mutation = category ? updateCategory : createCategory;
 
+  const type = Form.useWatch("type", form) ?? category?.type ?? defaultType ?? "income";
+  const { data: availableParents = [] } = useCategories(type, open);
+
   useEffect(() => {
     if (!open) return;
     if (category) {
@@ -39,13 +46,24 @@ export function CategoryForm({ open, onClose, defaultType, category }: CategoryF
         type: category.type,
         name: category.name,
         icon: category.icon,
+        parent_id: category.parent_id ?? undefined,
       });
     } else {
-      form.setFieldsValue({ type: defaultType ?? "income", name: "", icon: undefined });
+      form.setFieldsValue({
+        type: defaultType ?? "income",
+        name: "",
+        icon: undefined,
+        parent_id: undefined,
+      });
     }
   }, [open, category, defaultType, form]);
 
   const handleSubmit = (values: CategoryFormValues) => {
+    const { parent_id, ...categoryValues } = values;
+    const payload =
+      parent_id || category?.parent_id
+        ? { ...categoryValues, parent_id: parent_id || null }
+        : categoryValues;
     const onError = (submitError: unknown) => {
       const apiError = toApiError(submitError);
 
@@ -57,8 +75,9 @@ export function CategoryForm({ open, onClose, defaultType, category }: CategoryF
         toast.error(toastMessage);
         return;
       }
-      if (apiError.kind === "conflict") {
+      if (apiError.kind === "conflict" && apiError.detail === DUPLICATE_CATEGORY_DETAIL) {
         form.setFields([{ name: "name", errors: [NAME_CONFLICT_MESSAGE] }]);
+        toast.error(DUPLICATE_CATEGORY_DETAIL);
         return;
       }
       toast.error(resolveErrorMessage(apiError));
@@ -70,9 +89,9 @@ export function CategoryForm({ open, onClose, defaultType, category }: CategoryF
     };
 
     if (category) {
-      updateCategory.mutate({ id: category.id, values }, { onSuccess, onError });
+      updateCategory.mutate({ id: category.id, values: payload }, { onSuccess, onError });
     } else {
-      createCategory.mutate(values, { onSuccess, onError });
+      createCategory.mutate(payload, { onSuccess, onError });
     }
   };
 
@@ -80,7 +99,11 @@ export function CategoryForm({ open, onClose, defaultType, category }: CategoryF
   const content = (
     <Form form={form} layout="vertical" onFinish={handleSubmit} disabled={mutation.isPending}>
       <Form.Item name="type" label="Тип" rules={[{ required: true, message: "Выберите тип" }]}>
-        <Segmented aria-label="Тип" options={TYPE_OPTIONS} />
+        <Segmented
+          aria-label="Тип"
+          options={TYPE_OPTIONS}
+          onChange={() => form.setFieldValue("parent_id", undefined)}
+        />
       </Form.Item>
       <Form.Item
         name="name"
@@ -88,6 +111,14 @@ export function CategoryForm({ open, onClose, defaultType, category }: CategoryF
         rules={[{ required: true, message: "Введите название" }]}
       >
         <Input maxLength={100} />
+      </Form.Item>
+      <Form.Item name="parent_id" label="Родительская категория">
+        <CategorySelect
+          categories={availableParents}
+          withRoot
+          editedCategoryId={category?.id}
+          placeholder="Без родителя"
+        />
       </Form.Item>
       <Form.Item
         name="icon"
@@ -106,7 +137,7 @@ export function CategoryForm({ open, onClose, defaultType, category }: CategoryF
   );
 
   return isMobile ? (
-    <Drawer placement="bottom" height="80vh" open={open} onClose={onClose} title={title}>
+    <Drawer placement="bottom" size="80vh" open={open} onClose={onClose} title={title}>
       {content}
     </Drawer>
   ) : (

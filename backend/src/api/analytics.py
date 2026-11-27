@@ -28,6 +28,7 @@ async def get_exchange_rate_history(
     history = await service.get_history(
         workspace_id,
         base_currency_id=params.currency_id,
+        quote_currency_id=params.quote_currency_id,
         date_from=params.date_from,
         date_to=params.date_to,
         include_excluded=params.include_excluded,

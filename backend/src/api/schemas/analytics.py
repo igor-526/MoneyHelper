@@ -44,6 +44,7 @@ class ExchangeRateHistoryQueryParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     currency_id: UUID
+    quote_currency_id: UUID | None = None
     include_excluded: bool = False
     date_from: datetime | None = None
     date_to: datetime | None = None

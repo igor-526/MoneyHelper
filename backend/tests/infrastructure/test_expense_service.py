@@ -1,15 +1,20 @@
+import asyncio
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, User, Wallet, Workspace
 from core.exceptions import ClientError, NotFoundError
+from core.protocols import IdGenerator
 from core.services.transaction import TransactionService
+from models import currencies as currencies_table
 from models import transaction_legs as transaction_legs_table
+from models import users as users_table
 from repositories.category import CategoryRepository
 from repositories.currency import CurrencyRepository
 from repositories.transaction import TransactionRepository
@@ -17,6 +22,7 @@ from repositories.user import UserRepository
 from repositories.wallet import WalletRepository
 from repositories.workspace import WorkspaceRepository
 from tests.fakes import FixedClock, FixedOperationClock, SequentialIdGenerator
+from utils.id_generator import UuidGenerator
 
 pytestmark = pytest.mark.infrastructure
 
@@ -26,7 +32,7 @@ CREATED_AT = datetime(2026, 1, 1, tzinfo=UTC)
 class Environment:
     """Сервис расходов на настоящих репозиториях: воркспейс в CNY, кошельки в CNY и RUB."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, ids: IdGenerator | None = None) -> None:
         self.session = session
         self.transactions = TransactionRepository(session)
         self.categories = CategoryRepository(session)
@@ -39,7 +45,8 @@ class Environment:
             CurrencyRepository(session),
             FixedClock(),
             FixedOperationClock(),
-            SequentialIdGenerator(),
+            ids if ids is not None else SequentialIdGenerator(),
+            self.workspaces,
         )
 
     async def setup(self) -> None:
@@ -253,3 +260,122 @@ async def test_delete_removes_expense_and_legs(db_session: AsyncSession) -> None
         )
     ).scalar_one()
     assert leg_count == 0
+
+
+async def test_auto_topup_lifecycle_on_real_database(db_session: AsyncSession) -> None:
+    env = await make_env(db_session)
+    wallet = await env.wallets.add(
+        env.rub_wallet.model_copy(update={"id": uuid4(), "auto_topup_category_id": env.income.id})
+    )
+    expense = await env.service.create_transaction(
+        env.workspace.id,
+        wallet_id=wallet.id,
+        category_id=env.expense.id,
+        amount=Decimal("3"),
+        auto_topup_amount=Decimal("36"),
+        occurred_at=datetime(2026, 1, 1),
+    )
+    saved = await env.service.get_transaction(expense.id, env.workspace.id)
+    assert saved.workspace_amount == Decimal("36")
+    linked = (await env.transactions.list_linked_topups(env.workspace.id, [expense.id]))[expense.id]
+    assert linked.linked_expense_id == expense.id
+    assert set((item.currency_id, item.amount) for item in linked.legs) == {
+        (env.cny.id, Decimal("36")),
+        (env.rub.id, Decimal("3")),
+    }
+    legs = await env.transactions.list_legs_for_analytics(
+        env.workspace.id, date_from=None, date_to=None, wallet_id=None, category_id=None, currency_id=None, type=None
+    )
+    assert [item.category_type for item in legs] == [CategoryType.EXPENSE]
+    observations = await env.transactions.list_dated_topup_legs(
+        env.workspace.id, date_from=None, date_to=None, wallet_ids=[wallet.id]
+    )
+    assert {item.transaction_id for item in observations} == {linked.id}
+
+    updated = await env.service.update_transaction(
+        expense.id,
+        env.workspace.id,
+        wallet_id=wallet.id,
+        category_id=env.expense.id,
+        amount=Decimal("4"),
+        auto_topup_amount=Decimal("44"),
+        occurred_at=datetime(2026, 1, 1),
+    )
+    assert updated.auto_topup_amount == Decimal("44")
+    assert (await env.transactions.list_linked_topups(env.workspace.id, [expense.id]))[expense.id].id == linked.id
+
+    await env.service.delete_transaction(expense.id, env.workspace.id)
+    assert await env.transactions.get_by_id(linked.id, env.workspace.id) is None
+
+
+async def test_auto_topup_second_write_conflict_rolls_back_expense(db_session: AsyncSession) -> None:
+    env = await make_env(db_session)
+    wallet = await env.wallets.add(
+        env.rub_wallet.model_copy(update={"id": uuid4(), "auto_topup_category_id": env.income.id})
+    )
+    ids = SequentialIdGenerator()
+    conflicting_id = ids.new()
+    await env.transactions.add(
+        Transaction(
+            id=ids.new(),
+            workspace_id=env.workspace.id,
+            category_id=env.income.id,
+            wallet_id=wallet.id,
+            legs=(leg(env.rub, "3"), leg(env.cny, "36")),
+            occurred_at=datetime(2026, 1, 1),
+            created_at=CREATED_AT,
+        )
+    )
+
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():
+            await env.service.create_transaction(
+                env.workspace.id,
+                wallet_id=wallet.id,
+                category_id=env.expense.id,
+                amount=Decimal("3"),
+                auto_topup_amount=Decimal("36"),
+                occurred_at=datetime(2026, 1, 1),
+            )
+
+    assert await env.transactions.get_by_id(conflicting_id, env.workspace.id) is None
+
+
+async def test_concurrent_updates_keep_one_matching_auto_topup(engine: AsyncEngine) -> None:
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    async with sessions.begin() as session:
+        env = Environment(session, UuidGenerator())
+        await env.setup()
+        wallet = await env.wallets.add(
+            env.rub_wallet.model_copy(update={"id": uuid4(), "auto_topup_category_id": env.income.id})
+        )
+        expense = await create_expense(env, wallet, "3")
+
+    async def replace(amount: str, topup_amount: str) -> Transaction:
+        async with sessions.begin() as session:
+            repository = Environment(session, UuidGenerator())
+            return await repository.service.update_transaction(
+                expense.id,
+                env.workspace.id,
+                wallet_id=wallet.id,
+                category_id=env.expense.id,
+                amount=Decimal(amount),
+                auto_topup_amount=Decimal(topup_amount),
+                occurred_at=expense.occurred_at,
+            )
+
+    try:
+        await asyncio.wait_for(asyncio.gather(replace("4", "44"), replace("5", "55")), timeout=10)
+        async with sessions() as session:
+            repository = TransactionRepository(session)
+            saved_expense = await repository.get_by_id(expense.id, env.workspace.id)
+            assert saved_expense is not None
+            topups = await repository.list_linked_topups(env.workspace.id, [expense.id])
+            assert len(topups) == 1
+            quotes = {leg.currency_id: leg.amount for leg in topups[expense.id].legs}
+            assert quotes[env.rub.id] == saved_expense.legs[0].amount
+            assert quotes[env.cny.id] == saved_expense.legs[0].amount * 11
+    finally:
+        async with sessions.begin() as session:
+            await session.execute(delete(users_table).where(users_table.c.id == env.user.id))
+            await session.execute(delete(currencies_table).where(currencies_table.c.id.in_([env.cny.id, env.rub.id])))

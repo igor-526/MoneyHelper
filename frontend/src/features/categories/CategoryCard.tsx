@@ -23,10 +23,12 @@ export function CategoryCard({ category, onEdit }: CategoryCardProps) {
       <Flex vertical gap={12}>
         <Flex align="center" gap={8}>
           <Icon name={category.icon} />
-          <Typography.Text strong>{category.name}</Typography.Text>
+          <Typography.Text strong style={{ overflowWrap: "anywhere", minWidth: 0 }}>
+            {category.name}
+          </Typography.Text>
           <Tag color={typeTag.color}>{typeTag.label}</Tag>
         </Flex>
-        <Flex gap={8}>
+        <Flex gap={8} wrap>
           <Button onClick={() => onEdit(category)}>Редактировать</Button>
           <Popconfirm
             title={`Удалить категорию «${category.name}»?`}

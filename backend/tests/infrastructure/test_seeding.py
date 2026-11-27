@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator
+from uuid import UUID
 
 import pytest
 from sqlalchemy import delete, select, text
@@ -26,7 +27,9 @@ async def test_run_seeding_creates_expected_currencies(engine: AsyncEngine) -> N
     async with engine.connect() as connection:
         rows = (await connection.execute(select(currencies).order_by(currencies.c.code))).all()
 
-    assert [row.code for row in rows] == ["CNY", "RUB", "USDT"]
+    assert [row.code for row in rows] == ["CNY", "RUB", "USDT", "VND"]
+    assert rows[-1].id == UUID("ffeb1495-a030-43bf-a7d4-dd5031e3b9de")
+    assert rows[-1].decimal_places == 0
 
 
 async def test_run_seeding_twice_does_not_duplicate(engine: AsyncEngine) -> None:
@@ -36,7 +39,7 @@ async def test_run_seeding_twice_does_not_duplicate(engine: AsyncEngine) -> None
     async with engine.connect() as connection:
         rows = (await connection.execute(select(currencies))).all()
 
-    assert len(rows) == 3
+    assert len(rows) == 4
 
 
 async def test_advisory_lock_blocks_concurrent_seeding(engine: AsyncEngine) -> None:

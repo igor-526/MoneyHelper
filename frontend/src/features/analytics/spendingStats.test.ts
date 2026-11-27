@@ -10,11 +10,11 @@ describe("spendingStats", () => {
         { day: "2026-01-03", amount: "20.00" },
       ]),
     ).toEqual([
-      { label: "Сумма", value: "30.00" },
-      { label: "Минимум", value: "0.00" },
-      { label: "Максимум", value: "20.00" },
-      { label: "Средняя", value: "10.00" },
-      { label: "Медиана", value: "10.00" },
+      { label: "Сумма", value: "30" },
+      { label: "Минимум", value: "0" },
+      { label: "Максимум", value: "20" },
+      { label: "Средняя", value: "10" },
+      { label: "Медиана", value: "10" },
     ]);
   });
 
@@ -22,14 +22,14 @@ describe("spendingStats", () => {
     const result = spendingStats(
       ["0.00", "10.00", "20.00", "30.00"].map((amount, index) => ({ day: String(index), amount })),
     );
-    expect(result.find((item) => item.label === "Медиана")?.value).toBe("15.00");
+    expect(result.find((item) => item.label === "Медиана")?.value).toBe("15");
   });
 
-  it("округляет среднее до масштаба исходной валюты", () => {
+  it("округляет среднее до двух знаков и для целых сумм", () => {
     const result = spendingStats(
-      ["0.01", "0.02", "0.02"].map((amount, index) => ({ day: String(index), amount })),
+      ["0", "0", "1"].map((amount, index) => ({ day: String(index), amount })),
     );
-    expect(result.find((item) => item.label === "Средняя")?.value).toBe("0.02");
+    expect(result.find((item) => item.label === "Средняя")?.value).toBe("0.33");
   });
 
   it("для пустой серии возвращает пустой список", () => {
@@ -43,5 +43,5 @@ it("сумма сохраняет точность десятичных знач
       { day: "2026-01-01", amount: "0.10" },
       { day: "2026-01-02", amount: "0.20" },
     ]).find((stat) => stat.label === "Сумма")?.value,
-  ).toBe("0.30");
+  ).toBe("0.3");
 });

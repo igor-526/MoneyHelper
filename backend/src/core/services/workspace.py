@@ -44,7 +44,9 @@ class WorkspaceService:
     async def update_workspace(
         self, workspace_id: UUID, user_id: UUID, *, name: str, currency_id: UUID | None = None
     ) -> Workspace:
-        current = await self.get_workspace(workspace_id, user_id)
+        current = await self._workspaces.get_by_id(workspace_id, user_id, for_update=True)
+        if current is None:
+            raise NotFoundError(NOT_FOUND_MESSAGE)
         new_currency_id = current.currency_id if currency_id is None else currency_id
         if new_currency_id != current.currency_id:
             await self._ensure_currency_exists(new_currency_id)

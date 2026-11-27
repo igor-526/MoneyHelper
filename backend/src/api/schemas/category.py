@@ -11,6 +11,7 @@ class CategoryCreate(BaseModel):
     type: CategoryType
     name: str = Field(min_length=1, max_length=100)
     icon: IconName
+    parent_id: UUID | None = None
 
     @field_validator("name")
     @classmethod
@@ -43,5 +44,6 @@ class CategoryOut(BaseModel):
     type: CategoryType
     name: str
     icon: str
+    parent_id: UUID | None
     created_at: datetime
     updated_at: datetime | None

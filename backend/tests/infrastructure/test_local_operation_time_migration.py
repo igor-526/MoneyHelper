@@ -87,7 +87,7 @@ def test_upgrade_preserves_operations_and_shanghai_dates(at_previous_revision: N
     command.upgrade(alembic_config(), "head")
 
     try:
-        rows, legs, column_type, transfer_table = asyncio.run(
+        rows, legs, column_type, transfer_table, category = asyncio.run(
             run_sql(
                 (
                     "SELECT id, workspace_id, wallet_id, category_id, occurred_at, comment, created_at "
@@ -105,6 +105,7 @@ def test_upgrade_preserves_operations_and_shanghai_dates(at_previous_revision: N
                     (),
                 ),
                 ("SELECT to_regclass('public.transfers') AS name", ()),
+                ("SELECT name, parent_id FROM categories WHERE id = $1", (category_id,)),
             )
         )
         assert [row["id"] for row in rows] == [transaction_a, transaction_b]
@@ -123,6 +124,7 @@ def test_upgrade_preserves_operations_and_shanghai_dates(at_previous_revision: N
         ]
         assert [row["data_type"] for row in column_type] == ["timestamp without time zone"]
         assert [row["name"] for row in transfer_table] == [None]
+        assert [(row["name"], row["parent_id"]) for row in category] == [("Расход", None)]
     finally:
         asyncio.run(
             run_sql(

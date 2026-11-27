@@ -20,3 +20,6 @@ class Transaction(Entity, TimestampMixin):
     occurred_at: datetime
     comment: str | None = None
     exclude_from_analytics: bool = False
+    linked_expense_id: UUID | None = None
+    auto_topup_amount: Decimal | None = None
+    workspace_amount: Decimal | None = None

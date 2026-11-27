@@ -19,7 +19,11 @@ async def create_wallet(
     wallet_service: Annotated[WalletService, Depends(get_wallet_service)],
 ) -> WalletOut:
     wallet = await wallet_service.create_wallet(
-        workspace_id, name=body.name, icon=body.icon, currency_id=body.currency_id
+        workspace_id,
+        name=body.name,
+        icon=body.icon,
+        currency_id=body.currency_id,
+        auto_topup_category_id=body.auto_topup_category_id,
     )
     return WalletOut.model_validate(wallet)
 

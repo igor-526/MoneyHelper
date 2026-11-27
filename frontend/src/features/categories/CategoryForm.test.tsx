@@ -27,7 +27,9 @@ const CATEGORY: Category = {
 
 /** Настоящий `ToastProvider`, чтобы проверять видимые уведомления, как использует их компонент. */
 function setup(handler: FakeHandler) {
-  const api = new FakeApiClient(handler);
+  const api = new FakeApiClient((request) =>
+    request.method === "GET" ? { items: [], total: 0, limit: 100, offset: 0 } : handler(request),
+  );
   const client = createQueryClient(createToastSpy());
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
@@ -71,7 +73,7 @@ describe("CategoryForm", () => {
     await userEvent.click(screen.getByRole("button", { name: "Создать" }));
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(api.requests.at(-1)).toMatchObject({
+    expect(api.requests.findLast((request) => request.method !== "GET")).toMatchObject({
       method: "POST",
       path: `/api/workspaces/${TEST_WORKSPACE_ID}/categories`,
       body: { type: "income", name: "Подработка", icon: "banknote" },
@@ -98,7 +100,7 @@ describe("CategoryForm", () => {
     await userEvent.click(screen.getByRole("button", { name: "Создать" }));
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(api.requests.at(-1)).toMatchObject({
+    expect(api.requests.findLast((request) => request.method !== "GET")).toMatchObject({
       method: "POST",
       path: `/api/workspaces/${TEST_WORKSPACE_ID}/categories`,
       body: { type: "expense", name: "Транспорт", icon: "coins" },
@@ -128,7 +130,7 @@ describe("CategoryForm", () => {
     await userEvent.click(screen.getByRole("button", { name: "Сохранить" }));
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(api.requests.at(-1)).toMatchObject({
+    expect(api.requests.findLast((request) => request.method !== "GET")).toMatchObject({
       method: "PUT",
       path: `/api/workspaces/${TEST_WORKSPACE_ID}/categories/5`,
       body: { type: "income", name: "Обновлённая", icon: "banknote" },
@@ -155,9 +157,13 @@ describe("CategoryForm", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("конфликт имени (409) показывает сообщение на поле name, не закрывает форму и не вызывает toast", async () => {
+  it("конфликт имени (409) показывает сообщение на поле name, не закрывает форму и показывает уведомление", async () => {
     const { wrapper } = setup(() => {
-      throw new ApiError({ kind: "conflict", status: 409, detail: "Дубликат" });
+      throw new ApiError({
+        kind: "conflict",
+        status: 409,
+        detail: "Категория с таким названием уже существует среди категорий этого типа",
+      });
     });
     const onClose = vi.fn();
     render(<CategoryForm open onClose={onClose} />, { wrapper });
@@ -170,7 +176,11 @@ describe("CategoryForm", () => {
       await screen.findByText("Категория с таким названием уже существует в этом типе"),
     ).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.queryByText("Дубликат")).not.toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "Категория с таким названием уже существует среди категорий этого типа",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("на телефоне открывается в Drawer", () => {

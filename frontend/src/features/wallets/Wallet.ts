@@ -4,6 +4,7 @@ export interface Wallet {
   name: string;
   icon: string;
   currency_id: string;
+  auto_topup_category_id?: string | null;
   created_at: string;
   updated_at: string | null;
 }
@@ -13,4 +14,5 @@ export interface WalletFormValues {
   name: string;
   icon: string;
   currency_id: string;
+  auto_topup_category_id?: string | null;
 }

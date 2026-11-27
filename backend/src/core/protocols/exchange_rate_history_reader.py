@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
@@ -13,4 +14,5 @@ class ExchangeRateHistoryReader(Protocol):
         date_from: datetime | None,
         date_to: datetime | None,
         include_excluded: bool = False,
+        wallet_ids: Sequence[UUID] | None = None,
     ) -> list[DatedTopupLegRecord]: ...

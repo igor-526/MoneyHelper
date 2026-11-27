@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from core.entities import Currency, Transaction, TransactionLeg, Wallet, Workspace
@@ -82,13 +83,19 @@ async def test_create_income_category() -> None:
     assert body["updated_at"] is None
 
 
-async def test_create_expense_category() -> None:
+@pytest.mark.smoke
+async def test_create_expense_category_with_new_icon() -> None:
     client, workspace_id = make_client()
 
-    response = client.post(categories_url(workspace_id), json=category_payload(type="expense", name="Продукты"))
+    url = categories_url(workspace_id)
+    assert "shopping-bag" in client.get("/api/icons").json()
+    response = client.post(url, json=category_payload(type="expense", name="Магазины", icon="shopping-bag"))
 
     assert response.status_code == 201
-    assert response.json()["type"] == "expense"
+    created = response.json()
+    assert created["type"] == "expense"
+    assert created["icon"] == "shopping-bag"
+    assert client.get(f"{url}/{created['id']}").json()["icon"] == "shopping-bag"
 
 
 async def test_create_category_rejects_empty_name() -> None:
@@ -99,6 +106,7 @@ async def test_create_category_rejects_empty_name() -> None:
     assert response.status_code == 400
 
 
+@pytest.mark.smoke
 async def test_create_category_rejects_unknown_icon() -> None:
     client, workspace_id = make_client()
 
@@ -113,6 +121,58 @@ async def test_create_category_rejects_invalid_type() -> None:
     response = client.post(categories_url(workspace_id), json=category_payload(type="savings"))
 
     assert response.status_code == 400
+
+
+@pytest.mark.smoke
+@pytest.mark.parametrize("category_type", ["income", "expense"])
+def test_category_tree_preserves_links_when_moving_a_branch(category_type: str) -> None:
+    client, workspace_id = make_client()
+    url = categories_url(workspace_id)
+    parent_id = None
+    category_ids = []
+
+    for name in ("Корень", "Ветка", "Лист"):
+        body = {**category_payload(type=category_type, name=name), "parent_id": parent_id}
+        response = client.post(url, json=body)
+        assert response.status_code == 201
+        category = response.json()
+        assert category["parent_id"] == parent_id
+        parent_id = category["id"]
+        category_ids.append(parent_id)
+
+    root, branch, leaf = category_ids
+    page = client.get(url, params={"type": category_type, "limit": 2, "offset": 1}).json()
+    assert page["total"] == 3
+    assert {item["id"]: item["parent_id"] for item in page["items"]} == {branch: root, leaf: branch}
+
+    moved = client.put(
+        f"{url}/{branch}", json={**category_payload(type=category_type, name="Ветка"), "parent_id": None}
+    )
+    assert moved.status_code == 200
+    assert moved.json()["parent_id"] is None
+    assert client.get(f"{url}/{leaf}").json()["parent_id"] == branch
+
+
+@pytest.mark.smoke
+def test_category_tree_rejects_invalid_parents_and_protects_parent() -> None:
+    categories = InMemoryCategoryRepository()
+    client, workspace_id = make_client(categories=categories)
+    foreign_client, foreign_workspace_id = make_client(categories=categories)
+    url = categories_url(workspace_id)
+    root_body = category_payload(type="income", name="Корень")
+    root = client.post(url, json=root_body).json()["id"]
+    leaf = client.post(url, json={**root_body, "name": "Лист", "parent_id": root}).json()["id"]
+    foreign_root = foreign_client.post(categories_url(foreign_workspace_id), json=root_body).json()["id"]
+
+    assert client.put(f"{url}/{root}", json={**root_body, "parent_id": root}).status_code == 400
+    assert client.put(f"{url}/{root}", json={**root_body, "parent_id": leaf}).status_code == 400
+    assert client.put(f"{url}/{root}", json={**root_body, "type": "expense"}).status_code == 409
+    assert client.post(url, json={**root_body, "type": "expense", "parent_id": root}).status_code == 400
+    assert client.post(url, json={**root_body, "parent_id": str(uuid4())}).status_code == 404
+    assert client.post(url, json={**root_body, "parent_id": foreign_root}).status_code == 404
+    assert client.delete(f"{url}/{root}").status_code == 409
+    assert client.get(f"{url}/{root}").json()["parent_id"] is None
+    assert client.get(f"{url}/{leaf}").json()["parent_id"] == root
 
 
 async def test_create_category_duplicate_name_within_type_is_409() -> None:

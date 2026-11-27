@@ -1,6 +1,7 @@
 import { Button, Checkbox, Drawer, Form, Input, Modal, Select } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect } from "react";
+import { CategorySelect } from "@/features/categories/CategorySelect";
 import { useCategories } from "@/features/categories/useCategories";
 import { useWallets } from "@/features/wallets/useWallets";
 import { useCurrentWorkspace } from "@/features/workspaces/useCurrentWorkspace";
@@ -107,7 +108,10 @@ export function TopupForm({ open, onClose, transaction }: TopupFormProps) {
       legs: legCurrencyIds.map((currencyId) => ({
         currency_id: currencyId,
         // Сумма каждой валюты обязательна (`rules: required`); `?? ""` — только для типа.
-        amount: fields.amounts[currencyId] ?? "",
+        amount: formatAmount(
+          fields.amounts[currencyId] ?? "",
+          Math.min(currencyById.get(currencyId)?.decimalPlaces ?? 2, 2),
+        ),
       })),
       occurred_at: fields.occurred_at && toOccurredAt(fields.occurred_at, transaction?.occurred_at),
       comment: fields.comment,
@@ -180,9 +184,7 @@ export function TopupForm({ open, onClose, transaction }: TopupFormProps) {
         label="Категория"
         rules={[{ required: true, message: "Выберите категорию" }]}
       >
-        <Select
-          options={categories.map((category) => ({ value: category.id, label: category.name }))}
-        />
+        <CategorySelect categories={categories} />
       </Form.Item>
       <Form.Item name="occurred_at" label="Дата">
         <DayPicker />

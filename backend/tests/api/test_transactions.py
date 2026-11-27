@@ -12,6 +12,7 @@ from depends.transaction import get_transaction_repository
 from depends.wallet import get_wallet_repository
 from depends.workspace import get_workspace_repository
 from main import create_app
+from seeds.currencies import CURRENCY_SEED_SOURCE
 from tests.fakes import (
     InMemoryCategoryRepository,
     InMemoryCurrencyRepository,
@@ -19,6 +20,7 @@ from tests.fakes import (
     InMemoryWalletRepository,
     InMemoryWorkspaceRepository,
 )
+from utils.seeding import seed_from_json
 
 
 def make_client(
@@ -31,6 +33,7 @@ def make_client(
     user_id: UUID | None = None,
     workspace_id: UUID | None = None,
     authenticated: bool = True,
+    workspace_currency_id: UUID | None = None,
 ) -> tuple[TestClient, UUID]:
     wallets = wallets if wallets is not None else InMemoryWalletRepository()
     categories = categories if categories is not None else InMemoryCategoryRepository()
@@ -45,7 +48,7 @@ def make_client(
             user_id=user_id,
             created_at=datetime(2026, 1, 1, tzinfo=UTC),
             name="Т",
-            currency_id=uuid4(),
+            currency_id=workspace_currency_id if workspace_currency_id is not None else uuid4(),
         )
     )
     app = create_app()
@@ -208,18 +211,26 @@ async def test_create_transaction_uses_wallet_currency() -> None:
 async def test_create_transaction_checks_precision_by_wallet_currency() -> None:
     workspace_id = uuid4()
     wallets, categories, currencies, _, category, _ = await make_environment(workspace_id)
-    jpy = await make_currency(currencies, "JPY", decimal_places=0)
-    jpy_wallet = await make_wallet(wallets, workspace_id, jpy.id)
+    await seed_from_json(CURRENCY_SEED_SOURCE, currencies)
+    vnd = await currencies.get_by_code("VND")
+    assert vnd is not None
+    vnd_wallet = await make_wallet(wallets, workspace_id, vnd.id)
     client, workspace_id = make_client(
         wallets=wallets, categories=categories, currencies=currencies, workspace_id=workspace_id
     )
 
     response = client.post(
         transactions_url(workspace_id),
-        json=transaction_payload(wallet_id=jpy_wallet.id, category_id=category.id, amount="10.5"),
+        json=transaction_payload(wallet_id=vnd_wallet.id, category_id=category.id, amount="10.5"),
     )
 
     assert response.status_code == 400
+
+    accepted = client.post(
+        transactions_url(workspace_id),
+        json=transaction_payload(wallet_id=vnd_wallet.id, category_id=category.id, amount="1000"),
+    )
+    assert accepted.status_code == 201
 
 
 async def test_create_transaction_rejects_amount_exceeding_decimal_places() -> None:

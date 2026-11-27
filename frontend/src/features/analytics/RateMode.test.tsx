@@ -1,9 +1,13 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as SharedUi from "@/shared/ui";
 import { RateMode } from "./RateMode";
 
 const state = vi.hoisted(() => ({
+  workspaceId: "test-workspace",
+  workspaceCurrencyId: "rub",
+  requestedPair: vi.fn(),
   wallets: [
     {
       id: "wallet-cny",
@@ -17,6 +21,7 @@ const state = vi.hoisted(() => ({
   currencies: [
     { id: "rub", code: "RUB", name: "Рубль", decimalPlaces: 2 },
     { id: "cny", code: "CNY", name: "Юань", decimalPlaces: 2 },
+    { id: "vnd", code: "VND", name: "Донг", decimalPlaces: 0 },
   ],
   points: [
     { date: "2026-01-01", rate: "10.0000000000" },
@@ -25,7 +30,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@/features/workspaces/useCurrentWorkspace", () => ({
-  useCurrentWorkspace: () => ({ currency_id: "rub" }),
+  useCurrentWorkspace: () => ({ id: state.workspaceId, currency_id: state.workspaceCurrencyId }),
 }));
 vi.mock("@/features/wallets/useWallets", () => ({
   useWallets: () => ({ data: state.wallets, isPending: false }),
@@ -35,14 +40,20 @@ vi.mock("@/shared/ui", async (importOriginal) => ({
   useCurrencies: () => ({ data: state.currencies, isPending: false }),
 }));
 vi.mock("./useExchangeRateHistory", () => ({
-  useExchangeRateHistory: () => ({
-    data: { base_currency_id: "cny", quote_currency_id: "rub", points: state.points },
-    isPending: false,
-  }),
+  useExchangeRateHistory: (base: string, _range: unknown, quote: string) => {
+    state.requestedPair(base, quote);
+    return {
+      data: { base_currency_id: base, quote_currency_id: quote, points: state.points },
+      isPending: false,
+    };
+  },
 }));
 
 describe("RateMode", () => {
   beforeEach(() => {
+    state.workspaceId = "test-workspace";
+    state.workspaceCurrencyId = "rub";
+    state.requestedPair.mockClear();
     state.wallets = [
       {
         id: "wallet-cny",
@@ -63,15 +74,16 @@ describe("RateMode", () => {
     render(<RateMode range={{}} />);
 
     expect(screen.getByText("CNY — Юань")).toBeInTheDocument();
+    expect(screen.queryByText("Сумма")).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "График курса CNY к RUB" })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Статистика курса" })).toHaveTextContent(
-      "10.0000000000 RUB за 1 CNY",
+      "10 RUB за 1 CNY",
     );
     expect(screen.getByRole("table", { name: "Статистика курса" })).toHaveTextContent(
-      "14.0000000000 RUB за 1 CNY",
+      "14 RUB за 1 CNY",
     );
     expect(screen.getByRole("table", { name: "Статистика курса" })).toHaveTextContent(
-      "12.0000000000 RUB за 1 CNY",
+      "12 RUB за 1 CNY",
     );
   });
 
@@ -91,5 +103,27 @@ describe("RateMode", () => {
 
     expect(screen.getByText("Нет данных о курсе за выбранный период")).toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Статистика курса" })).not.toBeInTheDocument();
+  });
+
+  it("позволяет переключить котировку на RUB и сбрасывает выбор в другом воркспейсе", async () => {
+    state.workspaceCurrencyId = "cny";
+    state.wallets = [{ ...state.wallets[0]!, currency_id: "vnd" }];
+    const { rerender } = render(<RateMode range={{}} />);
+    expect(state.requestedPair).toHaveBeenLastCalledWith("vnd", "cny");
+    expect(screen.getByRole("img", { name: "График курса VND к CNY" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Валюта котировки" }));
+    await userEvent.click(await screen.findByText("RUB — Рубль"));
+    expect(state.requestedPair).toHaveBeenLastCalledWith("cny", "rub");
+    expect(screen.getByRole("img", { name: "График курса CNY к RUB" })).toBeInTheDocument();
+
+    state.workspaceId = "other-workspace";
+    rerender(<RateMode range={{}} />);
+    expect(state.requestedPair).toHaveBeenLastCalledWith("vnd", "cny");
+    expect(screen.getByRole("img", { name: "График курса VND к CNY" })).toBeInTheDocument();
+
+    state.workspaceId = "test-workspace";
+    rerender(<RateMode range={{}} />);
+    expect(state.requestedPair).toHaveBeenLastCalledWith("vnd", "cny");
   });
 });

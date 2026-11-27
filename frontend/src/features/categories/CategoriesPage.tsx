@@ -4,6 +4,7 @@ import { EmptyState, useIsMobile } from "@/shared/ui";
 import type { Category, CategoryType } from "./Category";
 import { CategoryCard } from "./CategoryCard";
 import { CategoryForm } from "./CategoryForm";
+import { categoryTreeRows } from "./categoryTree";
 import { useCategories } from "./useCategories";
 
 type FilterValue = "all" | CategoryType;
@@ -30,6 +31,14 @@ export function CategoriesPage() {
   const closeForm = () => setFormState({ open: false });
 
   const categories = categoriesQuery.data ?? [];
+  const groups = [
+    { type: "income", label: "Доходы" },
+    { type: "expense", label: "Расходы" },
+  ].map(({ type, label }) => ({
+    type,
+    label,
+    rows: categoryTreeRows(categories.filter((category) => category.type === type)),
+  }));
 
   return (
     <Flex vertical gap={16}>
@@ -60,11 +69,30 @@ export function CategoriesPage() {
           >
             Создать категорию
           </Button>
-          <Flex vertical gap={12}>
-            {categories.map((category) => (
-              <CategoryCard key={category.id} category={category} onEdit={openEdit} />
+          {groups
+            .filter(({ rows }) => rows.length > 0)
+            .map(({ type, label, rows }) => (
+              <Flex key={type} vertical gap={12}>
+                {filter === "all" ? (
+                  <Typography.Title level={4} style={{ margin: 0 }}>
+                    {label}
+                  </Typography.Title>
+                ) : null}
+                {rows.map(({ category, depth, path }) => (
+                  <div
+                    key={category.id}
+                    style={{ marginInlineStart: Math.min(depth, 4) * 8, minWidth: 0 }}
+                  >
+                    {depth > 0 ? (
+                      <Typography.Text type="secondary" ellipsis style={{ display: "block" }}>
+                        {path.slice(0, -1).join(" / ")}
+                      </Typography.Text>
+                    ) : null}
+                    <CategoryCard category={category} onEdit={openEdit} />
+                  </div>
+                ))}
+              </Flex>
             ))}
-          </Flex>
         </>
       )}
       <CategoryForm

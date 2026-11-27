@@ -23,4 +23,5 @@ class TopupLegRecord(BaseModel):
 
 
 class DatedTopupLegRecord(TopupLegRecord):
+    wallet_id: UUID
     occurred_at: datetime

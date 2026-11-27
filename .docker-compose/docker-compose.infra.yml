@@ -2,7 +2,7 @@ name: moneyhelper
 
 services:
   db:
-    image: postgres:16
+    image: postgres:18
     container_name: moneyhelper-db
     restart: always
     environment:
@@ -14,7 +14,7 @@ services:
     ports:
       - "${EXPOSE_DB_PORT}:5432"
     volumes:
-      - moneyhelper_db_data:/var/lib/postgresql/data
+      - moneyhelper_db_data:/var/lib/postgresql
     networks:
       - moneyhelper_network
 
@@ -24,4 +24,4 @@ networks:
 
 volumes:
   moneyhelper_db_data:
-    name: moneyhelper_db_data
+    name: moneyhelper_db_data_18

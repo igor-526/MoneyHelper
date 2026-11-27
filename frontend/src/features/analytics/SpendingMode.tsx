@@ -72,7 +72,7 @@ export function SpendingMode({ range }: { range: AnalyticsRange }) {
             size="small"
             dataSource={stats.map((item) => ({
               ...item,
-              value: `${formatAmount(item.value)} ${currencyCode}`,
+              value: `${item.value} ${currencyCode}`,
             }))}
             columns={[
               { title: "Показатель", dataIndex: "label" },

@@ -3,7 +3,7 @@ from uuid import uuid4
 import pytest
 
 from core.entities import CategoryType
-from core.exceptions import AlreadyExistsError, NotFoundError
+from core.exceptions import AlreadyExistsError, ClientError, NotFoundError
 from core.services.category import CategoryService
 from tests.fakes import FixedClock, InMemoryCategoryRepository, SequentialIdGenerator
 
@@ -171,3 +171,22 @@ async def test_list_categories_without_filter_returns_both_types() -> None:
     items, total = await service.list_categories(workspace_id, type=None, limit=20, offset=0)
 
     assert total == 2
+
+
+async def test_update_parent_rejects_a_deep_descendant() -> None:
+    service, _ = make_service()
+    workspace_id = uuid4()
+    root = await service.create_category(workspace_id, type=CategoryType.EXPENSE, name="Корень", icon="wallet")
+    child = await service.create_category(
+        workspace_id, type=root.type, name="Ребёнок", icon="wallet", parent_id=root.id
+    )
+    leaf = await service.create_category(workspace_id, type=root.type, name="Лист", icon="wallet", parent_id=child.id)
+
+    with pytest.raises(ClientError):
+        await service.update_category(
+            root.id, workspace_id, type=root.type, name=root.name, icon=root.icon, parent_id=leaf.id
+        )
+
+    assert (await service.get_category(root.id, workspace_id)).parent_id is None
+    assert (await service.get_category(child.id, workspace_id)).parent_id == root.id
+    assert (await service.get_category(leaf.id, workspace_id)).parent_id == child.id

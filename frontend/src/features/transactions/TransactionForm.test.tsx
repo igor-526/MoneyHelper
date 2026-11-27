@@ -74,9 +74,14 @@ function page(items: unknown[]) {
   return { items, total: items.length, limit: 100, offset: 0 };
 }
 
-function withFixtures(handler: FakeHandler): FakeHandler {
+function withFixtures(handler: FakeHandler, autoTopup = false): FakeHandler {
   return (request) => {
-    if (request.path === `/api/workspaces/${TEST_WORKSPACE_ID}/wallets`) return page(WALLETS);
+    if (request.path === "/api/workspaces")
+      return page([{ id: TEST_WORKSPACE_ID, currency_id: "cur1" }]);
+    if (request.path === `/api/workspaces/${TEST_WORKSPACE_ID}/wallets`)
+      return page(
+        autoTopup ? [WALLETS[0], { ...WALLETS[1], auto_topup_category_id: "c1" }] : WALLETS,
+      );
     if (request.path === "/api/currencies") return page(CURRENCIES);
     if (request.path === `/api/workspaces/${TEST_WORKSPACE_ID}/categories`) {
       const type = request.query?.type as string | undefined;
@@ -88,8 +93,8 @@ function withFixtures(handler: FakeHandler): FakeHandler {
 }
 
 /** Настоящий `ToastProvider`, чтобы проверять видимые уведомления, как использует их компонент. */
-function setup(handler: FakeHandler) {
-  const api = new FakeApiClient(withFixtures(handler));
+function setup(handler: FakeHandler, autoTopup = false) {
+  const api = new FakeApiClient(withFixtures(handler, autoTopup));
   const client = createQueryClient(createToastSpy());
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
@@ -399,4 +404,66 @@ describe("TransactionForm", () => {
     expect(document.querySelector(".ant-modal")).toBeInTheDocument();
     expect(document.querySelector(".ant-drawer")).not.toBeInTheDocument();
   });
+});
+
+it("сохраняет обе суммы и очищает сумму списания при смене кошелька", async () => {
+  const { api, wrapper } = setup(() => TRANSACTION, true);
+  const onClose = vi.fn();
+  render(
+    <TransactionForm
+      open
+      onClose={onClose}
+      transaction={{ ...TRANSACTION, auto_topup_amount: "36.00" }}
+    />,
+    { wrapper },
+  );
+
+  const source = await screen.findByLabelText("Сумма списания (USD)");
+  expect(source).toHaveValue("36.00");
+  await selectOption("Кошелёк", "Наличные");
+  expect(screen.queryByLabelText("Сумма списания (USD)")).not.toBeInTheDocument();
+  await selectOption("Кошелёк", "Карта");
+  const sourceAgain = await screen.findByLabelText("Сумма списания (USD)");
+  expect(sourceAgain).toHaveValue("");
+  await userEvent.type(sourceAgain, "48");
+  await userEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(api.requests.find((request) => request.method === "PUT")?.body).toMatchObject({
+    amount: "25.00",
+    auto_topup_amount: "48",
+  });
+});
+
+it("блокирует сохранение связанного расхода, пока его кошелёк недоступен", () => {
+  const { api, wrapper } = setup(() => TRANSACTION);
+  render(
+    <TransactionForm
+      open
+      onClose={vi.fn()}
+      transaction={{ ...TRANSACTION, wallet_id: "missing", auto_topup_amount: "36.00" }}
+    />,
+    { wrapper },
+  );
+
+  expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
+  expect(api.requests.some((request) => request.method === "PUT")).toBe(false);
+});
+
+it("в настольной модалке восстанавливает сумму после открытия ранее скрытой формы", async () => {
+  setMedia(DESKTOP_QUERY, true);
+  const { wrapper } = setup(() => TRANSACTION, true);
+  const onClose = vi.fn();
+  const { rerender } = render(<TransactionForm open={false} onClose={onClose} />, { wrapper });
+  rerender(
+    <TransactionForm
+      open
+      transaction={{ ...TRANSACTION, auto_topup_amount: "36.00" }}
+      onClose={onClose}
+    />,
+  );
+
+  expect(await screen.findByRole("dialog", { name: "Редактировать расход" })).toHaveClass(
+    "ant-modal",
+  );
+  expect(await screen.findByLabelText("Сумма списания (USD)")).toHaveValue("36.00");
 });

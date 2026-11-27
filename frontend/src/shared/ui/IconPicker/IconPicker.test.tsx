@@ -47,9 +47,9 @@ describe("IconPicker", () => {
     render(<IconPicker value={undefined} onChange={onChange} />);
 
     await userEvent.click(screen.getByRole("button", { name: "Иконка не выбрана" }));
-    await userEvent.click(await screen.findByRole("option", { name: "wallet" }));
+    await userEvent.click(await screen.findByRole("option", { name: "shopping-bag" }));
 
-    expect(onChange).toHaveBeenCalledWith("wallet");
+    expect(onChange).toHaveBeenCalledWith("shopping-bag");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
