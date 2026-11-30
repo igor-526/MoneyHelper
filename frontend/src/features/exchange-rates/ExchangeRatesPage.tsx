@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useCurrentWorkspaceId } from "@/features/workspaces/WorkspaceContext";
 import { ConversionFields } from "./ConversionFields";
 import { type CurrencySources, useExchangeRates } from "./useExchangeRates";
+import styles from "./ExchangeRatesPage.module.css";
 
 function ExchangeRatesForm({
   currencies,
@@ -25,29 +26,34 @@ function ExchangeRatesForm({
 
   return (
     <>
-      <Flex vertical gap={8}>
-        <Typography.Text>Валюта</Typography.Text>
-        <Select
-          aria-label="Валюта"
-          placeholder="Выберите валюту"
-          options={currencies.map(({ currency }) => ({ value: currency.id, label: currency.code }))}
-          value={group?.currency.id}
-          onChange={(currencyId: string) => setSelection({ currencyId })}
-        />
-      </Flex>
-      <Flex vertical gap={8}>
-        <Typography.Text>Источник курса</Typography.Text>
-        <Select
-          aria-label="Источник курса"
-          placeholder="Выберите кошелёк"
-          disabled={!group}
-          options={group?.wallets.map(({ id, name }) => ({ value: id, label: name }))}
-          value={wallet?.id}
-          onChange={(walletId: string) =>
-            setSelection({ currencyId: group?.currency.id, walletId })
-          }
-        />
-      </Flex>
+      <div className={styles.selectors}>
+        <Flex vertical gap={8}>
+          <Typography.Text>Валюта</Typography.Text>
+          <Select
+            aria-label="Валюта"
+            placeholder="Выберите валюту"
+            options={currencies.map(({ currency }) => ({
+              value: currency.id,
+              label: currency.code,
+            }))}
+            value={group?.currency.id}
+            onChange={(currencyId: string) => setSelection({ currencyId })}
+          />
+        </Flex>
+        <Flex vertical gap={8}>
+          <Typography.Text>Источник курса</Typography.Text>
+          <Select
+            aria-label="Источник курса"
+            placeholder="Выберите кошелёк"
+            disabled={!group}
+            options={group?.wallets.map(({ id, name }) => ({ value: id, label: name }))}
+            value={wallet?.id}
+            onChange={(walletId: string) =>
+              setSelection({ currencyId: group?.currency.id, walletId })
+            }
+          />
+        </Flex>
+      </div>
       {group && wallet && (
         <>
           {wallet.rate === null && (
