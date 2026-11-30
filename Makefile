@@ -16,7 +16,7 @@ DC_BE = docker compose -f $(COMPOSE_BE)
 DC_INFRA = docker compose -f $(COMPOSE_INFRA)
 DC_FE = docker compose -f $(COMPOSE_FE)
 
-.PHONY: network down be-down infra-down fe-docker-down ps be-build be-build-nc fe-docker-build fe-docker-build-nc infra be be-attach fe-docker test test-unit test-smoke test-infra lint format quality be-makemigrations be-migrate fe-install fe-dev fe-build fe-preview fe-test fe-lint fe-format fe-pwa-assets
+.PHONY: check-version network down be-down infra-down fe-docker-down ps be-build be-build-nc fe-docker-build fe-docker-build-nc infra be be-attach fe-docker test test-unit test-smoke test-infra lint format quality be-makemigrations be-migrate fe-install fe-dev fe-build fe-preview fe-test fe-lint fe-format fe-pwa-assets
 
 # =====NETWORK=====
 
@@ -93,7 +93,10 @@ test-smoke:
 test-infra: network
 	$(MAKE) -C backend test-infra
 
-lint:
+check-version:
+	python3 scripts/check_version.py
+
+lint: check-version
 	$(MAKE) -C backend lint
 	$(MAKE) fe-lint
 

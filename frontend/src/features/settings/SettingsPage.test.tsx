@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { FakeApiClient } from "@/test/FakeApiClient";
 import { renderApp } from "@/test/renderApp";
 import { withSession } from "@/test/session";
+import { version } from "../../../package.json";
 
 describe("SettingsPage", () => {
   it("размещает воркспейсы и переход к категориям перед общими настройками", async () => {
@@ -23,7 +24,7 @@ describe("SettingsPage", () => {
     expect(screen.getByRole("button", { name: "Выйти" })).toBeInTheDocument();
     expect(screen.getAllByRole("radio")).toHaveLength(3);
     expect(screen.queryByText("Тема", { exact: true })).not.toBeInTheDocument();
-    expect(screen.getByText("Версия 0.2.0")).toBeInTheDocument();
+    expect(screen.getByText(`Версия ${version}`)).toBeInTheDocument();
 
     await userEvent.click(categories);
 
