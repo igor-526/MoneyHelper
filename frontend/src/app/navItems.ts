@@ -11,6 +11,7 @@ export const navItems: readonly NavItem[] = [
   { key: "transactions", path: "/transactions", label: "Операции", icon: "banknote" },
   { key: "wallets", path: "/wallets", label: "Кошельки", icon: "wallet" },
   { key: "analytics", path: "/analytics", label: "Аналитика", icon: "trending-up" },
+  { key: "exchange-rates", path: "/exchange-rates", label: "Курс", icon: "coins" },
   { key: "settings", path: "/settings", label: "Настройки", icon: "settings" },
 ];
 

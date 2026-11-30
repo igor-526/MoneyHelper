@@ -1,0 +1,116 @@
+from uuid import UUID
+
+from sqlalchemy import and_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.entities import CategoryType
+from core.entities.exchange_rate import ExchangeCurrency, ExchangeRate, WalletExchangeRate
+from core.protocols.exchange_rate import WalletExchangeSource, WorkspaceExchangeSources
+from models import categories, currencies, transaction_legs, transactions, wallets, workspaces
+
+
+class ExchangeRateRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def read_sources(self, workspace_id: UUID, user_id: UUID) -> WorkspaceExchangeSources | None:
+        workspace_currency = currencies.alias("workspace_currency")
+        wallet_currency = currencies.alias("wallet_currency")
+        workspace_leg = transaction_legs.alias("workspace_leg")
+        wallet_leg = transaction_legs.alias("wallet_leg")
+        owned_workspace = (
+            select(workspaces.c.id, workspaces.c.currency_id)
+            .where(workspaces.c.id == workspace_id, workspaces.c.user_id == user_id)
+            .cte("owned_workspace")
+        )
+        foreign_wallets = (
+            select(wallets.c.id, wallets.c.name, wallets.c.currency_id, wallets.c.workspace_id)
+            .select_from(owned_workspace)
+            .join(
+                wallets,
+                and_(
+                    wallets.c.workspace_id == owned_workspace.c.id,
+                    wallets.c.currency_id != owned_workspace.c.currency_id,
+                ),
+            )
+            .cte("foreign_wallets")
+        )
+        latest_topup = (
+            select(
+                transactions.c.wallet_id,
+                workspace_leg.c.amount.label("workspace_amount"),
+                wallet_leg.c.amount.label("wallet_amount"),
+            )
+            .select_from(owned_workspace)
+            .join(transactions, transactions.c.workspace_id == owned_workspace.c.id)
+            .join(foreign_wallets, foreign_wallets.c.id == transactions.c.wallet_id)
+            .join(
+                categories,
+                and_(categories.c.id == transactions.c.category_id, categories.c.workspace_id == owned_workspace.c.id),
+            )
+            .join(
+                workspace_leg,
+                and_(
+                    workspace_leg.c.transaction_id == transactions.c.id,
+                    workspace_leg.c.currency_id == owned_workspace.c.currency_id,
+                ),
+            )
+            .join(
+                wallet_leg,
+                and_(
+                    wallet_leg.c.transaction_id == transactions.c.id,
+                    wallet_leg.c.currency_id == foreign_wallets.c.currency_id,
+                ),
+            )
+            .where(
+                categories.c.type == CategoryType.INCOME,
+                workspace_leg.c.amount > 0,
+                wallet_leg.c.amount > 0,
+            )
+            .distinct(transactions.c.wallet_id)
+            .order_by(transactions.c.wallet_id, transactions.c.occurred_at.desc(), transactions.c.id.desc())
+            .subquery("latest_topup")
+        )
+
+        rows = (
+            await self._session.execute(
+                select(
+                    workspace_currency.c.id.label("workspace_currency_id"),
+                    workspace_currency.c.code.label("workspace_currency_code"),
+                    wallet_currency.c.id.label("wallet_currency_id"),
+                    wallet_currency.c.code.label("wallet_currency_code"),
+                    foreign_wallets.c.id.label("wallet_id"),
+                    foreign_wallets.c.name.label("wallet_name"),
+                    latest_topup.c.workspace_amount,
+                    latest_topup.c.wallet_amount,
+                )
+                .select_from(owned_workspace)
+                .join(workspace_currency, workspace_currency.c.id == owned_workspace.c.currency_id)
+                .outerjoin(foreign_wallets, foreign_wallets.c.workspace_id == owned_workspace.c.id)
+                .outerjoin(wallet_currency, wallet_currency.c.id == foreign_wallets.c.currency_id)
+                .outerjoin(latest_topup, latest_topup.c.wallet_id == foreign_wallets.c.id)
+            )
+        ).all()
+        if not rows:
+            return None
+
+        workspace = rows[0]
+        return WorkspaceExchangeSources(
+            workspace_currency=ExchangeCurrency(workspace.workspace_currency_id, workspace.workspace_currency_code),
+            sources=[
+                WalletExchangeSource(
+                    currency=ExchangeCurrency(row.wallet_currency_id, row.wallet_currency_code),
+                    wallet=WalletExchangeRate(
+                        id=row.wallet_id,
+                        name=row.wallet_name,
+                        rate=(
+                            ExchangeRate(row.workspace_amount, row.wallet_amount)
+                            if row.workspace_amount is not None
+                            else None
+                        ),
+                    ),
+                )
+                for row in rows
+                if row.wallet_id is not None
+            ],
+        )

@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { exchangeRatesQueryKey } from "@/features/exchange-rates/useExchangeRates";
 import { useApiClient } from "@/shared/api";
 import { useCurrentWorkspaceId } from "@/features/workspaces/WorkspaceContext";
 import type { Wallet, WalletFormValues } from "./Wallet";
@@ -15,6 +16,7 @@ export function useCreateWallet() {
     meta: { silent: true },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: walletsQueryKey(workspaceId) });
+      queryClient.invalidateQueries({ queryKey: exchangeRatesQueryKey(workspaceId) });
     },
   });
 }

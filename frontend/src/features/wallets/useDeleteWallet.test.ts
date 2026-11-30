@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { exchangeRatesQueryKey } from "@/features/exchange-rates/useExchangeRates";
 import { WorkspaceContext } from "@/features/workspaces/WorkspaceContext";
 import { ApiError, ApiClientProvider } from "@/shared/api";
 import { createQueryClient } from "@/shared/errors";
@@ -44,6 +45,9 @@ describe("useDeleteWallet", () => {
       path: `/api/workspaces/${TEST_WORKSPACE_ID}/wallets/1`,
     });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: walletsQueryKey(TEST_WORKSPACE_ID) });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: exchangeRatesQueryKey(TEST_WORKSPACE_ID),
+    });
   });
 
   it("ошибка не обрабатывается локально — показывается общим глобальным обработчиком", async () => {

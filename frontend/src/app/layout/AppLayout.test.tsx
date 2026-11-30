@@ -26,12 +26,13 @@ describe("адаптивный layout", () => {
     expect(navItems.length).toBeLessThanOrEqual(5);
   });
 
-  it("навигация: «Операции», «Кошельки», «Аналитика», «Настройки», без «Главная»", async () => {
+  it("навигация: «Операции», «Кошельки», «Аналитика», «Курс», «Настройки», без «Главная»", async () => {
     const { navItems } = await import("../navItems");
     expect(navItems.map((item) => item.label)).toEqual([
       "Операции",
       "Кошельки",
       "Аналитика",
+      "Курс",
       "Настройки",
     ]);
   });
@@ -43,7 +44,7 @@ describe("адаптивный layout", () => {
     renderApp({ apiClient: api(), mobile });
     await screen.findByTestId(mobile ? "mobile-shell" : "desktop-shell");
     expect(screen.queryByText("Главная")).not.toBeInTheDocument();
-    for (const label of ["Кошельки", "Операции", "Аналитика", "Настройки"]) {
+    for (const label of ["Кошельки", "Операции", "Аналитика", "Курс", "Настройки"]) {
       expect(screen.getByRole("link", { name: new RegExp(label) })).toBeInTheDocument();
     }
   });
@@ -81,12 +82,11 @@ describe("адаптивный layout", () => {
     expect(await screen.findByText("Страница не найдена")).toBeInTheDocument();
   });
 
-  it("пункт «Аналитика» расположен между «Кошельки» и «Настройки», «Настройки» остаётся последним", async () => {
+  it("пункт «Курс» расположен между «Аналитикой» и «Настройками»", async () => {
     const { navItems } = await import("../navItems");
     const labels = navItems.map((item) => item.label);
-    expect(labels.indexOf("Аналитика")).toBe(labels.indexOf("Кошельки") + 1);
-    expect(labels.indexOf("Настройки")).toBe(labels.indexOf("Аналитика") + 1);
-    expect(labels.at(-1)).toBe("Настройки");
+    expect(labels.indexOf("Курс")).toBe(labels.indexOf("Аналитика") + 1);
+    expect(labels.indexOf("Настройки")).toBe(labels.indexOf("Курс") + 1);
   });
 
   it("пункт «Аналитика» активен на /analytics", async () => {

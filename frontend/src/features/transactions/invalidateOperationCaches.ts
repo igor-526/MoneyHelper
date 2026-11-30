@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { exchangeRateHistoryQueryKey } from "@/features/analytics/useExchangeRateHistory";
 import { analyticsQueryKey } from "@/features/analytics/useAnalytics";
+import { exchangeRatesQueryKey } from "@/features/exchange-rates/useExchangeRates";
 import { walletRatesQueryKey } from "@/features/wallets/useWalletRates";
 import { topupsQueryKey } from "./useTopups";
 import { transactionsQueryKey } from "./useTransactions";
@@ -13,6 +14,7 @@ export function invalidateOperationCaches(queryClient: QueryClient, workspaceId:
     walletRatesQueryKey(workspaceId),
     analyticsQueryKey(workspaceId),
     exchangeRateHistoryQueryKey(workspaceId),
+    exchangeRatesQueryKey(workspaceId),
   ]) {
     queryClient.invalidateQueries({ queryKey });
   }
