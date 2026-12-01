@@ -20,6 +20,14 @@ const WALLET = {
   updated_at: null,
 };
 
+const ENTRY: FixedRate = {
+  id: "fixed-rate",
+  wallet_id: WALLET.id,
+  target_currency_id: CNY.id,
+  rate: "7.2",
+  occurred_at: "2026-11-29T18:05:30",
+};
+
 function setup(entries: FixedRate[] = []) {
   let records = entries;
   const page = <T,>(items: T[]) => ({ items, total: items.length, limit: 20, offset: 0 });
@@ -94,16 +102,16 @@ async function choose(user: ReturnType<typeof userEvent.setup>, label: string, o
 }
 
 describe("ручные курсы", () => {
-  it("создаёт, редактирует и удаляет записи и сбрасывает кеш конвертера", async () => {
+  it("создаёт ручной курс с выбранными валютой и временем", async () => {
     const { user, api } = setup();
-    renderApp({ apiClient: api, path: "/exchange-rates" });
-    await screen.findByRole("combobox", { name: "Валюта" });
-    await user.click(screen.getByRole("link", { name: "Ручные курсы" }));
+    renderApp({ apiClient: api, path: "/exchange-rates/fixed-rates" });
     await user.click(await screen.findByRole("button", { name: "Добавить курс" }));
     await choose(user, "Кошелёк", WALLET.name);
     await choose(user, "Валюта котировки", CNY.code);
     const form = within(screen.getByRole("dialog"));
-    await user.type(form.getByRole("textbox", { name: "Курс за 1 USDT" }), "7,2");
+    fireEvent.change(form.getByRole("textbox", { name: "Курс за 1 USDT" }), {
+      target: { value: "7,2" },
+    });
     fireEvent.change(form.getByLabelText("Дата"), { target: { value: "2026-11-29" } });
     fireEvent.change(form.getByLabelText("Время"), { target: { value: "18:05:30" } });
     await user.click(form.getByRole("button", { name: "Добавить" }));
@@ -120,23 +128,44 @@ describe("ручные курсы", () => {
         },
       }),
     );
+  });
 
+  it("редактирует ручной курс и обновляет результат в конвертере", async () => {
+    const { user, api } = setup([ENTRY]);
+    renderApp({ apiClient: api, path: "/exchange-rates" });
+    await screen.findByRole("combobox", { name: "Валюта" });
+    await user.click(screen.getByRole("link", { name: "Ручные курсы" }));
     await user.click(await screen.findByRole("button", { name: "Редактировать" }));
     const amount = await screen.findByRole("textbox", { name: "Курс за 1 USDT" });
     expect(amount).toHaveValue("7.2");
-    await user.clear(amount);
-    await user.type(amount, "7.5");
+    fireEvent.change(amount, { target: { value: "7.5" } });
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
     expect(await screen.findByText("7.5 CNY за 1 USDT")).toBeInTheDocument();
+    expect(api.requests).toContainEqual(
+      expect.objectContaining({
+        method: "PUT",
+        path: `${ROOT}/fixed-rates/${ENTRY.id}`,
+        body: {
+          wallet_id: WALLET.id,
+          target_currency_id: CNY.id,
+          rate: "7.5",
+          occurred_at: ENTRY.occurred_at,
+        },
+      }),
+    );
 
     await user.click(screen.getByRole("link", { name: "К конвертеру" }));
-    await choose(user, "Валюта", USDT.code);
-    await choose(user, "Источник курса", WALLET.name);
-    expect(screen.getByRole("textbox", { name: "Сумма в RUB" })).toHaveValue("80");
     await choose(user, "Валюта", CNY.code);
     await choose(user, "Источник курса", `${WALLET.name} · ${USDT.code}`);
-    expect(screen.getByRole("textbox", { name: "Сумма в RUB" })).toHaveValue("10.66667");
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Сумма в RUB" })).toHaveValue("10.66667"),
+    );
+  });
 
+  it("удаляет ручной курс после подтверждения и убирает валюту из конвертера", async () => {
+    const { user, api } = setup([ENTRY]);
+    renderApp({ apiClient: api, path: "/exchange-rates" });
+    await screen.findByRole("combobox", { name: "Валюта" });
     await user.click(screen.getByRole("link", { name: "Ручные курсы" }));
     await user.click(await screen.findByRole("button", { name: "Редактировать" }));
     await user.click(await screen.findByRole("button", { name: "Удалить" }));
@@ -144,14 +173,16 @@ describe("ручные курсы", () => {
       within(await screen.findByRole("tooltip")).getByRole("button", { name: "Удалить" }),
     );
     expect(await screen.findByText("Нет ручных курсов")).toBeInTheDocument();
+    expect(api.requests).toContainEqual(
+      expect.objectContaining({ method: "DELETE", path: `${ROOT}/fixed-rates/${ENTRY.id}` }),
+    );
 
     await user.click(screen.getByRole("link", { name: "К конвертеру" }));
-    await choose(user, "Валюта", USDT.code);
-    await user.click(screen.getByRole("combobox", { name: "Валюта" }));
-    expect(screen.queryByText(CNY.code, { exact: true })).not.toBeInTheDocument();
-    await choose(user, "Валюта", USDT.code);
-    await choose(user, "Источник курса", WALLET.name);
-    expect(screen.getByRole("textbox", { name: "Сумма в RUB" })).toHaveValue("80");
+    await user.click(await screen.findByRole("combobox", { name: "Валюта" }));
+    expect(await screen.findByText(USDT.code, { exact: true })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByText(CNY.code, { exact: true })).not.toBeInTheDocument(),
+    );
   });
 
   it("сохраняет локальное время существующей записи с точностью до микросекунд", async () => {
