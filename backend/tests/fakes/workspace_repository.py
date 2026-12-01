@@ -20,7 +20,7 @@ class InMemoryWorkspaceRepository:
         workspace = self._workspaces.get(workspace_id)
         return workspace if workspace is not None and workspace.user_id == user_id else None
 
-    async def get_currency_id(self, workspace_id: UUID) -> UUID | None:
+    async def get_currency_id(self, workspace_id: UUID, *, for_share: bool = False) -> UUID | None:
         workspace = self._workspaces.get(workspace_id)
         return workspace.currency_id if workspace is not None else None
 

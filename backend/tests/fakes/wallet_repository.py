@@ -12,7 +12,7 @@ class InMemoryWalletRepository:
         self._wallets[wallet.id] = wallet
         return wallet
 
-    async def get_by_id(self, wallet_id: UUID, workspace_id: UUID) -> Wallet | None:
+    async def get_by_id(self, wallet_id: UUID, workspace_id: UUID, *, for_update: bool = False) -> Wallet | None:
         wallet = self._wallets.get(wallet_id)
         return wallet if wallet is not None and wallet.workspace_id == workspace_id else None
 

@@ -1,12 +1,13 @@
 from datetime import date, datetime
-from typing import Literal
+from decimal import Decimal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, PlainSerializer, field_validator
 
 from api.schemas.local_datetime import validate_local_datetime
 from core.entities import CategoryType
-from core.schemas import Money, Rate
+from core.schemas import Money
 
 
 class AnalyticsQueryParams(BaseModel):
@@ -45,6 +46,7 @@ class ExchangeRateHistoryQueryParams(BaseModel):
 
     currency_id: UUID
     quote_currency_id: UUID | None = None
+    wallet_id: UUID | None = None
     include_excluded: bool = False
     date_from: datetime | None = None
     date_to: datetime | None = None
@@ -57,7 +59,7 @@ class ExchangeRateHistoryQueryParams(BaseModel):
 
 class ExchangeRatePointOut(BaseModel):
     date: date
-    rate: Rate
+    rate: Annotated[Decimal, PlainSerializer(lambda value: format(value, "f"), return_type=str)]
 
 
 class ExchangeRateHistoryOut(BaseModel):

@@ -33,7 +33,7 @@ function setup() {
 }
 
 describe("useExchangeRateHistory", () => {
-  it("передаёт валюту, котировку и диапазон", async () => {
+  it("передаёт валюту, кошелёк и диапазон", async () => {
     const { api, wrapper } = setup();
     const { result } = renderHook(
       () =>
@@ -43,7 +43,7 @@ describe("useExchangeRateHistory", () => {
             dateFrom: "2026-01-01T00:00:00",
             dateTo: "2026-01-31T23:59:59",
           },
-          "rub",
+          "wallet-cny",
         ),
       { wrapper },
     );
@@ -53,9 +53,9 @@ describe("useExchangeRateHistory", () => {
       path: `/api/workspaces/${WORKSPACE_ID}/analytics/rates`,
       query: {
         currency_id: CURRENCY_ID,
-        quote_currency_id: "rub",
+        wallet_id: "wallet-cny",
         date_from: "2026-01-01T00:00:00",
-        date_to: "2026-01-31T23:59:59",
+        date_to: "2026-01-31T23:59:59.999999",
       },
     });
   });

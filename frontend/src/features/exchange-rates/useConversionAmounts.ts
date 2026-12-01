@@ -1,23 +1,24 @@
 import { useState } from "react";
 import { convertAmount } from "./convertAmount";
-import type { ExchangeRate } from "./useExchangeRates";
+import type { ConversionRatio } from "./conversionSources";
 
 const DIRECTIONS = {
-  wallet: ["wallet_amount", "workspace_amount"],
-  workspace: ["workspace_amount", "wallet_amount"],
+  selected: ["selected", "quote"],
+  quote: ["quote", "selected"],
 } as const;
 
-export function useConversionAmounts(rate: ExchangeRate | null) {
+export function useConversionAmounts(ratio: ConversionRatio | null) {
   const [input, setInput] = useState<{ source: keyof typeof DIRECTIONS; amount: string }>({
-    source: "wallet",
+    source: "selected",
     amount: "1",
   });
   const [source, target] = DIRECTIONS[input.source];
-  const result = rate ? convertAmount(input.amount, rate[source], rate[target]) : "";
+  const result = ratio ? convertAmount(input.amount, ratio[source], ratio[target]) : "";
   return {
-    walletAmount: input.source === "wallet" ? input.amount : result,
-    workspaceAmount: input.source === "workspace" ? input.amount : result,
-    setWalletAmount: (amount: string) => setInput({ source: "wallet", amount }),
-    setWorkspaceAmount: (amount: string) => setInput({ source: "workspace", amount }),
+    selectedAmount: input.source === "selected" ? input.amount : result,
+    quoteAmount: input.source === "quote" ? input.amount : result,
+    resetAmounts: () => setInput({ source: "selected", amount: "1" }),
+    setSelectedAmount: (amount: string) => setInput({ source: "selected", amount }),
+    setQuoteAmount: (amount: string) => setInput({ source: "quote", amount }),
   };
 }

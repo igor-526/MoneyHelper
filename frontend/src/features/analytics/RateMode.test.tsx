@@ -1,27 +1,20 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { CurrencySources } from "@/features/exchange-rates/useExchangeRates";
 import type * as SharedUi from "@/shared/ui";
 import { RateMode } from "./RateMode";
 
 const state = vi.hoisted(() => ({
   workspaceId: "test-workspace",
-  workspaceCurrencyId: "rub",
+  workspaceCurrency: { id: "rub", code: "RUB" },
   requestedPair: vi.fn(),
-  wallets: [
-    {
-      id: "wallet-cny",
-      currency_id: "cny",
-      name: "CNY",
-      icon: "wallet",
-      created_at: "",
-      updated_at: null,
-    },
-  ],
+  groups: [] as CurrencySources[],
   currencies: [
     { id: "rub", code: "RUB", name: "Рубль", decimalPlaces: 2 },
     { id: "cny", code: "CNY", name: "Юань", decimalPlaces: 2 },
     { id: "vnd", code: "VND", name: "Донг", decimalPlaces: 0 },
+    { id: "usdt", code: "USDT", name: "Tether", decimalPlaces: 8 },
   ],
   walletPoints: {} as Record<string, { date: string; rate: string }[]>,
   points: [
@@ -30,23 +23,26 @@ const state = vi.hoisted(() => ({
   ],
 }));
 
-vi.mock("@/features/workspaces/useCurrentWorkspace", () => ({
-  useCurrentWorkspace: () => ({ id: state.workspaceId, currency_id: state.workspaceCurrencyId }),
+vi.mock("@/features/workspaces/WorkspaceContext", () => ({
+  useCurrentWorkspaceId: () => state.workspaceId,
 }));
-vi.mock("@/features/wallets/useWallets", () => ({
-  useWallets: () => ({ data: state.wallets, isPending: false }),
+vi.mock("@/features/exchange-rates/useExchangeRates", () => ({
+  useExchangeRates: () => ({
+    data: { workspace_currency: state.workspaceCurrency, currencies: state.groups },
+    isPending: false,
+  }),
 }));
 vi.mock("@/shared/ui", async (importOriginal) => ({
   ...(await importOriginal<typeof SharedUi>()),
   useCurrencies: () => ({ data: state.currencies, isPending: false }),
 }));
 vi.mock("./useExchangeRateHistory", () => ({
-  useExchangeRateHistory: (base: string, _range: unknown, quote: string) => {
-    state.requestedPair(base, quote);
+  useExchangeRateHistory: (base: string, _range: unknown, walletId: string) => {
+    state.requestedPair(base, walletId);
     return {
       data: {
         base_currency_id: base,
-        quote_currency_id: quote,
+        quote_currency_id: state.workspaceCurrency.id,
         points: state.points,
         wallet_points: state.walletPoints,
       },
@@ -58,16 +54,12 @@ vi.mock("./useExchangeRateHistory", () => ({
 describe("RateMode", () => {
   beforeEach(() => {
     state.workspaceId = "test-workspace";
-    state.workspaceCurrencyId = "rub";
+    state.workspaceCurrency = { id: "rub", code: "RUB" };
     state.requestedPair.mockClear();
-    state.wallets = [
+    state.groups = [
       {
-        id: "wallet-cny",
-        currency_id: "cny",
-        name: "CNY",
-        icon: "wallet",
-        created_at: "",
-        updated_at: null,
+        currency: { id: "cny", code: "CNY" },
+        wallets: [{ id: "wallet-cny", name: "CNY", rate: null }],
       },
     ];
     state.walletPoints = {};
@@ -78,18 +70,27 @@ describe("RateMode", () => {
   });
 
   it("подписывает ряды с наблюдениями и берёт агрегаты из общих точек", () => {
-    state.wallets.push(
-      { ...state.wallets[0]!, id: "wallet-second", name: "Второй кошелёк" },
-      { ...state.wallets[0]!, id: "wallet-empty", name: "Кошелёк без наблюдений" },
-    );
+    const wallets = state.groups[0]!.wallets;
+    wallets.push({ ...wallets[0]!, id: "wallet-empty", name: "Кошелёк без наблюдений" });
+    state.groups.push({
+      currency: { id: "usdt", code: "USDT" },
+      wallets: [
+        {
+          id: "wallet-upay",
+          name: "UPay",
+          rate: { wallet_amount: "1", workspace_amount: "80" },
+          fixed_rates: [{ target_currency: { id: "cny", code: "CNY" }, rate: "8" }],
+        },
+      ],
+    });
     state.walletPoints = {
       "wallet-cny": [{ date: "2026-01-01", rate: "9" }],
-      "wallet-second": [{ date: "2026-01-03", rate: "20" }],
+      "wallet-upay": [{ date: "2026-01-03", rate: "20" }],
     };
     render(<RateMode range={{}} />);
 
     expect(screen.getByText("CNY — Юань")).toBeInTheDocument();
-    expect(screen.getByLabelText("Кошельки на графике")).toHaveTextContent("CNYВторой кошелёк");
+    expect(screen.getByLabelText("Кошельки на графике")).toHaveTextContent("CNYUPay");
     expect(screen.queryByText("Кошелёк без наблюдений")).not.toBeInTheDocument();
     expect(screen.queryByText("Сумма")).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "График курса CNY к RUB" })).toBeInTheDocument();
@@ -105,7 +106,7 @@ describe("RateMode", () => {
   });
 
   it("показывает пустое состояние без нерублёвых валют", () => {
-    state.wallets = [];
+    state.groups = [];
 
     render(<RateMode range={{}} />);
 
@@ -122,25 +123,26 @@ describe("RateMode", () => {
     expect(screen.queryByRole("table", { name: "Статистика курса" })).not.toBeInTheDocument();
   });
 
-  it("позволяет переключить котировку на RUB и сбрасывает выбор в другом воркспейсе", async () => {
-    state.workspaceCurrencyId = "cny";
-    state.wallets = [{ ...state.wallets[0]!, currency_id: "vnd" }];
+  it("сохраняет основную котировку и сбрасывает фильтр кошелька в другом воркспейсе", async () => {
+    state.workspaceCurrency = { id: "cny", code: "CNY" };
+    state.groups = [
+      {
+        currency: { id: "vnd", code: "VND" },
+        wallets: [{ id: "wallet-vnd", name: "Кошелёк в VND", rate: null }],
+      },
+    ];
     const { rerender } = render(<RateMode range={{}} />);
-    expect(state.requestedPair).toHaveBeenLastCalledWith("vnd", "cny");
+    expect(state.requestedPair).toHaveBeenLastCalledWith("vnd", undefined);
     expect(screen.getByRole("img", { name: "График курса VND к CNY" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Валюта котировки" })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("combobox", { name: "Валюта котировки" }));
-    await userEvent.click(await screen.findByText("RUB — Рубль"));
-    expect(state.requestedPair).toHaveBeenLastCalledWith("cny", "rub");
-    expect(screen.getByRole("img", { name: "График курса CNY к RUB" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("combobox", { name: "Кошелёк" }));
+    await userEvent.click(await screen.findByText("Кошелёк в VND"));
+    expect(state.requestedPair).toHaveBeenLastCalledWith("vnd", "wallet-vnd");
 
     state.workspaceId = "other-workspace";
     rerender(<RateMode range={{}} />);
-    expect(state.requestedPair).toHaveBeenLastCalledWith("vnd", "cny");
+    expect(state.requestedPair).toHaveBeenLastCalledWith("vnd", undefined);
     expect(screen.getByRole("img", { name: "График курса VND к CNY" })).toBeInTheDocument();
-
-    state.workspaceId = "test-workspace";
-    rerender(<RateMode range={{}} />);
-    expect(state.requestedPair).toHaveBeenLastCalledWith("vnd", "cny");
   });
 });

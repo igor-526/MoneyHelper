@@ -189,8 +189,9 @@ async def test_auto_topup_history_with_non_rub_workspace_currency() -> None:
 
     url = f"{root}/analytics/rates"
     rub_base = {"currency_id": str(rub.id)}
-    assert client.get(url, params=rub_base).status_code == 400
-    response = client.get(url, params={**rub_base, "quote_currency_id": str(cny.id)})
+    response = client.get(url, params=rub_base)
+    assert response.json()["quote_currency_id"] == str(cny.id)
+    assert client.get(url, params={**rub_base, "quote_currency_id": str(cny.id)}).json() == response.json()
     assert response.status_code == 200
     assert response.json()["points"] == [{"date": "2026-01-15", "rate": "0.6666666667"}]
     assert client.get(url, params={**rub_base, "quote_currency_id": str(uuid4())}).status_code == 400

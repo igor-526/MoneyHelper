@@ -3,14 +3,13 @@ from typing import Protocol
 from uuid import UUID
 
 from core.entities import Workspace
+from core.protocols.repositories.workspace_currency_reader import WorkspaceCurrencyReader
 
 
-class WorkspaceRepository(Protocol):
+class WorkspaceRepository(WorkspaceCurrencyReader, Protocol):
     async def add(self, workspace: Workspace) -> Workspace: ...
 
     async def get_by_id(self, workspace_id: UUID, user_id: UUID, *, for_update: bool = False) -> Workspace | None: ...
-
-    async def get_currency_id(self, workspace_id: UUID) -> UUID | None: ...
 
     async def list(self, user_id: UUID, *, limit: int, offset: int) -> list[Workspace]: ...
 

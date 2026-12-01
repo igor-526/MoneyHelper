@@ -49,12 +49,11 @@ class WalletRepository:
         )
         return _map_row(result.one())
 
-    async def get_by_id(self, wallet_id: UUID, workspace_id: UUID) -> Wallet | None:
-        row = (
-            await self._session.execute(
-                select(wallets).where(wallets.c.id == wallet_id, wallets.c.workspace_id == workspace_id)
-            )
-        ).first()
+    async def get_by_id(self, wallet_id: UUID, workspace_id: UUID, *, for_update: bool = False) -> Wallet | None:
+        query = select(wallets).where(wallets.c.id == wallet_id, wallets.c.workspace_id == workspace_id)
+        if for_update:
+            query = query.with_for_update()
+        row = (await self._session.execute(query)).first()
         return _map_row(row) if row is not None else None
 
     async def list(self, workspace_id: UUID, *, limit: int, offset: int) -> list[Wallet]:

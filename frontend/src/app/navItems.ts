@@ -16,5 +16,6 @@ export const navItems: readonly NavItem[] = [
 ];
 
 export function activeNavKey(pathname: string): string | undefined {
-  return navItems.find((item) => item.path === pathname)?.key;
+  return navItems.find((item) => item.path === pathname || pathname.startsWith(`${item.path}/`))
+    ?.key;
 }

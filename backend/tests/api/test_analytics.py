@@ -9,6 +9,7 @@ from core.entities import Category, CategoryType, Currency, Transaction, Transac
 from depends.auth import get_current_user
 from depends.category import get_category_repository
 from depends.currency import get_currency_repository
+from depends.fixed_rate import get_fixed_rate_repository
 from depends.transaction import get_transaction_repository
 from depends.wallet import get_wallet_repository
 from depends.workspace import get_workspace_repository
@@ -20,6 +21,7 @@ from tests.fakes import (
     InMemoryWalletRepository,
     InMemoryWorkspaceRepository,
 )
+from tests.fakes.fixed_rate_repository import InMemoryFixedRateRepository
 
 DATE_FROM = "2026-01-01T00:00:00"
 DATE_TO = "2026-01-31T00:00:00"
@@ -33,6 +35,7 @@ class Environment:
         self.categories = InMemoryCategoryRepository()
         self.currencies = InMemoryCurrencyRepository()
         self.wallets = InMemoryWalletRepository()
+        self.fixed_rates = InMemoryFixedRateRepository(self.wallets)
         self.workspaces = InMemoryWorkspaceRepository()
         self.transactions = InMemoryTransactionRepository(self.categories)
         self.user_id = uuid4()
@@ -48,6 +51,7 @@ class Environment:
         app = create_app()
         app.dependency_overrides[get_category_repository] = lambda: self.categories
         app.dependency_overrides[get_currency_repository] = lambda: self.currencies
+        app.dependency_overrides[get_fixed_rate_repository] = lambda: self.fixed_rates
         app.dependency_overrides[get_transaction_repository] = lambda: self.transactions
         app.dependency_overrides[get_wallet_repository] = lambda: self.wallets
         app.dependency_overrides[get_workspace_repository] = lambda: self.workspaces

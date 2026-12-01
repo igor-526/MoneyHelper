@@ -6,6 +6,7 @@ import { RegisterPage } from "@/features/auth/RegisterPage";
 import { RequireAuth } from "@/features/auth/RequireAuth";
 import { CategoriesPage } from "@/features/categories/CategoriesPage";
 import { ExchangeRatesPage } from "@/features/exchange-rates/ExchangeRatesPage";
+import { FixedRatesPage } from "@/features/fixed-rates/FixedRatesPage";
 import { SettingsPage } from "@/features/settings/SettingsPage";
 import { TransactionsPage } from "@/features/transactions/TransactionsPage";
 import { WalletsPage } from "@/features/wallets/WalletsPage";
@@ -40,6 +41,7 @@ export const routes: RouteObject[] = [
       { path: "transactions", element: <TransactionsPage /> },
       { path: "analytics", element: <AnalyticsPage /> },
       { path: "exchange-rates", element: <ExchangeRatesPage /> },
+      { path: "exchange-rates/fixed-rates", element: <FixedRatesPage /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],

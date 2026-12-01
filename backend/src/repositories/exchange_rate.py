@@ -4,9 +4,9 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.entities import CategoryType
-from core.entities.exchange_rate import ExchangeCurrency, ExchangeRate, WalletExchangeRate
+from core.entities.exchange_rate import ExchangeCurrency, ExchangeRate, FixedExchangeRate, WalletExchangeRate
 from core.protocols.exchange_rate import WalletExchangeSource, WorkspaceExchangeSources
-from models import categories, currencies, transaction_legs, transactions, wallets, workspaces
+from models import categories, currencies, fixed_rates, transaction_legs, transactions, wallets, workspaces
 
 
 class ExchangeRateRepository:
@@ -16,6 +16,7 @@ class ExchangeRateRepository:
     async def read_sources(self, workspace_id: UUID, user_id: UUID) -> WorkspaceExchangeSources | None:
         workspace_currency = currencies.alias("workspace_currency")
         wallet_currency = currencies.alias("wallet_currency")
+        target_currency = currencies.alias("target_currency")
         workspace_leg = transaction_legs.alias("workspace_leg")
         wallet_leg = transaction_legs.alias("wallet_leg")
         owned_workspace = (
@@ -71,6 +72,18 @@ class ExchangeRateRepository:
             .order_by(transactions.c.wallet_id, transactions.c.occurred_at.desc(), transactions.c.id.desc())
             .subquery("latest_topup")
         )
+        latest_fixed_rate = (
+            select(fixed_rates.c.wallet_id, fixed_rates.c.target_currency_id, fixed_rates.c.rate)
+            .join(foreign_wallets, foreign_wallets.c.id == fixed_rates.c.wallet_id)
+            .distinct(fixed_rates.c.wallet_id, fixed_rates.c.target_currency_id)
+            .order_by(
+                fixed_rates.c.wallet_id,
+                fixed_rates.c.target_currency_id,
+                fixed_rates.c.occurred_at.desc(),
+                fixed_rates.c.id.desc(),
+            )
+            .subquery("latest_fixed_rate")
+        )
 
         rows = (
             await self._session.execute(
@@ -83,22 +96,30 @@ class ExchangeRateRepository:
                     foreign_wallets.c.name.label("wallet_name"),
                     latest_topup.c.workspace_amount,
                     latest_topup.c.wallet_amount,
+                    target_currency.c.id.label("target_currency_id"),
+                    target_currency.c.code.label("target_currency_code"),
+                    latest_fixed_rate.c.rate.label("fixed_rate"),
                 )
                 .select_from(owned_workspace)
                 .join(workspace_currency, workspace_currency.c.id == owned_workspace.c.currency_id)
                 .outerjoin(foreign_wallets, foreign_wallets.c.workspace_id == owned_workspace.c.id)
                 .outerjoin(wallet_currency, wallet_currency.c.id == foreign_wallets.c.currency_id)
                 .outerjoin(latest_topup, latest_topup.c.wallet_id == foreign_wallets.c.id)
+                .outerjoin(latest_fixed_rate, latest_fixed_rate.c.wallet_id == foreign_wallets.c.id)
+                .outerjoin(target_currency, target_currency.c.id == latest_fixed_rate.c.target_currency_id)
+                .order_by(foreign_wallets.c.id, target_currency.c.code)
             )
         ).all()
         if not rows:
             return None
 
         workspace = rows[0]
-        return WorkspaceExchangeSources(
-            workspace_currency=ExchangeCurrency(workspace.workspace_currency_id, workspace.workspace_currency_code),
-            sources=[
-                WalletExchangeSource(
+        sources: dict[UUID, WalletExchangeSource] = {}
+        for row in rows:
+            if row.wallet_id is None:
+                continue
+            if row.wallet_id not in sources:
+                sources[row.wallet_id] = WalletExchangeSource(
                     currency=ExchangeCurrency(row.wallet_currency_id, row.wallet_currency_code),
                     wallet=WalletExchangeRate(
                         id=row.wallet_id,
@@ -110,7 +131,15 @@ class ExchangeRateRepository:
                         ),
                     ),
                 )
-                for row in rows
-                if row.wallet_id is not None
-            ],
+            if row.target_currency_id is not None:
+                sources[row.wallet_id].wallet.fixed_rates.append(
+                    FixedExchangeRate(
+                        target_currency=ExchangeCurrency(row.target_currency_id, row.target_currency_code),
+                        rate=row.fixed_rate,
+                    )
+                )
+
+        return WorkspaceExchangeSources(
+            workspace_currency=ExchangeCurrency(workspace.workspace_currency_id, workspace.workspace_currency_code),
+            sources=list(sources.values()),
         )

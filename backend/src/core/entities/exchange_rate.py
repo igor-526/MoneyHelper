@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from uuid import UUID
 
@@ -16,10 +16,17 @@ class ExchangeRate:
 
 
 @dataclass(frozen=True)
+class FixedExchangeRate:
+    target_currency: ExchangeCurrency
+    rate: Decimal
+
+
+@dataclass(frozen=True)
 class WalletExchangeRate:
     id: UUID
     name: str
     rate: ExchangeRate | None
+    fixed_rates: list[FixedExchangeRate] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

@@ -3,6 +3,7 @@ from datetime import datetime
 from uuid import UUID
 
 from core.entities import CategoryType, DatedTopupLegRecord, LegRecord, TopupLegRecord, Transaction, TransactionLeg
+from core.protocols.exchange_rate_history_reader import TopupHistoryBaseline
 from tests.fakes.category_repository import InMemoryCategoryRepository
 
 
@@ -163,30 +164,43 @@ class InMemoryTransactionRepository:
         date_to: datetime | None,
         include_excluded: bool = False,
         wallet_ids: Sequence[UUID] | None = None,
+        baseline: TopupHistoryBaseline | None = None,
     ) -> list[DatedTopupLegRecord]:
-        records = []
+        matching = []
+        prior: dict[UUID, Transaction] = {}
         for transaction in await self._filter(
             workspace_id,
             wallet_id=None,
             category_id=None,
             type=CategoryType.INCOME,
-            date_from=date_from,
+            date_from=date_from if baseline is None else None,
             date_to=date_to,
             wallet_ids=wallet_ids,
         ):
             if transaction.exclude_from_analytics and not include_excluded:
                 continue
-            for leg in transaction.legs:
-                records.append(
-                    DatedTopupLegRecord(
-                        wallet_id=transaction.wallet_id,
-                        transaction_id=transaction.id,
-                        currency_id=leg.currency_id,
-                        amount=leg.amount,
-                        occurred_at=transaction.occurred_at,
-                    )
-                )
-        return records
+            if baseline is None or date_from is None or transaction.occurred_at >= date_from:
+                matching.append(transaction)
+                continue
+            wallet_currency_id = baseline.wallet_currencies.get(transaction.wallet_id)
+            positive_currencies = {leg.currency_id for leg in transaction.legs if leg.amount > 0}
+            required_currencies = {wallet_currency_id, baseline.workspace_currency_id}
+            if not required_currencies.issubset(positive_currencies):
+                continue
+            existing = prior.get(transaction.wallet_id)
+            if existing is None or (transaction.occurred_at, transaction.id) > (existing.occurred_at, existing.id):
+                prior[transaction.wallet_id] = transaction
+        return [
+            DatedTopupLegRecord(
+                wallet_id=transaction.wallet_id,
+                transaction_id=transaction.id,
+                currency_id=leg.currency_id,
+                amount=leg.amount,
+                occurred_at=transaction.occurred_at,
+            )
+            for transaction in [*matching, *prior.values()]
+            for leg in transaction.legs
+        ]
 
     async def list(
         self,

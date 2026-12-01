@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCurrentWorkspaceId } from "@/features/workspaces/WorkspaceContext";
 import { useApiClient } from "@/shared/api";
 
-interface Currency {
+export interface ExchangeCurrency {
   id: string;
   code: string;
 }
@@ -12,13 +12,20 @@ export interface ExchangeRate {
   wallet_amount: string;
 }
 
+export interface ExchangeSource {
+  id: string;
+  name: string;
+  rate: ExchangeRate | null;
+  fixed_rates?: { target_currency: ExchangeCurrency; rate: string }[];
+}
+
 export interface CurrencySources {
-  currency: Currency;
-  wallets: { id: string; name: string; rate: ExchangeRate | null }[];
+  currency: ExchangeCurrency;
+  wallets: ExchangeSource[];
 }
 
 interface ExchangeRates {
-  workspace_currency: Currency;
+  workspace_currency: ExchangeCurrency;
   currencies: CurrencySources[];
 }
 

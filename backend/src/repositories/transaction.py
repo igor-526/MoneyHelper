@@ -4,13 +4,14 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Row, func, insert, select
+from sqlalchemy import ColumnElement, Row, Select, and_, func, insert, or_, select
 from sqlalchemy import delete as sa_delete
 from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.entities import CategoryType, DatedTopupLegRecord, LegRecord, TopupLegRecord, Transaction, TransactionLeg
-from models import categories, currencies, transaction_legs, transactions
+from core.protocols.exchange_rate_history_reader import TopupHistoryBaseline
+from models import categories, currencies, transaction_legs, transactions, wallets
 
 
 def _map_row(row: Row[Any], legs: tuple[TransactionLeg, ...]) -> Transaction:
@@ -27,6 +28,46 @@ def _map_row(row: Row[Any], legs: tuple[TransactionLeg, ...]) -> Transaction:
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
+
+
+def _prior_topups(
+    workspace_id: UUID, date_from: datetime, baseline: TopupHistoryBaseline, include_excluded: bool
+) -> Select[tuple[UUID]]:
+    workspace_leg = transaction_legs.alias("baseline_workspace_leg")
+    wallet_leg = transaction_legs.alias("baseline_wallet_leg")
+    query = (
+        select(transactions.c.id)
+        .select_from(transactions)
+        .join(categories, categories.c.id == transactions.c.category_id)
+        .join(wallets, wallets.c.id == transactions.c.wallet_id)
+        .join(
+            workspace_leg,
+            and_(
+                workspace_leg.c.transaction_id == transactions.c.id,
+                workspace_leg.c.currency_id == baseline.workspace_currency_id,
+                workspace_leg.c.amount > 0,
+            ),
+        )
+        .join(
+            wallet_leg,
+            and_(
+                wallet_leg.c.transaction_id == transactions.c.id,
+                wallet_leg.c.currency_id == wallets.c.currency_id,
+                wallet_leg.c.amount > 0,
+            ),
+        )
+        .where(
+            transactions.c.workspace_id == workspace_id,
+            transactions.c.wallet_id.in_(tuple(baseline.wallet_currencies)),
+            transactions.c.occurred_at < date_from,
+            categories.c.type == CategoryType.INCOME,
+        )
+        .distinct(transactions.c.wallet_id)
+        .order_by(transactions.c.wallet_id, transactions.c.occurred_at.desc(), transactions.c.id.desc())
+    )
+    if not include_excluded:
+        query = query.where(transactions.c.exclude_from_analytics.is_(False))
+    return query
 
 
 class TransactionRepository:
@@ -173,6 +214,7 @@ class TransactionRepository:
         date_to: datetime | None,
         include_excluded: bool = False,
         wallet_ids: Sequence[UUID] | None = None,
+        baseline: TopupHistoryBaseline | None = None,
     ) -> list[DatedTopupLegRecord]:
         query = (
             select(
@@ -190,7 +232,11 @@ class TransactionRepository:
             .where(transactions.c.workspace_id == workspace_id, categories.c.type == CategoryType.INCOME)
         )
         if date_from is not None:
-            query = query.where(transactions.c.occurred_at >= date_from)
+            start: ColumnElement[bool] = transactions.c.occurred_at >= date_from
+            if baseline is not None:
+                prior = _prior_topups(workspace_id, date_from, baseline, include_excluded)
+                start = or_(start, transactions.c.id.in_(prior))
+            query = query.where(start)
         if date_to is not None:
             query = query.where(transactions.c.occurred_at <= date_to)
         if not include_excluded:

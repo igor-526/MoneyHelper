@@ -10,21 +10,21 @@ export function exchangeRateHistoryQueryKey(workspaceId: string) {
 export function useExchangeRateHistory(
   currencyId: string | undefined,
   range: AnalyticsRange,
-  quoteId?: string,
+  walletId?: string,
 ) {
   const api = useApiClient();
   const workspaceId = useCurrentWorkspaceId();
   return useQuery({
-    queryKey: [...exchangeRateHistoryQueryKey(workspaceId), currencyId, quoteId, range],
+    queryKey: [...exchangeRateHistoryQueryKey(workspaceId), currencyId, walletId, range],
     enabled: currencyId !== undefined,
     queryFn: ({ signal }) =>
       api.get<ExchangeRateHistory>(`/api/workspaces/${workspaceId}/analytics/rates`, {
         query: {
           currency_id: currencyId,
-          quote_currency_id: quoteId,
+          wallet_id: walletId,
           include_excluded: range.includeExcluded || undefined,
           date_from: range.dateFrom,
-          date_to: range.dateTo,
+          date_to: range.dateTo?.replace(/T23:59:59$/, "T23:59:59.999999"),
         },
         signal,
       }),

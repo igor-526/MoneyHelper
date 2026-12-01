@@ -1,88 +1,68 @@
-import { Flex, Select, Spin, Table, Typography } from "antd";
+import { Alert, Flex, Select, Spin, Table, Typography } from "antd";
 import { useMemo, useState } from "react";
-import { useWallets } from "@/features/wallets/useWallets";
-import { useCurrentWorkspace } from "@/features/workspaces/useCurrentWorkspace";
+import { conversionSources } from "@/features/exchange-rates/conversionSources";
+import { useExchangeRates } from "@/features/exchange-rates/useExchangeRates";
+import { useCurrentWorkspaceId } from "@/features/workspaces/WorkspaceContext";
 import { EmptyState, useCurrencies } from "@/shared/ui";
 import type { AnalyticsRange } from "./Analytics";
 import { ExchangeRateChart } from "./ExchangeRateChart";
-import { rateCurrencies } from "./rateCurrencies";
 import { rateStats } from "./rateStats";
 import { useExchangeRateHistory } from "./useExchangeRateHistory";
 
 export function RateMode({ range }: { range: AnalyticsRange }) {
-  const workspace = useCurrentWorkspace();
-  return (
-    <WorkspaceRateMode
-      key={workspace?.id}
-      workspaceCurrencyId={workspace?.currency_id}
-      range={range}
-    />
-  );
+  const workspaceId = useCurrentWorkspaceId();
+  return <WorkspaceRateMode key={workspaceId} range={range} />;
 }
 
-function WorkspaceRateMode({
-  range,
-  workspaceCurrencyId,
-}: {
-  range: AnalyticsRange;
-  workspaceCurrencyId: string | undefined;
-}) {
-  const { data: wallets = [], isPending: walletsPending } = useWallets();
+function WorkspaceRateMode({ range }: { range: AnalyticsRange }) {
   const { data: currencies = [], isPending: currenciesPending } = useCurrencies();
-  const [selectedQuoteId, setSelectedQuoteId] = useState<string>();
-  const quoteOptions = currencies.filter(
-    (currency) => currency.id === workspaceCurrencyId || currency.code === "RUB",
+  const {
+    data: exchangeRates,
+    isPending: exchangeRatesPending,
+    isError: exchangeRatesError,
+  } = useExchangeRates();
+  const groups = useMemo(
+    () => conversionSources(exchangeRates?.currencies ?? []),
+    [exchangeRates?.currencies],
   );
-  const quoteId = quoteOptions.some((currency) => currency.id === selectedQuoteId)
-    ? selectedQuoteId
-    : workspaceCurrencyId;
-  const options = useMemo(
-    () => rateCurrencies(workspaceCurrencyId, wallets, currencies, quoteId),
-    [workspaceCurrencyId, wallets, currencies, quoteId],
-  );
+  const options = currencies
+    .filter(({ id }) => groups.some(({ currency }) => currency.id === id))
+    .sort((left, right) => left.code.localeCompare(right.code));
   const [selectedCurrencyId, setSelectedCurrencyId] = useState<string>();
   const currencyId = options.some((currency) => currency.id === selectedCurrencyId)
     ? selectedCurrencyId
     : options[0]?.id;
 
   const selectedCurrency = options.find((currency) => currency.id === currencyId);
-  const query = useExchangeRateHistory(quoteId ? currencyId : undefined, range, quoteId);
-  const quoteCode =
-    currencies.find((currency) => currency.id === (query.data?.quote_currency_id ?? quoteId))
-      ?.code ?? "…";
+  const [selectedWalletId, setSelectedWalletId] = useState<string>();
+  const sources = groups.find(({ currency }) => currency.id === currencyId)?.sources ?? [];
+  const walletId = sources.find((source) => source.walletId === selectedWalletId)?.walletId;
+  const query = useExchangeRateHistory(currencyId, range, walletId);
+  const quoteCode = exchangeRates?.workspace_currency.code ?? "…";
   const points = useMemo(() => query.data?.points ?? [], [query.data?.points]);
-  const series = wallets.flatMap((wallet) => {
-    const walletPoints = query.data?.wallet_points?.[wallet.id];
-    return walletPoints?.length ? [{ id: wallet.id, name: wallet.name, points: walletPoints }] : [];
+  const series = sources.flatMap(({ walletId: id, walletName: name }) => {
+    const walletPoints = query.data?.wallet_points?.[id];
+    return walletPoints?.length ? [{ id, name, points: walletPoints }] : [];
   });
   const stats = useMemo(() => rateStats(points), [points]);
-  const isLoadingOptions = walletsPending || currenciesPending;
 
-  if (isLoadingOptions) return <Spin />;
+  if (exchangeRatesPending || currenciesPending) return <Spin />;
+  if (exchangeRatesError && !exchangeRates) {
+    return <Alert type="error" title="Не удалось загрузить источники курса." />;
+  }
 
   return (
     <Flex vertical gap={16}>
-      {quoteOptions.length > 1 ? (
-        <Flex vertical gap={4}>
-          <Typography.Text strong>Валюта котировки</Typography.Text>
-          <Select
-            aria-label="Валюта котировки"
-            value={quoteId}
-            onChange={setSelectedQuoteId}
-            options={quoteOptions.map((currency) => ({
-              value: currency.id,
-              label: `${currency.code} — ${currency.name}`,
-            }))}
-          />
-        </Flex>
-      ) : null}
       {options.length > 0 ? (
         <Flex vertical gap={4}>
           <Typography.Text strong>Валюта</Typography.Text>
           <Select
             aria-label="Валюта курса"
             value={currencyId}
-            onChange={setSelectedCurrencyId}
+            onChange={(id: string) => {
+              setSelectedCurrencyId(id);
+              setSelectedWalletId(undefined);
+            }}
             options={options.map((currency) => ({
               value: currency.id,
               label: `${currency.code} — ${currency.name}`,
@@ -90,6 +70,19 @@ function WorkspaceRateMode({
           />
         </Flex>
       ) : null}
+      {sources.length > 0 && (
+        <Flex vertical gap={4}>
+          <Typography.Text strong>Кошелёк</Typography.Text>
+          <Select
+            aria-label="Кошелёк"
+            placeholder="Все кошельки"
+            allowClear
+            value={walletId}
+            onChange={setSelectedWalletId}
+            options={sources.map(({ walletId: value, walletName: label }) => ({ value, label }))}
+          />
+        </Flex>
+      )}
       {options.length === 0 ? (
         <EmptyState icon="trending-up" title={`Нет валют для расчёта курса к ${quoteCode}`} />
       ) : query.isPending ? (

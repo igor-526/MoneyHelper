@@ -8,6 +8,7 @@ from core.entities import Category, CategoryType, Currency, Transaction, Transac
 from depends.auth import get_current_user
 from depends.category import get_category_repository
 from depends.currency import get_currency_repository
+from depends.fixed_rate import get_fixed_rate_repository
 from depends.transaction import get_transaction_repository
 from depends.wallet import get_wallet_repository
 from depends.workspace import get_workspace_repository
@@ -20,6 +21,7 @@ from tests.fakes import (
     InMemoryWalletRepository,
     InMemoryWorkspaceRepository,
 )
+from tests.fakes.fixed_rate_repository import InMemoryFixedRateRepository
 from utils.seeding import seed_from_json
 
 
@@ -53,6 +55,7 @@ def make_client(
     )
     app = create_app()
     app.dependency_overrides[get_wallet_repository] = lambda: wallets
+    app.dependency_overrides[get_fixed_rate_repository] = lambda: InMemoryFixedRateRepository(wallets)
     app.dependency_overrides[get_category_repository] = lambda: categories
     app.dependency_overrides[get_currency_repository] = lambda: currencies
     app.dependency_overrides[get_transaction_repository] = lambda: transactions

@@ -32,6 +32,7 @@ async def get_exchange_rate_history(
         date_from=params.date_from,
         date_to=params.date_to,
         include_excluded=params.include_excluded,
+        wallet_id=params.wallet_id,
     )
     return ExchangeRateHistoryOut(
         base_currency_id=history.base_currency_id,

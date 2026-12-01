@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { convertAmount } from "./convertAmount";
+import { convertAmount, multiplyAmounts } from "./convertAmount";
 
 describe("convertAmount", () => {
   it.each([
@@ -15,5 +15,13 @@ describe("convertAmount", () => {
     ["1,2.3", "1", "2", ""],
   ])("преобразует %s при отношении %s к %s в %s", (input, source, target, result) => {
     expect(convertAmount(input, source, target)).toBe(result);
+  });
+});
+
+describe("multiplyAmounts", () => {
+  it("не округляет произведение даже за пределами точности Number", () => {
+    expect(multiplyAmounts("9007199254740993.00000001", "0.0000000001")).toBe(
+      "900719.925474099300000001",
+    );
   });
 });

@@ -10,6 +10,24 @@ function parseDecimal(value: string) {
   };
 }
 
+function formatDecimal(units: bigint, scale: bigint): string {
+  const absolute = units < 0n ? -units : units;
+  const integral = absolute / scale;
+  const fractional = String(absolute % scale)
+    .padStart(String(scale).length - 1, "0")
+    .replace(/0+$/, "");
+  const sign = units < 0n ? "-" : "";
+  return fractional ? `${sign}${integral}.${fractional}` : `${sign}${integral}`;
+}
+
+export function multiplyAmounts(left: string, right: string): string | null {
+  const first = parseDecimal(left);
+  const second = parseDecimal(right);
+  if (!first || !second || first.units <= 0n || second.units <= 0n) return null;
+
+  return formatDecimal(first.units * second.units, first.scale * second.scale);
+}
+
 export function convertAmount(amount: string, sourceAmount: string, targetAmount: string): string {
   const input = parseDecimal(amount);
   const source = parseDecimal(sourceAmount);
@@ -21,10 +39,5 @@ export function convertAmount(amount: string, sourceAmount: string, targetAmount
   const numerator = absolute * target.units * source.scale * DISPLAY_SCALE;
   const denominator = input.scale * target.scale * source.units;
   const rounded = (numerator * 2n + denominator) / (denominator * 2n);
-  const integral = rounded / DISPLAY_SCALE;
-  const fractional = String(rounded % DISPLAY_SCALE)
-    .padStart(DISPLAY_PLACES, "0")
-    .replace(/0+$/, "");
-  const sign = negative && rounded !== 0n ? "-" : "";
-  return fractional ? `${sign}${integral}.${fractional}` : `${sign}${integral}`;
+  return formatDecimal(negative ? -rounded : rounded, DISPLAY_SCALE);
 }

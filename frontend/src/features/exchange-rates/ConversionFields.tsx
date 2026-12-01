@@ -1,35 +1,41 @@
 import { Flex, Input } from "antd";
-import { useConversionAmounts } from "./useConversionAmounts";
-import type { ExchangeRate } from "./useExchangeRates";
 
 interface ConversionFieldsProps {
-  walletCode: string;
-  workspaceCode: string;
-  rate: ExchangeRate | null;
+  selectedCode: string;
+  quoteCode: string;
+  selectedAmount: string;
+  quoteAmount: string;
+  setSelectedAmount: (amount: string) => void;
+  setQuoteAmount: (amount: string) => void;
+  hasRate: boolean;
 }
 
-export function ConversionFields({ walletCode, workspaceCode, rate }: ConversionFieldsProps) {
-  const { walletAmount, workspaceAmount, setWalletAmount, setWorkspaceAmount } =
-    useConversionAmounts(rate);
-
+export function ConversionFields({
+  selectedCode,
+  quoteCode,
+  selectedAmount,
+  quoteAmount,
+  setSelectedAmount,
+  setQuoteAmount,
+  hasRate,
+}: ConversionFieldsProps) {
   return (
     <>
       <Flex vertical gap={8} component="label">
-        Сумма в {walletCode}
+        Сумма в {selectedCode}
         <Input
           inputMode="decimal"
-          disabled={rate === null}
-          value={rate ? walletAmount : ""}
-          onChange={(event) => setWalletAmount(event.target.value)}
+          value={selectedAmount}
+          onChange={(event) => setSelectedAmount(event.target.value)}
         />
       </Flex>
       <Flex vertical gap={8} component="label">
-        Сумма в {workspaceCode}
+        Сумма в {quoteCode}
         <Input
           inputMode="decimal"
-          disabled={rate === null}
-          value={rate ? workspaceAmount : ""}
-          onChange={(event) => setWorkspaceAmount(event.target.value)}
+          disabled={!hasRate}
+          value={quoteAmount}
+          onChange={(event) => setQuoteAmount(event.target.value)}
         />
       </Flex>
     </>

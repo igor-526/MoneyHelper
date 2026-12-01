@@ -46,10 +46,11 @@ class WorkspaceRepository:
         row = (await self._session.execute(query)).first()
         return _map_row(row) if row is not None else None
 
-    async def get_currency_id(self, workspace_id: UUID) -> UUID | None:
-        return (
-            await self._session.execute(select(workspaces.c.currency_id).where(workspaces.c.id == workspace_id))
-        ).scalar_one_or_none()
+    async def get_currency_id(self, workspace_id: UUID, *, for_share: bool = False) -> UUID | None:
+        query = select(workspaces.c.currency_id).where(workspaces.c.id == workspace_id)
+        if for_share:
+            query = query.with_for_update(read=True)
+        return (await self._session.execute(query)).scalar_one_or_none()
 
     async def list(self, user_id: UUID, *, limit: int, offset: int) -> list[Workspace]:
         rows = (

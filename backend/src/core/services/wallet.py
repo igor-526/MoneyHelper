@@ -14,7 +14,8 @@ from core.protocols import (
 )
 
 NOT_FOUND_MESSAGE = "Кошелёк не найден"
-CURRENCY_CHANGE_CONFLICT_MESSAGE = "Валюту кошелька нельзя изменить: есть операции"
+CURRENCY_CHANGE_CONFLICT_MESSAGE = "Валюту кошелька нельзя изменить: есть операции или ручные курсы"
+DELETE_CONFLICT_MESSAGE = "Кошелёк нельзя удалить: есть операции или ручные курсы"
 
 
 class WalletService:
@@ -60,10 +61,7 @@ class WalletService:
         return await self._wallets.add(wallet)
 
     async def get_wallet(self, wallet_id: UUID, workspace_id: UUID) -> Wallet:
-        wallet = await self._wallets.get_by_id(wallet_id, workspace_id)
-        if wallet is None:
-            raise NotFoundError(NOT_FOUND_MESSAGE)
-        return wallet
+        return await self._get_wallet(wallet_id, workspace_id)
 
     async def list_wallets(self, workspace_id: UUID, *, limit: int, offset: int) -> tuple[list[Wallet], int]:
         items = await self._wallets.list(workspace_id, limit=limit, offset=offset)
@@ -73,12 +71,12 @@ class WalletService:
     async def update_wallet(
         self, wallet_id: UUID, workspace_id: UUID, *, name: str, icon: str, currency_id: UUID
     ) -> Wallet:
-        current = await self.get_wallet(wallet_id, workspace_id)
+        current = await self._get_wallet(wallet_id, workspace_id, for_update=True)
         if currency_id != current.currency_id:
             if current.auto_topup_category_id is not None:
                 raise ConflictError("Валюту кошелька с автопополнением нельзя изменить")
             await self._ensure_currency_exists(currency_id)
-            await self._ensure_wallet_unused(wallet_id)
+            await self._ensure_wallet_unused(wallet_id, CURRENCY_CHANGE_CONFLICT_MESSAGE)
         wallet = await self._wallets.update(
             wallet_id, workspace_id, name=name, icon=icon, currency_id=currency_id, now=self._clock.now()
         )
@@ -87,9 +85,17 @@ class WalletService:
         return wallet
 
     async def delete_wallet(self, wallet_id: UUID, workspace_id: UUID) -> None:
+        await self._get_wallet(wallet_id, workspace_id, for_update=True)
+        await self._ensure_wallet_unused(wallet_id, DELETE_CONFLICT_MESSAGE)
         deleted = await self._wallets.delete(wallet_id, workspace_id)
         if not deleted:
             raise NotFoundError(NOT_FOUND_MESSAGE)
+
+    async def _get_wallet(self, wallet_id: UUID, workspace_id: UUID, *, for_update: bool = False) -> Wallet:
+        wallet = await self._wallets.get_by_id(wallet_id, workspace_id, for_update=for_update)
+        if wallet is None:
+            raise NotFoundError(NOT_FOUND_MESSAGE)
+        return wallet
 
     async def _validate_auto_topup(self, workspace_id: UUID, currency_id: UUID, category_id: UUID) -> None:
         await self._categories.lock_tree(workspace_id)
@@ -108,7 +114,7 @@ class WalletService:
         if await self._currencies.missing_ids([currency_id]):
             raise ClientError(f"Неизвестный currency_id: {currency_id}")
 
-    async def _ensure_wallet_unused(self, wallet_id: UUID) -> None:
+    async def _ensure_wallet_unused(self, wallet_id: UUID, message: str) -> None:
         for checker in self._usage_checkers:
             if await checker.references_wallet(wallet_id):
-                raise ConflictError(CURRENCY_CHANGE_CONFLICT_MESSAGE)
+                raise ConflictError(message)

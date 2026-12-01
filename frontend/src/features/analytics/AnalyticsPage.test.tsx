@@ -148,11 +148,23 @@ function categoryNames() {
 
 describe("AnalyticsPage", () => {
   it("переключатель включает исключённые операции во всех режимах", async () => {
-    const { api, wrapper } = setup((request) =>
-      request.path.endsWith("/rates")
-        ? { base_currency_id: "cur3", quote_currency_id: "cur2", points: [], wallet_points: {} }
-        : analyticsResult(request.query?.group_by === "day" ? [] : BUCKETS),
-    );
+    const { api, wrapper } = setup((request) => {
+      if (request.path.endsWith("/exchange-rates")) {
+        return {
+          workspace_currency: CURRENCIES[1],
+          currencies: [{ currency: CURRENCIES[2], wallets: [{ ...WALLETS[2], rate: null }] }],
+        };
+      }
+      if (request.path.endsWith("/rates")) {
+        return {
+          base_currency_id: "cur3",
+          quote_currency_id: "cur2",
+          points: [],
+          wallet_points: {},
+        };
+      }
+      return analyticsResult(request.query?.group_by === "day" ? [] : BUCKETS);
+    });
     render(<AnalyticsPage />, { wrapper });
     await screen.findByText("По всем категориям");
     const toggle = screen.getByRole("checkbox", {

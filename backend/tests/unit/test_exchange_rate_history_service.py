@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, Wallet, Workspace
+from core.entities.fixed_rate import FixedRate
 from core.exceptions import ClientError, NotFoundError
 from core.services.exchange_rate_history import ExchangeRateHistoryService
 from tests.fakes import (
@@ -14,6 +15,7 @@ from tests.fakes import (
     InMemoryWalletRepository,
     InMemoryWorkspaceRepository,
 )
+from tests.fakes.fixed_rate_repository import InMemoryFixedRateRepository
 
 
 class Environment:
@@ -23,7 +25,8 @@ class Environment:
         self.transactions = InMemoryTransactionRepository(self.categories)
         self.wallets = InMemoryWalletRepository()
         self.workspaces = InMemoryWorkspaceRepository()
-        self.service = ExchangeRateHistoryService(self.transactions, self.currencies, self.wallets, self.workspaces)
+        self.fixed_rates = InMemoryFixedRateRepository(self.wallets)
+        self.service = ExchangeRateHistoryService(self.transactions, self.fixed_rates, self.wallets, self.workspaces)
         self.workspace_id = uuid4()
         self.rub = Currency(id=uuid4(), code="RUB", name="Рубль", decimal_places=2)
         self.cny = Currency(id=uuid4(), code="CNY", name="Юань", decimal_places=2)
@@ -72,10 +75,11 @@ class Environment:
         *,
         exclude_from_analytics: bool = False,
         wallet_id: UUID | None = None,
+        transaction_id: UUID | None = None,
     ) -> None:
         await self.transactions.add(
             Transaction(
-                id=uuid4(),
+                id=transaction_id or uuid4(),
                 workspace_id=self.workspace_id,
                 wallet_id=wallet_id or self.wallet_id,
                 category_id=self.income_id,
@@ -186,7 +190,17 @@ async def test_other_workspace_topups_are_not_used() -> None:
             id=other_workspace_id,
             user_id=uuid4(),
             name="Другой",
+            currency_id=env.rub.id,
+            created_at=datetime(2026, 1, 1),
+        )
+    )
+    await env.wallets.add(
+        Wallet(
+            id=uuid4(),
+            workspace_id=other_workspace_id,
             currency_id=env.cny.id,
+            name="Другой",
+            icon="wallet",
             created_at=datetime(2026, 1, 1),
         )
     )
@@ -213,3 +227,76 @@ async def test_history_excludes_flagged_topups_unless_requested() -> None:
     )
     assert len(history.points) == 1
     assert history.points[0].rate == Decimal("10.0000000000")
+
+
+async def test_cross_rate_uses_prior_state_and_each_event_without_looking_ahead() -> None:
+    env = Environment()
+    await env.setup()
+    target_id = uuid4()
+    await env.add_topup("600", "10", datetime(2026, 1, 2, 12))
+    await env.add_topup("800", "10", datetime(2026, 1, 4, 10))
+    for occurred_at, rate in (
+        (datetime(2026, 1, 1, 15), "4"),
+        (datetime(2026, 1, 3, 8), "5"),
+        (datetime(2026, 1, 5, 12), "2"),
+    ):
+        await env.fixed_rates.add(
+            FixedRate(
+                id=uuid4(),
+                wallet_id=env.wallet_id,
+                target_currency_id=target_id,
+                rate=Decimal(rate),
+                occurred_at=occurred_at,
+            )
+        )
+
+    history = await env.service.get_history(
+        env.workspace_id,
+        base_currency_id=target_id,
+        date_from=datetime(2026, 1, 3),
+        date_to=datetime(2026, 1, 4, 10),
+    )
+    assert history.quote_currency_id == env.rub.id
+    assert [(point.date.isoformat(), point.rate) for point in history.points] == [
+        ("2026-01-03", Decimal("12")),
+        ("2026-01-04", Decimal("16")),
+    ]
+    assert history.wallet_points == {env.wallet_id: history.points}
+
+    historical = await env.service.get_history(
+        env.workspace_id,
+        base_currency_id=target_id,
+        date_from=None,
+        date_to=datetime(2026, 1, 2, 11),
+    )
+    assert historical.points == ()
+
+
+async def test_cross_rate_chooses_last_uuids_at_same_timestamp_and_weights_it_once() -> None:
+    env = Environment()
+    await env.setup()
+    target_id = uuid4()
+    same_time = datetime(2026, 1, 15, 9)
+    later = datetime(2026, 1, 15, 12)
+    first_topup_id, last_topup_id = sorted((uuid4(), uuid4()))
+    first_rate_id, last_rate_id = sorted((uuid4(), uuid4()))
+    await env.add_topup("100", "10", same_time, transaction_id=last_topup_id)
+    await env.add_topup("300", "10", same_time, transaction_id=first_topup_id)
+    await env.add_topup("250", "10", later, exclude_from_analytics=True)
+    for rate_id, time, rate in (
+        (last_rate_id, same_time, "5"),
+        (first_rate_id, same_time, "4"),
+        (uuid4(), later, "2"),
+    ):
+        await env.fixed_rates.add(
+            FixedRate(
+                id=rate_id, wallet_id=env.wallet_id, target_currency_id=target_id, rate=Decimal(rate), occurred_at=time
+            )
+        )
+
+    hidden = await env.service.get_history(env.workspace_id, base_currency_id=target_id, date_from=None, date_to=None)
+    assert [point.rate for point in hidden.points] == [Decimal("3.5")]
+    visible = await env.service.get_history(
+        env.workspace_id, base_currency_id=target_id, date_from=None, date_to=None, include_excluded=True
+    )
+    assert [point.rate for point in visible.points] == [Decimal("7.25")]
