@@ -35,5 +35,5 @@ workers:
     replicas: 1
 
   - name: expense-preview-dispatcher
-    command: ["uv", "run", "--no-sync", "python", "utils.expense_preview_dispatcher"]
+    command: ["uv", "run", "--no-sync", "python", "-m", "utils.expense_preview_dispatcher"]
     replicas: 1
