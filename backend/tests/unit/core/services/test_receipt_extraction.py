@@ -1,0 +1,181 @@
+from datetime import date
+from decimal import Decimal
+from uuid import UUID
+
+import pytest
+
+from core.entities import Currency
+from core.exceptions.expense_preview import ExpensePreviewUnavailableError
+from core.protocols.expense_recognizer import RecognitionCategory, RecognitionImage
+from core.schemas.expense_preview_job import (
+    ExpensePreviewConfirmItem,
+    ExpensePreviewJobInput,
+    ExpensePreviewJobRequest,
+)
+from core.schemas.receipt_extraction import ExtractedPosition, ExtractedReceipt, PhotoExtraction
+from core.services.expense_preview import ExpensePreviewContext
+from tests.fakes.receipt_extractor import MockReceiptExtractor
+from utils.expense_preview_tasks import recognize_preview
+
+FOOD = RecognitionCategory(UUID(int=1), "Еда")
+DRINK = RecognitionCategory(UUID(int=2), "Напитки")
+
+
+def job(
+    amount: Decimal | None, categories: tuple[RecognitionCategory, ...] = (FOOD, DRINK), photos: int = 1
+) -> ExpensePreviewJobInput:
+    return ExpensePreviewJobInput(
+        request=ExpensePreviewJobRequest(
+            wallet_id=UUID(int=3), wallet_amount=amount, category_ids=[category.id for category in categories]
+        ),
+        context=ExpensePreviewContext(
+            Currency(id=UUID(int=4), name="Tether", code="USDT", decimal_places=2), None, categories
+        ),
+        images=tuple(RecognitionImage("image/png", bytes([index])) for index in range(photos)),
+    )
+
+
+async def test_each_photo_is_processed_once_and_positions_are_grouped() -> None:
+    class RecordingExtractor(MockReceiptExtractor):
+        calls: list[bytes] = []
+
+        async def extract(
+            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...]
+        ) -> PhotoExtraction:
+            self.calls.append(image.data)
+            return await super().extract(image, categories=categories)
+
+    extractor = RecordingExtractor("discount")
+    preview = await recognize_preview(job(Decimal("9.12"), photos=3), extractor)
+    assert extractor.calls == [b"\0", b"\1", b"\2"]
+    assert preview is not None
+    block = preview.blocks[0]
+    assert block.receipt_total == 295500
+    assert [item.amount for item in block.items] == [Decimal("6.48"), Decimal("2.64")]
+    assert block.items[1].comment == "Зелёный чай — 1; Зелёный чай — 1; Зелёный чай — 1"
+
+
+async def test_one_category_is_assigned_without_classification_and_date_may_be_missing() -> None:
+    class AssureNoClassification(MockReceiptExtractor):
+        async def extract(
+            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...]
+        ) -> PhotoExtraction:
+            assert categories == ()
+            return await super().extract(image, categories=categories)
+
+    preview = await recognize_preview(job(Decimal("3.34"), categories=(FOOD,)), AssureNoClassification("missing_date"))
+    assert preview is not None
+    block = preview.blocks[0]
+    assert block.occurred_at is None
+    assert [item.category_id for item in block.items] == [FOOD.id]
+    assert block.items[0].amount == Decimal("3.34")
+
+
+async def test_mixed_currencies_on_one_photo_need_manual_amounts() -> None:
+    preview = await recognize_preview(job(Decimal("10.01")), MockReceiptExtractor("mixed"))
+    assert preview is not None
+    assert [(block.currency, block.receipt_total) for block in preview.blocks] == [
+        ("VND", Decimal(100000)),
+        ("USDT", Decimal("3.34")),
+    ]
+    assert all(block.needs_wallet_amount for block in preview.blocks)
+
+
+async def test_rounding_remainder_is_distributed_across_blocks_and_preserves_total() -> None:
+    class TwoReceipts:
+        async def extract(
+            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...]
+        ) -> PhotoExtraction:
+            return PhotoExtraction(
+                receipts=[
+                    ExtractedReceipt(
+                        currency="VND",
+                        occurred_at=date(2026, 12, day),
+                        total=Decimal(2),
+                        positions=[
+                            ExtractedPosition(
+                                name=category.path, quantity="1", amount=Decimal(1), category_id=category.id
+                            )
+                            for category in categories
+                        ],
+                    )
+                    for day in (4, 5)
+                ]
+            )
+
+    preview = await recognize_preview(job(Decimal("0.07")), TwoReceipts())
+    assert preview is not None
+    amounts = [item.amount for block in preview.blocks for item in block.items]
+    assert amounts == [Decimal("0.02"), Decimal("0.02"), Decimal("0.02"), Decimal("0.01")]
+
+
+async def test_mock_provider_failure_is_exposed_to_worker() -> None:
+    with pytest.raises(ExpensePreviewUnavailableError):
+        await recognize_preview(job(None), MockReceiptExtractor("failure"))
+
+
+async def test_different_wallet_currency_requires_input_without_disclosed_charge() -> None:
+    preview = await recognize_preview(job(None), MockReceiptExtractor())
+    assert preview is not None
+    assert preview.wallet_amount is None
+    assert preview.blocks[0].needs_wallet_amount
+    assert [item.amount for item in preview.blocks[0].items] == [0, 0]
+
+
+async def test_matching_wallet_currency_keeps_source_amounts_and_warns_about_mismatch() -> None:
+    class WrongTotal(MockReceiptExtractor):
+        async def extract(
+            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...]
+        ) -> PhotoExtraction:
+            extraction = await super().extract(image, categories=categories)
+            extraction.receipts[0].total += Decimal(1000)
+            return extraction
+
+    original = job(None)
+    currency = original.context.currency.model_copy(update={"code": "VND", "decimal_places": 0})
+    data = original.model_copy(update={"context": ExpensePreviewContext(currency, None, (FOOD, DRINK))})
+    preview = await recognize_preview(data, WrongTotal())
+    assert preview is not None
+    assert [item.amount for item in preview.blocks[0].items] == [70000, 30000]
+    assert not preview.blocks[0].needs_wallet_amount
+    assert preview.warnings
+
+
+def job_with_topup(wallet_amount: str, auto_topup_amount: str) -> ExpensePreviewJobInput:
+    data = job(Decimal(wallet_amount))
+    data.request.auto_topup_amount = Decimal(auto_topup_amount)
+    category_id = UUID(int=5)
+    base_currency = Currency(id=UUID(int=6), name="Рубль", code="RUB", decimal_places=2)
+    return data.model_copy(
+        update={"context": ExpensePreviewContext(data.context.currency, base_currency, (FOOD, DRINK), category_id)}
+    )
+
+
+async def test_base_currency_equivalent_is_allocated_with_its_own_rounding() -> None:
+    preview = await recognize_preview(job_with_topup("10", "30.01"), MockReceiptExtractor())
+    assert preview is not None
+    assert preview.auto_topup_amount == Decimal("30.01")
+    assert preview.auto_topup_currency == "RUB"
+    assert [item.auto_topup_amount for item in preview.blocks[0].items] == [Decimal("21.01"), Decimal("9")]
+
+
+async def test_zero_wallet_share_does_not_receive_topup() -> None:
+    preview = await recognize_preview(job_with_topup("0.01", "1.23"), MockReceiptExtractor())
+    assert preview is not None
+    assert [item.amount for item in preview.blocks[0].items] == [Decimal("0.01"), Decimal("0")]
+    assert [item.auto_topup_amount for item in preview.blocks[0].items] == [Decimal("1.23"), None]
+
+
+async def test_mixed_currencies_keep_total_equivalent_for_manual_distribution() -> None:
+    preview = await recognize_preview(job_with_topup("10", "30.01"), MockReceiptExtractor("mixed"))
+    assert preview is not None
+    assert preview.auto_topup_amount == Decimal("30.01")
+    assert preview.auto_topup_currency == "RUB"
+    assert all(item.auto_topup_amount is None for block in preview.blocks for item in block.items)
+
+
+def test_missing_topup_preserves_serialization_for_existing_idempotency_keys() -> None:
+    request = ExpensePreviewJobRequest(wallet_id=UUID(int=3), wallet_amount=Decimal("9.12"))
+    item = ExpensePreviewConfirmItem(category_id=FOOD.id, amount=Decimal("9.12"))
+    assert request.model_dump_json() == f'{{"wallet_id":"{UUID(int=3)}","category_ids":[],"wallet_amount":"9.12"}}'
+    assert item.model_dump_json() == f'{{"category_id":"{FOOD.id}","amount":"9.12","comment":null}}'

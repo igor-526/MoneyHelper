@@ -1,0 +1,3102 @@
+{
+  "seed": 20261208,
+  "pilot_tasks": [
+    9,
+    3,
+    11
+  ],
+  "holdout_tasks": [
+    1,
+    2,
+    4,
+    5,
+    6,
+    7,
+    8,
+    10,
+    12,
+    13,
+    14
+  ],
+  "missing_photos": [
+    14
+  ],
+  "categories": [
+    "Алкоголь",
+    "Другое",
+    "Еда",
+    "Напитки",
+    "Транспорт / Общественный транспорт",
+    "Транспорт / Такси",
+    "Уход и косметика"
+  ],
+  "settings": {
+    "temperature": null,
+    "timeout_seconds": 120.0,
+    "max_output_tokens": 8192,
+    "max_image_bytes": 4194304,
+    "max_response_bytes": 1048576
+  },
+  "adapter_sha256": "a904932d54aa69bafdcd39a9b2cea040bb9e8da331e5c45259919d76b6923925",
+  "reference_sha256": "7986df68f75f08c16bdc30fe1d6c5e471d17799754ac67cef65b583b976359f9",
+  "photo_sha256": {
+    "rec_1.jpg": "c749998939195c1ee5d0cbe28efa4e6303ce5ab43c45861a928c31db67a401fa",
+    "rec_2.jpg": "d34fb96d540b620917e7b8cccf59df4989794076fd717fc6ed2ba2f84d8ca5aa",
+    "rec_3.jpg": "779b000fb9a162158e69f83d080157fccc456ea066ca83ea79b0421ffaae4786",
+    "rec_4.jpg": "cc4fc517e43cf54bf70aca2d6b18088c5648bc6e27f16e8622db2ae70991d72f",
+    "rec_5.jpg": "4ec05d60bb213489f28cf95fff26264003d402035444f5a9e8a64fefaa4da465",
+    "rec_6.jpg": "35467cb728203ac5f7cdd39af603c263c850af5d2e504fd7f7e822a9916d6ed5",
+    "rec_7.jpg": "1133b691b7db81830a272b6682f1861dfeb0f9d43f140766a4620357d81e1eec",
+    "rec_8.jpg": "a67203e7d9dfc66e7e259996eb0522078d1586993029e17ac04be70ec3fd45ed",
+    "rec_9.jpg": "fa848c08a090b01b3d53a637fa2566526df99a117fc627e4e06930c594bd55fa",
+    "rec_10.jpg": "6e49555d15fd885d54ee2174b9f2b9b365c41ec59d1ba6849e31b690a73c3980",
+    "rec_11.jpg": "c4f602544f9c9881fa9d889820b311bd038ff0ac8c9f19ce3d965b95709a72ed",
+    "rec_12.jpg": "507c932f0a53fb86197f9f2a06324d8e38754ed0a760d249405ce4d5c6a4b59c",
+    "rec_13.jpg": "f48ea0a47804c44a03797881a3a24aa36ebddfd17b6e399b1d563939d9c43954",
+    "rec_14.jpg": "854696360e33cac1e2fce60969a81fc21cc6bba5d35f89e40aad00dcc6e78ea8"
+  },
+  "pilot_ranking": [
+    "openai/gpt-6-luna",
+    "google/gemini-3.1-flash-lite",
+    "z-ai/glm-5.3-flash",
+    "qwen/qwen4-35b-a3b",
+    "mistralai/mistral-small-3.2-24b-instruct"
+  ],
+  "pilot": {
+    "google/gemini-3.1-flash-lite": {
+      "tasks": 3,
+      "complete_tasks": 3,
+      "exact_totals": 3,
+      "exact_lines": 12,
+      "gold_lines": 14,
+      "model_lines": 15,
+      "line_f1": 0.8275862068965517,
+      "line_precision": 0.8,
+      "line_recall": 0.8571428571428571,
+      "exact_price_qty": 12,
+      "exact_normalized_names": 0,
+      "exact_dates": 0,
+      "gold_dates": 0,
+      "wallet_exact": 3,
+      "equivalent_exact": 3,
+      "exact_wallet_groups": 5,
+      "wallet_groups": 5,
+      "cost_usd": "0.0039015",
+      "cost_samples": 3,
+      "photo_calls": 3,
+      "latency_median_s": 4.782,
+      "latency_max_s": 8.833
+    },
+    "qwen/qwen4-35b-a3b": {
+      "tasks": 3,
+      "complete_tasks": 3,
+      "exact_totals": 3,
+      "exact_lines": 11,
+      "gold_lines": 14,
+      "model_lines": 15,
+      "line_f1": 0.7586206896551724,
+      "line_precision": 0.7333333333333333,
+      "line_recall": 0.7857142857142857,
+      "exact_price_qty": 12,
+      "exact_normalized_names": 0,
+      "exact_dates": 0,
+      "gold_dates": 0,
+      "wallet_exact": 3,
+      "equivalent_exact": 3,
+      "exact_wallet_groups": 4,
+      "wallet_groups": 5,
+      "cost_usd": "0.00358578",
+      "cost_samples": 3,
+      "photo_calls": 3,
+      "latency_median_s": 10.473,
+      "latency_max_s": 15.436
+    },
+    "z-ai/glm-5.3-flash": {
+      "tasks": 3,
+      "complete_tasks": 3,
+      "exact_totals": 3,
+      "exact_lines": 12,
+      "gold_lines": 14,
+      "model_lines": 15,
+      "line_f1": 0.8275862068965517,
+      "line_precision": 0.8,
+      "line_recall": 0.8571428571428571,
+      "exact_price_qty": 13,
+      "exact_normalized_names": 0,
+      "exact_dates": 0,
+      "gold_dates": 0,
+      "wallet_exact": 3,
+      "equivalent_exact": 3,
+      "exact_wallet_groups": 4,
+      "wallet_groups": 5,
+      "cost_usd": "0.005887645",
+      "cost_samples": 3,
+      "photo_calls": 3,
+      "latency_median_s": 7.299,
+      "latency_max_s": 40.666
+    },
+    "openai/gpt-6-luna": {
+      "tasks": 3,
+      "complete_tasks": 3,
+      "exact_totals": 3,
+      "exact_lines": 13,
+      "gold_lines": 14,
+      "model_lines": 15,
+      "line_f1": 0.896551724137931,
+      "line_precision": 0.8666666666666667,
+      "line_recall": 0.9285714285714286,
+      "exact_price_qty": 13,
+      "exact_normalized_names": 0,
+      "exact_dates": 0,
+      "gold_dates": 0,
+      "wallet_exact": 3,
+      "equivalent_exact": 3,
+      "exact_wallet_groups": 5,
+      "wallet_groups": 5,
+      "cost_usd": "0.00662865",
+      "cost_samples": 3,
+      "photo_calls": 3,
+      "latency_median_s": 7.871,
+      "latency_max_s": 10.652
+    },
+    "mistralai/mistral-small-3.2-24b-instruct": {
+      "tasks": 3,
+      "complete_tasks": 3,
+      "exact_totals": 2,
+      "exact_lines": 6,
+      "gold_lines": 14,
+      "model_lines": 15,
+      "line_f1": 0.41379310344827586,
+      "line_precision": 0.4,
+      "line_recall": 0.42857142857142855,
+      "exact_price_qty": 8,
+      "exact_normalized_names": 0,
+      "exact_dates": 0,
+      "gold_dates": 0,
+      "wallet_exact": 3,
+      "equivalent_exact": 3,
+      "exact_wallet_groups": 1,
+      "wallet_groups": 5,
+      "cost_usd": "0.001228575",
+      "cost_samples": 3,
+      "photo_calls": 3,
+      "latency_median_s": 8.598,
+      "latency_max_s": 18.331
+    }
+  },
+  "holdout": {
+    "openai/gpt-6-luna": {
+      "tasks": 10,
+      "complete_tasks": 9,
+      "exact_totals": 9,
+      "exact_lines": 46,
+      "gold_lines": 52,
+      "model_lines": 50,
+      "line_f1": 0.9019607843137255,
+      "line_precision": 0.92,
+      "line_recall": 0.8846153846153846,
+      "exact_price_qty": 47,
+      "exact_normalized_names": 7,
+      "exact_dates": 0,
+      "gold_dates": 0,
+      "wallet_exact": 9,
+      "equivalent_exact": 9,
+      "exact_wallet_groups": 13,
+      "wallet_groups": 18,
+      "cost_usd": "0.02026355",
+      "cost_samples": 11,
+      "photo_calls": 11,
+      "latency_median_s": 5.65,
+      "latency_max_s": 15.355
+    },
+    "google/gemini-3.1-flash-lite": {
+      "tasks": 10,
+      "complete_tasks": 10,
+      "exact_totals": 10,
+      "exact_lines": 51,
+      "gold_lines": 52,
+      "model_lines": 57,
+      "line_f1": 0.9357798165137615,
+      "line_precision": 0.8947368421052632,
+      "line_recall": 0.9807692307692307,
+      "exact_price_qty": 51,
+      "exact_normalized_names": 4,
+      "exact_dates": 0,
+      "gold_dates": 0,
+      "wallet_exact": 10,
+      "equivalent_exact": 10,
+      "exact_wallet_groups": 18,
+      "wallet_groups": 18,
+      "cost_usd": "0.0145340",
+      "cost_samples": 11,
+      "photo_calls": 11,
+      "latency_median_s": 3.325,
+      "latency_max_s": 5.61
+    },
+    "z-ai/glm-5.3-flash": {
+      "tasks": 10,
+      "complete_tasks": 8,
+      "exact_totals": 8,
+      "exact_lines": 39,
+      "gold_lines": 52,
+      "model_lines": 50,
+      "line_f1": 0.7647058823529411,
+      "line_precision": 0.78,
+      "line_recall": 0.75,
+      "exact_price_qty": 40,
+      "exact_normalized_names": 4,
+      "exact_dates": 0,
+      "gold_dates": 0,
+      "wallet_exact": 8,
+      "equivalent_exact": 8,
+      "exact_wallet_groups": 12,
+      "wallet_groups": 18,
+      "cost_usd": "0.0183977715",
+      "cost_samples": 11,
+      "photo_calls": 11,
+      "latency_median_s": 7.907,
+      "latency_max_s": 67.872
+    }
+  },
+  "details": [
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "task": 3,
+      "stage": "pilot",
+      "complete": true,
+      "totals": {
+        "VND": "684920"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-04"
+      ],
+      "exact_dates": null,
+      "gold_lines": 11,
+      "gold_groups": 3,
+      "model_lines": 11,
+      "exact_lines": 10,
+      "exact_price_qty": 10,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Еда",
+          [
+            "g",
+            "1130.00"
+          ],
+          "38420"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Еда",
+          [
+            "count",
+            "1.13"
+          ],
+          "38420"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "26.47",
+        "expected_equivalent": "900.01",
+        "wallet_total": "26.47",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 3,
+        "groups_expected": 3,
+        "wallet_by_category": {
+          "Алкоголь": "11.29",
+          "Напитки": "7.82",
+          "Еда": "7.36"
+        },
+        "equivalent_by_category": {
+          "Алкоголь": "383.87",
+          "Напитки": "265.89",
+          "Еда": "250.25"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "task": 9,
+      "stage": "pilot",
+      "complete": true,
+      "totals": {
+        "VND": "447000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-05"
+      ],
+      "exact_dates": null,
+      "gold_lines": 2,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 2,
+      "exact_price_qty": 2,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "17.31",
+        "expected_equivalent": "900.01",
+        "wallet_total": "17.31",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Уход и косметика": "17.31"
+        },
+        "equivalent_by_category": {
+          "Уход и косметика": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "task": 11,
+      "stage": "pilot",
+      "complete": true,
+      "totals": {
+        "VND": "8000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "",
+        ""
+      ],
+      "exact_dates": null,
+      "gold_lines": 1,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 0,
+      "exact_price_qty": 0,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "2"
+          ],
+          "8000"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "1"
+          ],
+          "4000"
+        ],
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "1"
+          ],
+          "4000"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "8000",
+        "expected_equivalent": "900.01",
+        "wallet_total": "8000",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Транспорт / Общественный транспорт": "8000"
+        },
+        "equivalent_by_category": {
+          "Транспорт / Общественный транспорт": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "mistralai/mistral-small-3.2-24b-instruct",
+      "task": 3,
+      "stage": "pilot",
+      "complete": true,
+      "totals": {
+        "VND": "684920"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2023-12-04"
+      ],
+      "exact_dates": null,
+      "gold_lines": 11,
+      "gold_groups": 3,
+      "model_lines": 11,
+      "exact_lines": 5,
+      "exact_price_qty": 6,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Алкоголь",
+          [
+            "count",
+            "2"
+          ],
+          "144000"
+        ],
+        [
+          "Алкоголь",
+          [
+            "count",
+            "2"
+          ],
+          "148000"
+        ],
+        [
+          "Напитки",
+          [
+            "count",
+            "1"
+          ],
+          "25700"
+        ],
+        [
+          "Напитки",
+          [
+            "count",
+            "3"
+          ],
+          "24000"
+        ],
+        [
+          "Напитки",
+          [
+            "count",
+            "2"
+          ],
+          "22400"
+        ],
+        [
+          "Еда",
+          [
+            "g",
+            "1130.00"
+          ],
+          "38420"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Другое",
+          [
+            "count",
+            "2"
+          ],
+          "148000"
+        ],
+        [
+          "Другое",
+          [
+            "count",
+            "2"
+          ],
+          "25700"
+        ],
+        [
+          "Напитки",
+          [
+            "count",
+            "1"
+          ],
+          "24000"
+        ],
+        [
+          "Напитки",
+          [
+            "count",
+            "3"
+          ],
+          "22400"
+        ],
+        [
+          "Напитки",
+          [
+            "count",
+            "2"
+          ],
+          "11200"
+        ],
+        [
+          "Еда",
+          [
+            "count",
+            "1.13"
+          ],
+          "38420"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "26.47",
+        "expected_equivalent": "900.01",
+        "wallet_total": "26.47",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 0,
+        "groups_expected": 3,
+        "wallet_by_category": {
+          "Другое": "8.33",
+          "Напитки": "9.01",
+          "Еда": "9.13"
+        },
+        "equivalent_by_category": {
+          "Другое": "283.23",
+          "Напитки": "306.35",
+          "Еда": "310.43"
+        },
+        "warnings": [
+          "Сумма позиций одного из чеков отличается от итога. Проверьте распознавание."
+        ]
+      }
+    },
+    {
+      "model": "mistralai/mistral-small-3.2-24b-instruct",
+      "task": 9,
+      "stage": "pilot",
+      "complete": true,
+      "totals": {
+        "VND": "447000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-05"
+      ],
+      "exact_dates": null,
+      "gold_lines": 2,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 1,
+      "exact_price_qty": 2,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Уход и косметика",
+          [
+            "count",
+            "1"
+          ],
+          "322000"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Напитки",
+          [
+            "count",
+            "1"
+          ],
+          "322000"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "17.31",
+        "expected_equivalent": "900.01",
+        "wallet_total": "17.31",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 0,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Уход и косметика": "4.84",
+          "Напитки": "12.47"
+        },
+        "equivalent_by_category": {
+          "Уход и косметика": "251.65",
+          "Напитки": "648.36"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "mistralai/mistral-small-3.2-24b-instruct",
+      "task": 11,
+      "stage": "pilot",
+      "complete": true,
+      "totals": {
+        "VND": "80000.00"
+      },
+      "exact_total": false,
+      "receipt_dates": [
+        "2026-11-30",
+        "2026-11-30"
+      ],
+      "exact_dates": null,
+      "gold_lines": 1,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 0,
+      "exact_price_qty": 0,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "2"
+          ],
+          "8000"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "1"
+          ],
+          "40000.00"
+        ],
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "1"
+          ],
+          "40000.00"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "8000",
+        "expected_equivalent": "900.01",
+        "wallet_total": "8000",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Транспорт / Общественный транспорт": "8000"
+        },
+        "equivalent_by_category": {
+          "Транспорт / Общественный транспорт": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "task": 3,
+      "stage": "pilot",
+      "complete": true,
+      "totals": {
+        "VND": "684920"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-04"
+      ],
+      "exact_dates": null,
+      "gold_lines": 11,
+      "gold_groups": 3,
+      "model_lines": 11,
+      "exact_lines": 11,
+      "exact_price_qty": 11,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "26.47",
+        "expected_equivalent": "900.01",
+        "wallet_total": "26.47",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 3,
+        "groups_expected": 3,
+        "wallet_by_category": {
+          "Алкоголь": "11.29",
+          "Напитки": "7.82",
+          "Еда": "7.36"
+        },
+        "equivalent_by_category": {
+          "Алкоголь": "383.87",
+          "Напитки": "265.89",
+          "Еда": "250.25"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "task": 9,
+      "stage": "pilot",
+      "complete": true,
+      "totals": {
+        "VND": "447000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-05"
+      ],
+      "exact_dates": null,
+      "gold_lines": 2,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 2,
+      "exact_price_qty": 2,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "17.31",
+        "expected_equivalent": "900.01",
+        "wallet_total": "17.31",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Уход и косметика": "17.31"
+        },
+        "equivalent_by_category": {
+          "Уход и косметика": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "task": 11,
+      "stage": "pilot",
+      "complete": true,
+      "totals": {
+        "VND": "8000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-11-30",
+        "2026-11-30"
+      ],
+      "exact_dates": null,
+      "gold_lines": 1,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 0,
+      "exact_price_qty": 0,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "2"
+          ],
+          "8000"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "1"
+          ],
+          "4000"
+        ],
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "1"
+          ],
+          "4000"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "8000",
+        "expected_equivalent": "900.01",
+        "wallet_total": "8000",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Транспорт / Общественный транспорт": "8000"
+        },
+        "equivalent_by_category": {
+          "Транспорт / Общественный транспорт": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "qwen/qwen4-35b-a3b",
+      "task": 3,
+      "stage": "pilot",
+      "complete": true,
+      "totals": {
+        "VND": "684920"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-04"
+      ],
+      "exact_dates": null,
+      "gold_lines": 11,
+      "gold_groups": 3,
+      "model_lines": 11,
+      "exact_lines": 10,
+      "exact_price_qty": 10,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Еда",
+          [
+            "g",
+            "1130.00"
+          ],
+          "38420"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Еда",
+          [
+            "count",
+            "1.13"
+          ],
+          "38420"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "26.47",
+        "expected_equivalent": "900.01",
+        "wallet_total": "26.47",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 3,
+        "groups_expected": 3,
+        "wallet_by_category": {
+          "Алкоголь": "11.29",
+          "Напитки": "7.82",
+          "Еда": "7.36"
+        },
+        "equivalent_by_category": {
+          "Алкоголь": "383.87",
+          "Напитки": "265.89",
+          "Еда": "250.25"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "qwen/qwen4-35b-a3b",
+      "task": 9,
+      "stage": "pilot",
+      "complete": true,
+      "totals": {
+        "VND": "447000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-05"
+      ],
+      "exact_dates": null,
+      "gold_lines": 2,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 1,
+      "exact_price_qty": 2,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Уход и косметика",
+          [
+            "count",
+            "1"
+          ],
+          "322000"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Напитки",
+          [
+            "count",
+            "1"
+          ],
+          "322000"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "17.31",
+        "expected_equivalent": "900.01",
+        "wallet_total": "17.31",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 0,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Уход и косметика": "4.84",
+          "Напитки": "12.47"
+        },
+        "equivalent_by_category": {
+          "Уход и косметика": "251.65",
+          "Напитки": "648.36"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "qwen/qwen4-35b-a3b",
+      "task": 11,
+      "stage": "pilot",
+      "complete": true,
+      "totals": {
+        "VND": "8000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-11-30",
+        "2026-11-30"
+      ],
+      "exact_dates": null,
+      "gold_lines": 1,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 0,
+      "exact_price_qty": 0,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "2"
+          ],
+          "8000"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "1"
+          ],
+          "4000"
+        ],
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "1"
+          ],
+          "4000"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "8000",
+        "expected_equivalent": "900.01",
+        "wallet_total": "8000",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Транспорт / Общественный транспорт": "8000"
+        },
+        "equivalent_by_category": {
+          "Транспорт / Общественный транспорт": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "task": 3,
+      "stage": "pilot",
+      "complete": true,
+      "totals": {
+        "VND": "684920"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-04"
+      ],
+      "exact_dates": null,
+      "gold_lines": 11,
+      "gold_groups": 3,
+      "model_lines": 11,
+      "exact_lines": 11,
+      "exact_price_qty": 11,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "26.47",
+        "expected_equivalent": "900.01",
+        "wallet_total": "26.47",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 3,
+        "groups_expected": 3,
+        "wallet_by_category": {
+          "Алкоголь": "11.29",
+          "Напитки": "7.82",
+          "Еда": "7.36"
+        },
+        "equivalent_by_category": {
+          "Алкоголь": "383.87",
+          "Напитки": "265.89",
+          "Еда": "250.25"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "task": 9,
+      "stage": "pilot",
+      "complete": true,
+      "totals": {
+        "VND": "447000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-05"
+      ],
+      "exact_dates": null,
+      "gold_lines": 2,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 1,
+      "exact_price_qty": 2,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Уход и косметика",
+          [
+            "count",
+            "1"
+          ],
+          "322000"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Напитки",
+          [
+            "count",
+            "1"
+          ],
+          "322000"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "17.31",
+        "expected_equivalent": "900.01",
+        "wallet_total": "17.31",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 0,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Уход и косметика": "4.84",
+          "Напитки": "12.47"
+        },
+        "equivalent_by_category": {
+          "Уход и косметика": "251.65",
+          "Напитки": "648.36"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "task": 11,
+      "stage": "pilot",
+      "complete": true,
+      "totals": {
+        "VND": "8000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-11-30",
+        "2026-11-30"
+      ],
+      "exact_dates": null,
+      "gold_lines": 1,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 0,
+      "exact_price_qty": 0,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "2"
+          ],
+          "8000"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "1"
+          ],
+          "4000"
+        ],
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "1"
+          ],
+          "4000"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "8000",
+        "expected_equivalent": "900.01",
+        "wallet_total": "8000",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Транспорт / Общественный транспорт": "8000"
+        },
+        "equivalent_by_category": {
+          "Транспорт / Общественный транспорт": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "task": 1,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "236000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-04"
+      ],
+      "exact_dates": null,
+      "gold_lines": 6,
+      "gold_groups": 2,
+      "model_lines": 6,
+      "exact_lines": 6,
+      "exact_price_qty": 6,
+      "exact_normalized_names": 2,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "9.12",
+        "expected_equivalent": "900.01",
+        "wallet_total": "9.12",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 2,
+        "groups_expected": 2,
+        "wallet_by_category": {
+          "Еда": "7.96",
+          "Напитки": "1.16"
+        },
+        "equivalent_by_category": {
+          "Еда": "785.54",
+          "Напитки": "114.47"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "task": 2,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "USDT": "3.34"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "",
+        "",
+        ""
+      ],
+      "exact_dates": null,
+      "gold_lines": 3,
+      "gold_groups": 1,
+      "model_lines": 3,
+      "exact_lines": 3,
+      "exact_price_qty": 3,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "3.34",
+        "expected_equivalent": "900.01",
+        "wallet_total": "3.34",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Транспорт / Такси": "3.34"
+        },
+        "equivalent_by_category": {
+          "Транспорт / Такси": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "task": 4,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "300000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-04"
+      ],
+      "exact_dates": null,
+      "gold_lines": 2,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 2,
+      "exact_price_qty": 2,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "11.59",
+        "expected_equivalent": "900.01",
+        "wallet_total": "11.59",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Уход и косметика": "11.59"
+        },
+        "equivalent_by_category": {
+          "Уход и косметика": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "task": 5,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "104000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-04"
+      ],
+      "exact_dates": null,
+      "gold_lines": 2,
+      "gold_groups": 1,
+      "model_lines": 6,
+      "exact_lines": 2,
+      "exact_price_qty": 2,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [
+        [
+          "Напитки",
+          [
+            "count",
+            "1"
+          ],
+          "0"
+        ],
+        [
+          "Напитки",
+          [
+            "count",
+            "1"
+          ],
+          "0"
+        ],
+        [
+          "Напитки",
+          [
+            "count",
+            "1"
+          ],
+          "0"
+        ],
+        [
+          "Напитки",
+          [
+            "count",
+            "1"
+          ],
+          "0"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "104000",
+        "expected_equivalent": "900.01",
+        "wallet_total": "104000",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Напитки": "104000"
+        },
+        "equivalent_by_category": {
+          "Напитки": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "task": 6,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "773068"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-03"
+      ],
+      "exact_dates": null,
+      "gold_lines": 21,
+      "gold_groups": 3,
+      "model_lines": 21,
+      "exact_lines": 21,
+      "exact_price_qty": 21,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "29.98",
+        "expected_equivalent": "900.01",
+        "wallet_total": "29.98",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 3,
+        "groups_expected": 3,
+        "wallet_by_category": {
+          "Напитки": "9.02",
+          "Алкоголь": "5.11",
+          "Еда": "15.85"
+        },
+        "equivalent_by_category": {
+          "Напитки": "270.78",
+          "Алкоголь": "153.41",
+          "Еда": "475.82"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "task": 7,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "269204"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-02"
+      ],
+      "exact_dates": null,
+      "gold_lines": 7,
+      "gold_groups": 4,
+      "model_lines": 7,
+      "exact_lines": 7,
+      "exact_price_qty": 7,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "10.53",
+        "expected_equivalent": "900.01",
+        "wallet_total": "10.53",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 4,
+        "groups_expected": 4,
+        "wallet_by_category": {
+          "Алкоголь": "5.32",
+          "Другое": "0.28",
+          "Напитки": "0.27",
+          "Еда": "4.66"
+        },
+        "equivalent_by_category": {
+          "Алкоголь": "454.71",
+          "Другое": "23.93",
+          "Напитки": "23.08",
+          "Еда": "398.29"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "task": 8,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "70000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-04"
+      ],
+      "exact_dates": null,
+      "gold_lines": 3,
+      "gold_groups": 2,
+      "model_lines": 3,
+      "exact_lines": 3,
+      "exact_price_qty": 3,
+      "exact_normalized_names": 2,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "2.71",
+        "expected_equivalent": "900.01",
+        "wallet_total": "2.71",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 2,
+        "groups_expected": 2,
+        "wallet_by_category": {
+          "Другое": "2.25",
+          "Напитки": "0.46"
+        },
+        "equivalent_by_category": {
+          "Другое": "747.24",
+          "Напитки": "152.77"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "task": 10,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "15000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-05"
+      ],
+      "exact_dates": null,
+      "gold_lines": 1,
+      "gold_groups": 1,
+      "model_lines": 1,
+      "exact_lines": 1,
+      "exact_price_qty": 1,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "15000",
+        "expected_equivalent": "900.01",
+        "wallet_total": "15000",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Другое": "15000"
+        },
+        "equivalent_by_category": {
+          "Другое": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "task": 12,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "8000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-03",
+        "2026-12-03"
+      ],
+      "exact_dates": null,
+      "gold_lines": 1,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 0,
+      "exact_price_qty": 0,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "2"
+          ],
+          "8000"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "1"
+          ],
+          "4000"
+        ],
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "1"
+          ],
+          "4000"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "8000",
+        "expected_equivalent": "900.01",
+        "wallet_total": "8000",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Транспорт / Общественный транспорт": "8000"
+        },
+        "equivalent_by_category": {
+          "Транспорт / Общественный транспорт": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "task": 13,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "209000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-05",
+        "2026-12-05"
+      ],
+      "exact_dates": null,
+      "gold_lines": 6,
+      "gold_groups": 2,
+      "model_lines": 6,
+      "exact_lines": 6,
+      "exact_price_qty": 6,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "8.10",
+        "expected_equivalent": "900.01",
+        "wallet_total": "8.10",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 2,
+        "groups_expected": 2,
+        "wallet_by_category": {
+          "Еда": "6.94",
+          "Напитки": "1.16"
+        },
+        "equivalent_by_category": {
+          "Еда": "771.12",
+          "Напитки": "128.89"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "task": 1,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "236000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-04"
+      ],
+      "exact_dates": null,
+      "gold_lines": 6,
+      "gold_groups": 2,
+      "model_lines": 6,
+      "exact_lines": 6,
+      "exact_price_qty": 6,
+      "exact_normalized_names": 2,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "9.12",
+        "expected_equivalent": "900.01",
+        "wallet_total": "9.12",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 2,
+        "groups_expected": 2,
+        "wallet_by_category": {
+          "Еда": "7.96",
+          "Напитки": "1.16"
+        },
+        "equivalent_by_category": {
+          "Еда": "785.54",
+          "Напитки": "114.47"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "task": 2,
+      "stage": "holdout",
+      "complete": false,
+      "totals": {},
+      "exact_total": false,
+      "receipt_dates": [],
+      "exact_dates": null,
+      "gold_lines": 3,
+      "gold_groups": 1,
+      "model_lines": 0,
+      "exact_lines": 0,
+      "exact_price_qty": 0,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Транспорт / Такси",
+          [
+            "count",
+            "1"
+          ],
+          "0.61"
+        ],
+        [
+          "Транспорт / Такси",
+          [
+            "count",
+            "1"
+          ],
+          "0.40"
+        ],
+        [
+          "Транспорт / Такси",
+          [
+            "count",
+            "1"
+          ],
+          "2.33"
+        ]
+      ],
+      "unexpected": [],
+      "conversion": null
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "task": 4,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "300000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-04"
+      ],
+      "exact_dates": null,
+      "gold_lines": 2,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 2,
+      "exact_price_qty": 2,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "11.59",
+        "expected_equivalent": "900.01",
+        "wallet_total": "11.59",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Уход и косметика": "11.59"
+        },
+        "equivalent_by_category": {
+          "Уход и косметика": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "task": 5,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "104000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-04"
+      ],
+      "exact_dates": null,
+      "gold_lines": 2,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 2,
+      "exact_price_qty": 2,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "104000",
+        "expected_equivalent": "900.01",
+        "wallet_total": "104000",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Напитки": "104000"
+        },
+        "equivalent_by_category": {
+          "Напитки": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "task": 6,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "773068"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2028-12-03"
+      ],
+      "exact_dates": null,
+      "gold_lines": 21,
+      "gold_groups": 3,
+      "model_lines": 21,
+      "exact_lines": 20,
+      "exact_price_qty": 20,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Еда",
+          [
+            "count",
+            "1"
+          ],
+          "26600"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Еда",
+          [
+            "count",
+            "1"
+          ],
+          "28600"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "29.98",
+        "expected_equivalent": "900.01",
+        "wallet_total": "29.98",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 0,
+        "groups_expected": 3,
+        "wallet_by_category": {
+          "Напитки": "9.00",
+          "Алкоголь": "5.10",
+          "Еда": "15.88"
+        },
+        "equivalent_by_category": {
+          "Напитки": "270.18",
+          "Алкоголь": "153.11",
+          "Еда": "476.72"
+        },
+        "warnings": [
+          "Сумма позиций одного из чеков отличается от итога. Проверьте распознавание."
+        ]
+      }
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "task": 7,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "269204"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2025-02-12"
+      ],
+      "exact_dates": null,
+      "gold_lines": 7,
+      "gold_groups": 4,
+      "model_lines": 7,
+      "exact_lines": 7,
+      "exact_price_qty": 7,
+      "exact_normalized_names": 1,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "10.53",
+        "expected_equivalent": "900.01",
+        "wallet_total": "10.53",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 4,
+        "groups_expected": 4,
+        "wallet_by_category": {
+          "Алкоголь": "5.32",
+          "Другое": "0.28",
+          "Напитки": "0.27",
+          "Еда": "4.66"
+        },
+        "equivalent_by_category": {
+          "Алкоголь": "454.71",
+          "Другое": "23.93",
+          "Напитки": "23.08",
+          "Еда": "398.29"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "task": 8,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "70000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-04"
+      ],
+      "exact_dates": null,
+      "gold_lines": 3,
+      "gold_groups": 2,
+      "model_lines": 3,
+      "exact_lines": 3,
+      "exact_price_qty": 3,
+      "exact_normalized_names": 2,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "2.71",
+        "expected_equivalent": "900.01",
+        "wallet_total": "2.71",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 2,
+        "groups_expected": 2,
+        "wallet_by_category": {
+          "Другое": "2.25",
+          "Напитки": "0.46"
+        },
+        "equivalent_by_category": {
+          "Другое": "747.24",
+          "Напитки": "152.77"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "task": 10,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "15000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-05"
+      ],
+      "exact_dates": null,
+      "gold_lines": 1,
+      "gold_groups": 1,
+      "model_lines": 1,
+      "exact_lines": 0,
+      "exact_price_qty": 1,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Другое",
+          [
+            "count",
+            "1"
+          ],
+          "15000"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Еда",
+          [
+            "count",
+            "1"
+          ],
+          "15000"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "15000",
+        "expected_equivalent": "900.01",
+        "wallet_total": "15000",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 0,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Еда": "15000"
+        },
+        "equivalent_by_category": {
+          "Еда": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "task": 12,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "8000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-03",
+        "2026-12-03"
+      ],
+      "exact_dates": null,
+      "gold_lines": 1,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 0,
+      "exact_price_qty": 0,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "2"
+          ],
+          "8000"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "1"
+          ],
+          "4000"
+        ],
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "1"
+          ],
+          "4000"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "8000",
+        "expected_equivalent": "900.01",
+        "wallet_total": "8000",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Транспорт / Общественный транспорт": "8000"
+        },
+        "equivalent_by_category": {
+          "Транспорт / Общественный транспорт": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "task": 13,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "209000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-05",
+        "2026-12-05"
+      ],
+      "exact_dates": null,
+      "gold_lines": 6,
+      "gold_groups": 2,
+      "model_lines": 6,
+      "exact_lines": 6,
+      "exact_price_qty": 6,
+      "exact_normalized_names": 2,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "8.10",
+        "expected_equivalent": "900.01",
+        "wallet_total": "8.10",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 2,
+        "groups_expected": 2,
+        "wallet_by_category": {
+          "Еда": "6.94",
+          "Напитки": "1.16"
+        },
+        "equivalent_by_category": {
+          "Еда": "771.12",
+          "Напитки": "128.89"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "task": 1,
+      "stage": "holdout",
+      "complete": false,
+      "totals": {},
+      "exact_total": false,
+      "receipt_dates": [],
+      "exact_dates": null,
+      "gold_lines": 6,
+      "gold_groups": 2,
+      "model_lines": 0,
+      "exact_lines": 0,
+      "exact_price_qty": 0,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Еда",
+          [
+            "count",
+            "2"
+          ],
+          "70000"
+        ],
+        [
+          "Еда",
+          [
+            "count",
+            "1"
+          ],
+          "36000"
+        ],
+        [
+          "Еда",
+          [
+            "count",
+            "1"
+          ],
+          "28000"
+        ],
+        [
+          "Напитки",
+          [
+            "count",
+            "1"
+          ],
+          "15000"
+        ],
+        [
+          "Напитки",
+          [
+            "count",
+            "1"
+          ],
+          "15000"
+        ],
+        [
+          "Еда",
+          [
+            "count",
+            "1"
+          ],
+          "72000"
+        ]
+      ],
+      "unexpected": [],
+      "conversion": null
+    },
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "task": 2,
+      "stage": "holdout",
+      "complete": false,
+      "totals": {},
+      "exact_total": false,
+      "receipt_dates": [],
+      "exact_dates": null,
+      "gold_lines": 3,
+      "gold_groups": 1,
+      "model_lines": 0,
+      "exact_lines": 0,
+      "exact_price_qty": 0,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Транспорт / Такси",
+          [
+            "count",
+            "1"
+          ],
+          "0.61"
+        ],
+        [
+          "Транспорт / Такси",
+          [
+            "count",
+            "1"
+          ],
+          "0.40"
+        ],
+        [
+          "Транспорт / Такси",
+          [
+            "count",
+            "1"
+          ],
+          "2.33"
+        ]
+      ],
+      "unexpected": [],
+      "conversion": null
+    },
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "task": 4,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "300000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-04"
+      ],
+      "exact_dates": null,
+      "gold_lines": 2,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 2,
+      "exact_price_qty": 2,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "11.59",
+        "expected_equivalent": "900.01",
+        "wallet_total": "11.59",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Уход и косметика": "11.59"
+        },
+        "equivalent_by_category": {
+          "Уход и косметика": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "task": 5,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "104000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-04"
+      ],
+      "exact_dates": null,
+      "gold_lines": 2,
+      "gold_groups": 1,
+      "model_lines": 6,
+      "exact_lines": 2,
+      "exact_price_qty": 2,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [
+        [
+          "Напитки",
+          [
+            "count",
+            "1"
+          ],
+          "0"
+        ],
+        [
+          "Напитки",
+          [
+            "count",
+            "1"
+          ],
+          "0"
+        ],
+        [
+          "Напитки",
+          [
+            "count",
+            "1"
+          ],
+          "0"
+        ],
+        [
+          "Напитки",
+          [
+            "count",
+            "1"
+          ],
+          "0"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "104000",
+        "expected_equivalent": "900.01",
+        "wallet_total": "104000",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Напитки": "104000"
+        },
+        "equivalent_by_category": {
+          "Напитки": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "task": 6,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "773068"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-03"
+      ],
+      "exact_dates": null,
+      "gold_lines": 21,
+      "gold_groups": 3,
+      "model_lines": 21,
+      "exact_lines": 18,
+      "exact_price_qty": 19,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Напитки",
+          [
+            "count",
+            "1"
+          ],
+          "50100"
+        ],
+        [
+          "Еда",
+          [
+            "count",
+            "1"
+          ],
+          "26600"
+        ],
+        [
+          "Еда",
+          [
+            "g",
+            "1052.000"
+          ],
+          "35768"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Еда",
+          [
+            "count",
+            "1"
+          ],
+          "50100"
+        ],
+        [
+          "Еда",
+          [
+            "count",
+            "1"
+          ],
+          "28600"
+        ],
+        [
+          "Еда",
+          [
+            "count",
+            "1.052"
+          ],
+          "35768"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "29.98",
+        "expected_equivalent": "900.01",
+        "wallet_total": "29.98",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 0,
+        "groups_expected": 3,
+        "wallet_by_category": {
+          "Напитки": "7.06",
+          "Еда": "17.82",
+          "Алкоголь": "5.10"
+        },
+        "equivalent_by_category": {
+          "Напитки": "211.94",
+          "Еда": "534.96",
+          "Алкоголь": "153.11"
+        },
+        "warnings": [
+          "Сумма позиций одного из чеков отличается от итога. Проверьте распознавание."
+        ]
+      }
+    },
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "task": 7,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "269204"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-02-12"
+      ],
+      "exact_dates": null,
+      "gold_lines": 7,
+      "gold_groups": 4,
+      "model_lines": 7,
+      "exact_lines": 7,
+      "exact_price_qty": 7,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "10.53",
+        "expected_equivalent": "900.01",
+        "wallet_total": "10.53",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 4,
+        "groups_expected": 4,
+        "wallet_by_category": {
+          "Алкоголь": "5.32",
+          "Другое": "0.28",
+          "Напитки": "0.27",
+          "Еда": "4.66"
+        },
+        "equivalent_by_category": {
+          "Алкоголь": "454.71",
+          "Другое": "23.93",
+          "Напитки": "23.08",
+          "Еда": "398.29"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "task": 8,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "70000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-04"
+      ],
+      "exact_dates": null,
+      "gold_lines": 3,
+      "gold_groups": 2,
+      "model_lines": 3,
+      "exact_lines": 3,
+      "exact_price_qty": 3,
+      "exact_normalized_names": 2,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "2.71",
+        "expected_equivalent": "900.01",
+        "wallet_total": "2.71",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 2,
+        "groups_expected": 2,
+        "wallet_by_category": {
+          "Другое": "2.25",
+          "Напитки": "0.46"
+        },
+        "equivalent_by_category": {
+          "Другое": "747.24",
+          "Напитки": "152.77"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "task": 10,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "15000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-05"
+      ],
+      "exact_dates": null,
+      "gold_lines": 1,
+      "gold_groups": 1,
+      "model_lines": 1,
+      "exact_lines": 1,
+      "exact_price_qty": 1,
+      "exact_normalized_names": 0,
+      "missing": [],
+      "unexpected": [],
+      "conversion": {
+        "expected_wallet": "15000",
+        "expected_equivalent": "900.01",
+        "wallet_total": "15000",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Другое": "15000"
+        },
+        "equivalent_by_category": {
+          "Другое": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "task": 12,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "8000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-03",
+        "2026-12-03"
+      ],
+      "exact_dates": null,
+      "gold_lines": 1,
+      "gold_groups": 1,
+      "model_lines": 2,
+      "exact_lines": 0,
+      "exact_price_qty": 0,
+      "exact_normalized_names": 0,
+      "missing": [
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "2"
+          ],
+          "8000"
+        ]
+      ],
+      "unexpected": [
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "1"
+          ],
+          "4000"
+        ],
+        [
+          "Транспорт / Общественный транспорт",
+          [
+            "count",
+            "1"
+          ],
+          "4000"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "8000",
+        "expected_equivalent": "900.01",
+        "wallet_total": "8000",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 1,
+        "groups_expected": 1,
+        "wallet_by_category": {
+          "Транспорт / Общественный транспорт": "8000"
+        },
+        "equivalent_by_category": {
+          "Транспорт / Общественный транспорт": "900.01"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "task": 13,
+      "stage": "holdout",
+      "complete": true,
+      "totals": {
+        "VND": "209000"
+      },
+      "exact_total": true,
+      "receipt_dates": [
+        "2026-12-05",
+        "2026-12-05"
+      ],
+      "exact_dates": null,
+      "gold_lines": 6,
+      "gold_groups": 2,
+      "model_lines": 8,
+      "exact_lines": 6,
+      "exact_price_qty": 6,
+      "exact_normalized_names": 2,
+      "missing": [],
+      "unexpected": [
+        [
+          "Еда",
+          [
+            "count",
+            "1"
+          ],
+          "0"
+        ],
+        [
+          "Еда",
+          [
+            "count",
+            "1"
+          ],
+          "0"
+        ]
+      ],
+      "conversion": {
+        "expected_wallet": "8.10",
+        "expected_equivalent": "900.01",
+        "wallet_total": "8.10",
+        "equivalent_total": "900.01",
+        "wallet_exact": true,
+        "equivalent_exact": true,
+        "manual_amounts": false,
+        "groups_exact": 2,
+        "groups_expected": 2,
+        "wallet_by_category": {
+          "Еда": "6.94",
+          "Напитки": "1.16"
+        },
+        "equivalent_by_category": {
+          "Еда": "771.12",
+          "Напитки": "128.89"
+        },
+        "warnings": []
+      }
+    }
+  ],
+  "reference_conversions": [
+    {
+      "task": 1,
+      "expected_wallet": "9.12",
+      "expected_equivalent": "900.01",
+      "wallet_total": "9.12",
+      "equivalent_total": "900.01",
+      "wallet_exact": true,
+      "equivalent_exact": true,
+      "manual_amounts": false,
+      "groups_exact": 2,
+      "groups_expected": 2,
+      "wallet_by_category": {
+        "Еда": "7.96",
+        "Напитки": "1.16"
+      },
+      "equivalent_by_category": {
+        "Еда": "785.54",
+        "Напитки": "114.47"
+      },
+      "warnings": []
+    },
+    {
+      "task": 2,
+      "expected_wallet": "3.34",
+      "expected_equivalent": "900.01",
+      "wallet_total": "3.34",
+      "equivalent_total": "900.01",
+      "wallet_exact": true,
+      "equivalent_exact": true,
+      "manual_amounts": false,
+      "groups_exact": 1,
+      "groups_expected": 1,
+      "wallet_by_category": {
+        "Транспорт / Такси": "3.34"
+      },
+      "equivalent_by_category": {
+        "Транспорт / Такси": "900.01"
+      },
+      "warnings": []
+    },
+    {
+      "task": 3,
+      "expected_wallet": "26.47",
+      "expected_equivalent": "900.01",
+      "wallet_total": "26.47",
+      "equivalent_total": "900.01",
+      "wallet_exact": true,
+      "equivalent_exact": true,
+      "manual_amounts": false,
+      "groups_exact": 3,
+      "groups_expected": 3,
+      "wallet_by_category": {
+        "Алкоголь": "11.29",
+        "Напитки": "7.82",
+        "Еда": "7.36"
+      },
+      "equivalent_by_category": {
+        "Алкоголь": "383.87",
+        "Напитки": "265.89",
+        "Еда": "250.25"
+      },
+      "warnings": []
+    },
+    {
+      "task": 4,
+      "expected_wallet": "11.59",
+      "expected_equivalent": "900.01",
+      "wallet_total": "11.59",
+      "equivalent_total": "900.01",
+      "wallet_exact": true,
+      "equivalent_exact": true,
+      "manual_amounts": false,
+      "groups_exact": 1,
+      "groups_expected": 1,
+      "wallet_by_category": {
+        "Уход и косметика": "11.59"
+      },
+      "equivalent_by_category": {
+        "Уход и косметика": "900.01"
+      },
+      "warnings": []
+    },
+    {
+      "task": 5,
+      "expected_wallet": "104000",
+      "expected_equivalent": "900.01",
+      "wallet_total": "104000",
+      "equivalent_total": "900.01",
+      "wallet_exact": true,
+      "equivalent_exact": true,
+      "manual_amounts": false,
+      "groups_exact": 1,
+      "groups_expected": 1,
+      "wallet_by_category": {
+        "Напитки": "104000"
+      },
+      "equivalent_by_category": {
+        "Напитки": "900.01"
+      },
+      "warnings": []
+    },
+    {
+      "task": 6,
+      "expected_wallet": "29.98",
+      "expected_equivalent": "900.01",
+      "wallet_total": "29.98",
+      "equivalent_total": "900.01",
+      "wallet_exact": true,
+      "equivalent_exact": true,
+      "manual_amounts": false,
+      "groups_exact": 3,
+      "groups_expected": 3,
+      "wallet_by_category": {
+        "Напитки": "9.02",
+        "Алкоголь": "5.11",
+        "Еда": "15.85"
+      },
+      "equivalent_by_category": {
+        "Напитки": "270.78",
+        "Алкоголь": "153.41",
+        "Еда": "475.82"
+      },
+      "warnings": []
+    },
+    {
+      "task": 7,
+      "expected_wallet": "10.53",
+      "expected_equivalent": "900.01",
+      "wallet_total": "10.53",
+      "equivalent_total": "900.01",
+      "wallet_exact": true,
+      "equivalent_exact": true,
+      "manual_amounts": false,
+      "groups_exact": 4,
+      "groups_expected": 4,
+      "wallet_by_category": {
+        "Алкоголь": "5.32",
+        "Другое": "0.28",
+        "Напитки": "0.27",
+        "Еда": "4.66"
+      },
+      "equivalent_by_category": {
+        "Алкоголь": "454.71",
+        "Другое": "23.93",
+        "Напитки": "23.08",
+        "Еда": "398.29"
+      },
+      "warnings": []
+    },
+    {
+      "task": 8,
+      "expected_wallet": "2.71",
+      "expected_equivalent": "900.01",
+      "wallet_total": "2.71",
+      "equivalent_total": "900.01",
+      "wallet_exact": true,
+      "equivalent_exact": true,
+      "manual_amounts": false,
+      "groups_exact": 2,
+      "groups_expected": 2,
+      "wallet_by_category": {
+        "Другое": "2.25",
+        "Напитки": "0.46"
+      },
+      "equivalent_by_category": {
+        "Другое": "747.24",
+        "Напитки": "152.77"
+      },
+      "warnings": []
+    },
+    {
+      "task": 9,
+      "expected_wallet": "17.31",
+      "expected_equivalent": "900.01",
+      "wallet_total": "17.31",
+      "equivalent_total": "900.01",
+      "wallet_exact": true,
+      "equivalent_exact": true,
+      "manual_amounts": false,
+      "groups_exact": 1,
+      "groups_expected": 1,
+      "wallet_by_category": {
+        "Уход и косметика": "17.31"
+      },
+      "equivalent_by_category": {
+        "Уход и косметика": "900.01"
+      },
+      "warnings": []
+    },
+    {
+      "task": 10,
+      "expected_wallet": "15000",
+      "expected_equivalent": "900.01",
+      "wallet_total": "15000",
+      "equivalent_total": "900.01",
+      "wallet_exact": true,
+      "equivalent_exact": true,
+      "manual_amounts": false,
+      "groups_exact": 1,
+      "groups_expected": 1,
+      "wallet_by_category": {
+        "Другое": "15000"
+      },
+      "equivalent_by_category": {
+        "Другое": "900.01"
+      },
+      "warnings": []
+    },
+    {
+      "task": 11,
+      "expected_wallet": "8000",
+      "expected_equivalent": "900.01",
+      "wallet_total": "8000",
+      "equivalent_total": "900.01",
+      "wallet_exact": true,
+      "equivalent_exact": true,
+      "manual_amounts": false,
+      "groups_exact": 1,
+      "groups_expected": 1,
+      "wallet_by_category": {
+        "Транспорт / Общественный транспорт": "8000"
+      },
+      "equivalent_by_category": {
+        "Транспорт / Общественный транспорт": "900.01"
+      },
+      "warnings": []
+    },
+    {
+      "task": 12,
+      "expected_wallet": "8000",
+      "expected_equivalent": "900.01",
+      "wallet_total": "8000",
+      "equivalent_total": "900.01",
+      "wallet_exact": true,
+      "equivalent_exact": true,
+      "manual_amounts": false,
+      "groups_exact": 1,
+      "groups_expected": 1,
+      "wallet_by_category": {
+        "Транспорт / Общественный транспорт": "8000"
+      },
+      "equivalent_by_category": {
+        "Транспорт / Общественный транспорт": "900.01"
+      },
+      "warnings": []
+    },
+    {
+      "task": 13,
+      "expected_wallet": "8.10",
+      "expected_equivalent": "900.01",
+      "wallet_total": "8.10",
+      "equivalent_total": "900.01",
+      "wallet_exact": true,
+      "equivalent_exact": true,
+      "manual_amounts": false,
+      "groups_exact": 2,
+      "groups_expected": 2,
+      "wallet_by_category": {
+        "Еда": "6.94",
+        "Напитки": "1.16"
+      },
+      "equivalent_by_category": {
+        "Еда": "771.12",
+        "Напитки": "128.89"
+      },
+      "warnings": []
+    }
+  ],
+  "conversion_checks": {
+    "reference_checks": [
+      {
+        "task": 1,
+        "wallet_distribution_matches_independent": true,
+        "equivalent_distribution_matches_independent": true
+      },
+      {
+        "task": 2,
+        "wallet_distribution_matches_independent": true,
+        "equivalent_distribution_matches_independent": true
+      },
+      {
+        "task": 3,
+        "wallet_distribution_matches_independent": true,
+        "equivalent_distribution_matches_independent": true
+      },
+      {
+        "task": 4,
+        "wallet_distribution_matches_independent": true,
+        "equivalent_distribution_matches_independent": true
+      },
+      {
+        "task": 5,
+        "wallet_distribution_matches_independent": true,
+        "equivalent_distribution_matches_independent": true
+      },
+      {
+        "task": 6,
+        "wallet_distribution_matches_independent": true,
+        "equivalent_distribution_matches_independent": true
+      },
+      {
+        "task": 7,
+        "wallet_distribution_matches_independent": true,
+        "equivalent_distribution_matches_independent": true
+      },
+      {
+        "task": 8,
+        "wallet_distribution_matches_independent": true,
+        "equivalent_distribution_matches_independent": true
+      },
+      {
+        "task": 9,
+        "wallet_distribution_matches_independent": true,
+        "equivalent_distribution_matches_independent": true
+      },
+      {
+        "task": 10,
+        "wallet_distribution_matches_independent": true,
+        "equivalent_distribution_matches_independent": true
+      },
+      {
+        "task": 11,
+        "wallet_distribution_matches_independent": true,
+        "equivalent_distribution_matches_independent": true
+      },
+      {
+        "task": 12,
+        "wallet_distribution_matches_independent": true,
+        "equivalent_distribution_matches_independent": true
+      },
+      {
+        "task": 13,
+        "wallet_distribution_matches_independent": true,
+        "equivalent_distribution_matches_independent": true
+      }
+    ],
+    "stable_tie_from_order": true,
+    "rounding_wallet_total": true,
+    "rounding_equivalent_total": true,
+    "rounding_equivalent_by_category": {
+      "Алкоголь": "450.01",
+      "Другое": "450.00",
+      "Еда": "0"
+    },
+    "mixed_currency_requires_manual": true
+  }
+}

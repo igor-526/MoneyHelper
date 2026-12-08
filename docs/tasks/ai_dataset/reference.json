@@ -1,0 +1,1004 @@
+{
+  "source": "Эталон_распознавания_чеков.md",
+  "description": "Денежные значения и количество представлены десятичными строками. wallet_total — сумма размеченных сумм категорий в валюте кошелька. benchmark_images задаёт подтверждённый набор файлов для сравнения.",
+  "receipt_totals": {
+    "VND": "3124192",
+    "USDT": "3.34",
+    "CNY": "372.04"
+  },
+  "tasks": [
+    {
+      "id": 1,
+      "images": [
+        "rec_1.jpg"
+      ],
+      "benchmark_images": [
+        "rec_1.jpg"
+      ],
+      "receipt_currency": "VND",
+      "receipt_total": "236000",
+      "wallet_currency": "USDT",
+      "wallet_total": "9.12",
+      "items": [
+        {
+          "category": "Еда",
+          "name": "Спагетти (M)",
+          "quantity": "2",
+          "unit": null,
+          "amount": "70000"
+        },
+        {
+          "category": "Еда",
+          "name": "Сырные палочки",
+          "quantity": "1",
+          "unit": null,
+          "amount": "36000"
+        },
+        {
+          "category": "Еда",
+          "name": "Кольца кальмара (порция из 3 шт.)",
+          "quantity": "1",
+          "unit": null,
+          "amount": "28000"
+        },
+        {
+          "category": "Напитки",
+          "name": "Pepsi (M)",
+          "quantity": "1",
+          "unit": null,
+          "amount": "15000"
+        },
+        {
+          "category": "Еда",
+          "name": "L-Chicken Combo",
+          "quantity": "1",
+          "unit": null,
+          "amount": "72000"
+        },
+        {
+          "category": "Напитки",
+          "name": "Pepsi (M, в составе комбо)",
+          "quantity": "1",
+          "unit": null,
+          "amount": "15000"
+        }
+      ],
+      "groups": [
+        {
+          "category": "Еда",
+          "amount": "206000",
+          "wallet_amount": "7.96",
+          "comment": "Спагетти (M) — 2; Сырные палочки — 1; Кольца кальмара (порция из 3 шт.) — 1; L-Chicken Combo — 1"
+        },
+        {
+          "category": "Напитки",
+          "amount": "30000",
+          "wallet_amount": "1.16",
+          "comment": "Pepsi (M) — 1; Pepsi (M, в составе комбо) — 1"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": 2,
+      "images": [
+        "rec_2.jpg"
+      ],
+      "benchmark_images": [
+        "rec_2.jpg"
+      ],
+      "receipt_currency": "USDT",
+      "receipt_total": "3.34",
+      "wallet_currency": "USDT",
+      "wallet_total": "3.34",
+      "items": [
+        {
+          "category": "Транспорт / Такси",
+          "name": "Grab (15:21)",
+          "quantity": "1",
+          "unit": null,
+          "amount": "0.61"
+        },
+        {
+          "category": "Транспорт / Такси",
+          "name": "Grab (14:48)",
+          "quantity": "1",
+          "unit": null,
+          "amount": "0.40"
+        },
+        {
+          "category": "Транспорт / Такси",
+          "name": "Grab (14:39)",
+          "quantity": "1",
+          "unit": null,
+          "amount": "2.33"
+        }
+      ],
+      "groups": [
+        {
+          "category": "Транспорт / Такси",
+          "amount": "3.34",
+          "wallet_amount": "3.34",
+          "comment": "Grab (15:21) — 1; Grab (14:48) — 1; Grab (14:39) — 1"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": 3,
+      "images": [
+        "rec_3.jpg"
+      ],
+      "benchmark_images": [
+        "rec_3.jpg"
+      ],
+      "receipt_currency": "VND",
+      "receipt_total": "684920",
+      "wallet_currency": "USDT",
+      "wallet_total": "26.47",
+      "items": [
+        {
+          "category": "Алкоголь",
+          "name": "Соджу Chum Churum",
+          "quantity": "2",
+          "unit": null,
+          "amount": "144000"
+        },
+        {
+          "category": "Алкоголь",
+          "name": "Соджу Jinro Grapefruit",
+          "quantity": "2",
+          "unit": null,
+          "amount": "148000"
+        },
+        {
+          "category": "Напитки",
+          "name": "Fanta апельсин, 1,95 л",
+          "quantity": "1",
+          "unit": null,
+          "amount": "25700"
+        },
+        {
+          "category": "Напитки",
+          "name": "Coca-Cola",
+          "quantity": "1",
+          "unit": null,
+          "amount": "21000"
+        },
+        {
+          "category": "Напитки",
+          "name": "Энергетик Sting, клубника, с пониженным содержанием сахара",
+          "quantity": "3",
+          "unit": null,
+          "amount": "24000"
+        },
+        {
+          "category": "Напитки",
+          "name": "Энергетик Sting, женьшень",
+          "quantity": "2",
+          "unit": null,
+          "amount": "22400"
+        },
+        {
+          "category": "Еда",
+          "name": "Шоколадное печенье Franzzi",
+          "quantity": "3",
+          "unit": null,
+          "amount": "117900"
+        },
+        {
+          "category": "Еда",
+          "name": "Пирожное Custas Orion",
+          "quantity": "1",
+          "unit": null,
+          "amount": "34200"
+        },
+        {
+          "category": "Напитки",
+          "name": "Яблочный сок Vinamilk, 1 л",
+          "quantity": "1",
+          "unit": null,
+          "amount": "54100"
+        },
+        {
+          "category": "Еда",
+          "name": "Жёлтые бананы",
+          "quantity": "1.13",
+          "unit": "кг",
+          "amount": "38420"
+        },
+        {
+          "category": "Напитки",
+          "name": "Апельсиновый нектар Vinamilk, 1 л",
+          "quantity": "1",
+          "unit": null,
+          "amount": "55200"
+        }
+      ],
+      "groups": [
+        {
+          "category": "Алкоголь",
+          "amount": "292000",
+          "wallet_amount": "11.29",
+          "comment": "Соджу Chum Churum — 2; Соджу Jinro Grapefruit — 2"
+        },
+        {
+          "category": "Напитки",
+          "amount": "202400",
+          "wallet_amount": "7.82",
+          "comment": "Fanta апельсин, 1,95 л — 1; Coca-Cola — 1; Энергетик Sting, клубника, с пониженным содержанием сахара — 3; Энергетик Sting, женьшень — 2; Яблочный сок Vinamilk, 1 л — 1; Апельсиновый нектар Vinamilk, 1 л — 1"
+        },
+        {
+          "category": "Еда",
+          "amount": "190520",
+          "wallet_amount": "7.36",
+          "comment": "Шоколадное печенье Franzzi — 3; Пирожное Custas Orion — 1; Жёлтые бананы — 1,13 кг"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": 4,
+      "images": [
+        "rec_4.jpg"
+      ],
+      "benchmark_images": [
+        "rec_4.jpg"
+      ],
+      "receipt_currency": "VND",
+      "receipt_total": "300000",
+      "wallet_currency": "USDT",
+      "wallet_total": "11.59",
+      "items": [
+        {
+          "category": "Уход и косметика",
+          "name": "Спрей для тела CLEO Mocha Muffin",
+          "quantity": "1",
+          "unit": null,
+          "amount": "135000"
+        },
+        {
+          "category": "Уход и косметика",
+          "name": "Ополаскиватель Listerine Gum Protect Zero Alcohol",
+          "quantity": "1",
+          "unit": null,
+          "amount": "165000"
+        }
+      ],
+      "groups": [
+        {
+          "category": "Уход и косметика",
+          "amount": "300000",
+          "wallet_amount": "11.59",
+          "comment": "Спрей для тела CLEO Mocha Muffin — 1; Ополаскиватель Listerine Gum Protect Zero Alcohol — 1"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": 5,
+      "images": [
+        "rec_5.jpg"
+      ],
+      "benchmark_images": [
+        "rec_5.jpg"
+      ],
+      "receipt_currency": "VND",
+      "receipt_total": "104000",
+      "wallet_currency": "VND",
+      "wallet_total": "104000",
+      "items": [
+        {
+          "category": "Напитки",
+          "name": "Зелёный чай с жасмином и свежим сыром (мало сахара, без льда)",
+          "quantity": "1",
+          "unit": null,
+          "amount": "59000"
+        },
+        {
+          "category": "Напитки",
+          "name": "Чай с лимоном и манго (мало сахара, без льда)",
+          "quantity": "1",
+          "unit": null,
+          "amount": "45000"
+        }
+      ],
+      "groups": [
+        {
+          "category": "Напитки",
+          "amount": "104000",
+          "wallet_amount": "104000",
+          "comment": "Зелёный чай с жасмином и свежим сыром (мало сахара, без льда) — 1; Чай с лимоном и манго (мало сахара, без льда) — 1"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": 6,
+      "images": [
+        "rec_6.jpg"
+      ],
+      "benchmark_images": [
+        "rec_6.jpg"
+      ],
+      "receipt_currency": "VND",
+      "receipt_total": "773068",
+      "wallet_currency": "USDT",
+      "wallet_total": "29.98",
+      "items": [
+        {
+          "category": "Напитки",
+          "name": "Sprite",
+          "quantity": "1",
+          "unit": null,
+          "amount": "21000"
+        },
+        {
+          "category": "Напитки",
+          "name": "Персиковый нектар Vinamilk, 1 л",
+          "quantity": "1",
+          "unit": null,
+          "amount": "50100"
+        },
+        {
+          "category": "Напитки",
+          "name": "Вода Aquafina",
+          "quantity": "1",
+          "unit": null,
+          "amount": "10900"
+        },
+        {
+          "category": "Напитки",
+          "name": "Энергетик Samurai, 390 мл",
+          "quantity": "1",
+          "unit": null,
+          "amount": "10400"
+        },
+        {
+          "category": "Напитки",
+          "name": "Энергетик Samurai",
+          "quantity": "1",
+          "unit": null,
+          "amount": "10400"
+        },
+        {
+          "category": "Алкоголь",
+          "name": "Персиковый соджу, 12%",
+          "quantity": "2",
+          "unit": null,
+          "amount": "131800"
+        },
+        {
+          "category": "Еда",
+          "name": "Печенье Cal Cheese",
+          "quantity": "1",
+          "unit": null,
+          "amount": "26600"
+        },
+        {
+          "category": "Еда",
+          "name": "Шоколадное печенье Franzzi",
+          "quantity": "1",
+          "unit": null,
+          "amount": "39300"
+        },
+        {
+          "category": "Еда",
+          "name": "Шоколадное печенье Franzzi",
+          "quantity": "1",
+          "unit": null,
+          "amount": "39300"
+        },
+        {
+          "category": "Еда",
+          "name": "Сгущённое молоко Dutch Lady",
+          "quantity": "1",
+          "unit": null,
+          "amount": "36300"
+        },
+        {
+          "category": "Еда",
+          "name": "Сгущённые сливки Dutch Lady",
+          "quantity": "1",
+          "unit": null,
+          "amount": "24200"
+        },
+        {
+          "category": "Еда",
+          "name": "Сгущённое молоко Ngôi Sao Phương Nam",
+          "quantity": "1",
+          "unit": null,
+          "amount": "22000"
+        },
+        {
+          "category": "Еда",
+          "name": "Сгущённое молоко Ông Thọ (Vinamilk)",
+          "quantity": "1",
+          "unit": null,
+          "amount": "37200"
+        },
+        {
+          "category": "Еда",
+          "name": "Спагетти Bistro с говяжьим соусом",
+          "quantity": "2",
+          "unit": null,
+          "amount": "22000"
+        },
+        {
+          "category": "Еда",
+          "name": "Спагетти Bistro",
+          "quantity": "2",
+          "unit": null,
+          "amount": "22000"
+        },
+        {
+          "category": "Напитки",
+          "name": "Чай Nestea, личи и жасмин",
+          "quantity": "1",
+          "unit": null,
+          "amount": "27000"
+        },
+        {
+          "category": "Напитки",
+          "name": "Чай Blendy с ростками лотоса и имбирём",
+          "quantity": "1",
+          "unit": null,
+          "amount": "52900"
+        },
+        {
+          "category": "Напитки",
+          "name": "Молочный чай Blendy Matcha",
+          "quantity": "1",
+          "unit": null,
+          "amount": "50000"
+        },
+        {
+          "category": "Еда",
+          "name": "Арахисовая паста Golden Farm",
+          "quantity": "1",
+          "unit": null,
+          "amount": "70000"
+        },
+        {
+          "category": "Еда",
+          "name": "Жёлтые бананы",
+          "quantity": "1.052",
+          "unit": "кг",
+          "amount": "35768"
+        },
+        {
+          "category": "Еда",
+          "name": "Мягкий бисквит Fe’sta Castella",
+          "quantity": "1",
+          "unit": null,
+          "amount": "33900"
+        }
+      ],
+      "groups": [
+        {
+          "category": "Напитки",
+          "amount": "232700",
+          "wallet_amount": "9.02",
+          "comment": "Sprite — 1; Персиковый нектар Vinamilk, 1 л — 1; Вода Aquafina — 1; Энергетик Samurai, 390 мл — 1; Энергетик Samurai — 1; Чай Nestea, личи и жасмин — 1; Чай Blendy с ростками лотоса и имбирём — 1; Молочный чай Blendy Matcha — 1"
+        },
+        {
+          "category": "Алкоголь",
+          "amount": "131800",
+          "wallet_amount": "5.11",
+          "comment": "Персиковый соджу, 12% — 2"
+        },
+        {
+          "category": "Еда",
+          "amount": "408568",
+          "wallet_amount": "15.85",
+          "comment": "Печенье Cal Cheese — 1; Шоколадное печенье Franzzi — 1; Шоколадное печенье Franzzi — 1; Сгущённое молоко Dutch Lady — 1; Сгущённые сливки Dutch Lady — 1; Сгущённое молоко Ngôi Sao Phương Nam — 1; Сгущённое молоко Ông Thọ (Vinamilk) — 1; Спагетти Bistro с говяжьим соусом — 2; Спагетти Bistro — 2; Арахисовая паста Golden Farm — 1; Жёлтые бананы — 1,052 кг; Мягкий бисквит Fe’sta Castella — 1"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": 7,
+      "images": [
+        "rec_7.jpg"
+      ],
+      "benchmark_images": [
+        "rec_7.jpg"
+      ],
+      "receipt_currency": "VND",
+      "receipt_total": "269204",
+      "wallet_currency": "USDT",
+      "wallet_total": "10.53",
+      "items": [
+        {
+          "category": "Алкоголь",
+          "name": "Соджу Jinro Grapefruit, 13%, 360 мл",
+          "quantity": "1",
+          "unit": null,
+          "amount": "68000"
+        },
+        {
+          "category": "Другое",
+          "name": "Бумажный пакет Annam Gourmet, средний",
+          "quantity": "1",
+          "unit": null,
+          "amount": "7000"
+        },
+        {
+          "category": "Алкоголь",
+          "name": "Соджу Jinro Grapefruit, 13%, 360 мл",
+          "quantity": "1",
+          "unit": null,
+          "amount": "68000"
+        },
+        {
+          "category": "Напитки",
+          "name": "Газированная вода Aquafina Soda, 320 мл",
+          "quantity": "1",
+          "unit": null,
+          "amount": "7000"
+        },
+        {
+          "category": "Еда",
+          "name": "Молочный шоколад Cadbury Dairy Milk",
+          "quantity": "1",
+          "unit": null,
+          "amount": "65000"
+        },
+        {
+          "category": "Еда",
+          "name": "Вафельные трубочки Deka Jumbo Dark Choco",
+          "quantity": "1",
+          "unit": null,
+          "amount": "25000"
+        },
+        {
+          "category": "Еда",
+          "name": "Бананы Dole",
+          "quantity": "596",
+          "unit": "г",
+          "amount": "29204"
+        }
+      ],
+      "groups": [
+        {
+          "category": "Алкоголь",
+          "amount": "136000",
+          "wallet_amount": "5.32",
+          "comment": "Соджу Jinro Grapefruit, 13%, 360 мл — 1; Соджу Jinro Grapefruit, 13%, 360 мл — 1"
+        },
+        {
+          "category": "Другое",
+          "amount": "7000",
+          "wallet_amount": "0.28",
+          "comment": "Бумажный пакет Annam Gourmet, средний — 1"
+        },
+        {
+          "category": "Напитки",
+          "amount": "7000",
+          "wallet_amount": "0.27",
+          "comment": "Газированная вода Aquafina Soda, 320 мл — 1"
+        },
+        {
+          "category": "Еда",
+          "amount": "119204",
+          "wallet_amount": "4.66",
+          "comment": "Молочный шоколад Cadbury Dairy Milk — 1; Вафельные трубочки Deka Jumbo Dark Choco — 1; Бананы Dole — 596 г"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": 8,
+      "images": [
+        "rec_8.jpg"
+      ],
+      "benchmark_images": [
+        "rec_8.jpg"
+      ],
+      "receipt_currency": "VND",
+      "receipt_total": "70000",
+      "wallet_currency": "USDT",
+      "wallet_total": "2.71",
+      "items": [
+        {
+          "category": "Другое",
+          "name": "Сигареты Marlboro Demi Touch",
+          "quantity": "1",
+          "unit": null,
+          "amount": "21000"
+        },
+        {
+          "category": "Другое",
+          "name": "Сигареты Marlboro Vista+ Oasis",
+          "quantity": "1",
+          "unit": null,
+          "amount": "37000"
+        },
+        {
+          "category": "Напитки",
+          "name": "Schweppes Tonic Soda, 320 мл",
+          "quantity": "1",
+          "unit": null,
+          "amount": "12000"
+        }
+      ],
+      "groups": [
+        {
+          "category": "Другое",
+          "amount": "58000",
+          "wallet_amount": "2.25",
+          "comment": "Сигареты Marlboro Demi Touch — 1; Сигареты Marlboro Vista+ Oasis — 1"
+        },
+        {
+          "category": "Напитки",
+          "amount": "12000",
+          "wallet_amount": "0.46",
+          "comment": "Schweppes Tonic Soda, 320 мл — 1"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": 9,
+      "images": [
+        "rec_9.jpg"
+      ],
+      "benchmark_images": [
+        "rec_9.jpg"
+      ],
+      "receipt_currency": "VND",
+      "receipt_total": "447000",
+      "wallet_currency": "USDT",
+      "wallet_total": "17.31",
+      "items": [
+        {
+          "category": "Уход и косметика",
+          "name": "Крем для рук Evoluderm",
+          "quantity": "1",
+          "unit": null,
+          "amount": "125000"
+        },
+        {
+          "category": "Уход и косметика",
+          "name": "Кушон Lemonade Super",
+          "quantity": "1",
+          "unit": null,
+          "amount": "322000"
+        }
+      ],
+      "groups": [
+        {
+          "category": "Уход и косметика",
+          "amount": "447000",
+          "wallet_amount": "17.31",
+          "comment": "Крем для рук Evoluderm — 1; Кушон Lemonade Super — 1"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": 10,
+      "images": [
+        "rec_10.jpg"
+      ],
+      "benchmark_images": [
+        "rec_10.jpg"
+      ],
+      "receipt_currency": "VND",
+      "receipt_total": "15000",
+      "wallet_currency": "VND",
+      "wallet_total": "15000",
+      "items": [
+        {
+          "category": "Другое",
+          "name": "Бумажные салфетки LET-GREEN, 200 листов",
+          "quantity": "1",
+          "unit": null,
+          "amount": "15000"
+        }
+      ],
+      "groups": [
+        {
+          "category": "Другое",
+          "amount": "15000",
+          "wallet_amount": "15000",
+          "comment": "Бумажные салфетки LET-GREEN, 200 листов — 1"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": 11,
+      "images": [
+        "rec_11.jpg"
+      ],
+      "benchmark_images": [
+        "rec_11.jpg"
+      ],
+      "receipt_currency": "VND",
+      "receipt_total": "8000",
+      "wallet_currency": "VND",
+      "wallet_total": "8000",
+      "items": [
+        {
+          "category": "Транспорт / Общественный транспорт",
+          "name": "Билет на автобус E05",
+          "quantity": "2",
+          "unit": null,
+          "amount": "8000"
+        }
+      ],
+      "groups": [
+        {
+          "category": "Транспорт / Общественный транспорт",
+          "amount": "8000",
+          "wallet_amount": "8000",
+          "comment": "Билет на автобус E05 — 2"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": 12,
+      "images": [
+        "rec_12.jpg"
+      ],
+      "benchmark_images": [
+        "rec_12.jpg"
+      ],
+      "receipt_currency": "VND",
+      "receipt_total": "8000",
+      "wallet_currency": "VND",
+      "wallet_total": "8000",
+      "items": [
+        {
+          "category": "Транспорт / Общественный транспорт",
+          "name": "Билет на автобус № 49",
+          "quantity": "2",
+          "unit": null,
+          "amount": "8000"
+        }
+      ],
+      "groups": [
+        {
+          "category": "Транспорт / Общественный транспорт",
+          "amount": "8000",
+          "wallet_amount": "8000",
+          "comment": "Билет на автобус № 49 — 2"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": 13,
+      "images": [
+        "rec_13.jpg",
+        "rec_14.jpg"
+      ],
+      "benchmark_images": [
+        "rec_13.jpg",
+        "rec_14.jpg"
+      ],
+      "receipt_currency": "VND",
+      "receipt_total": "209000",
+      "wallet_currency": "USDT",
+      "wallet_total": "8.10",
+      "items": [
+        {
+          "category": "Еда",
+          "name": "Сырные палочки",
+          "quantity": "1",
+          "unit": null,
+          "amount": "36000"
+        },
+        {
+          "category": "Напитки",
+          "name": "Mirinda (M)",
+          "quantity": "1",
+          "unit": null,
+          "amount": "15000"
+        },
+        {
+          "category": "Еда",
+          "name": "Хрустящие картофельные оладьи (порция из 3 шт.)",
+          "quantity": "1",
+          "unit": null,
+          "amount": "28000"
+        },
+        {
+          "category": "Еда",
+          "name": "Bulgogi Combo",
+          "quantity": "1",
+          "unit": null,
+          "amount": "70000"
+        },
+        {
+          "category": "Напитки",
+          "name": "Pepsi (M, в составе комбо)",
+          "quantity": "1",
+          "unit": null,
+          "amount": "15000"
+        },
+        {
+          "category": "Еда",
+          "name": "Спагетти (L)",
+          "quantity": "1",
+          "unit": null,
+          "amount": "45000"
+        }
+      ],
+      "groups": [
+        {
+          "category": "Еда",
+          "amount": "179000",
+          "wallet_amount": "6.94",
+          "comment": "Сырные палочки — 1; Хрустящие картофельные оладьи (порция из 3 шт.) — 1; Bulgogi Combo — 1; Спагетти (L) — 1"
+        },
+        {
+          "category": "Напитки",
+          "amount": "30000",
+          "wallet_amount": "1.16",
+          "comment": "Mirinda (M) — 1; Pepsi (M, в составе комбо) — 1"
+        }
+      ],
+      "notes": [
+        "Два чека Lotteria на 164000 и 45000 VND подтверждены по фотографиям rec_13.jpg и rec_14.jpg."
+      ]
+    },
+    {
+      "id": 14,
+      "images": [
+        "rec_14.jpg"
+      ],
+      "benchmark_images": [],
+      "receipt_currency": "CNY",
+      "receipt_total": "372.04",
+      "wallet_currency": "RUB",
+      "wallet_total": "4921.08",
+      "items": [
+        {
+          "category": "Еда",
+          "name": "Жёлтый картофель, около 1 кг",
+          "quantity": "3",
+          "unit": null,
+          "amount": "14.97"
+        },
+        {
+          "category": "Еда",
+          "name": "Филе пангасиуса без кожи Hema, 600 г",
+          "quantity": "3",
+          "unit": null,
+          "amount": "56.70"
+        },
+        {
+          "category": "Еда",
+          "name": "Салатный соус Heinz, 200 г",
+          "quantity": "2",
+          "unit": null,
+          "amount": "21.80"
+        },
+        {
+          "category": "Еда",
+          "name": "Моцарелла Hema",
+          "quantity": "1",
+          "unit": null,
+          "amount": "19.90"
+        },
+        {
+          "category": "Еда",
+          "name": "Несолёное сливочное масло Hema, 200 г",
+          "quantity": "1",
+          "unit": null,
+          "amount": "19.90"
+        },
+        {
+          "category": "Напитки",
+          "name": "Фруктовый сок Hema с манго, 1 л",
+          "quantity": "1",
+          "unit": null,
+          "amount": "9.90"
+        },
+        {
+          "category": "Напитки",
+          "name": "Апельсиновый сок Hema 100%, 1 л",
+          "quantity": "1",
+          "unit": null,
+          "amount": "9.90"
+        },
+        {
+          "category": "Еда",
+          "name": "Фигурные куриные наггетсы Hema, 1 кг",
+          "quantity": "1",
+          "unit": null,
+          "amount": "26.90"
+        },
+        {
+          "category": "Еда",
+          "name": "Бананы Goodfarmer (佳农), 800 г",
+          "quantity": "1",
+          "unit": null,
+          "amount": "11.90"
+        },
+        {
+          "category": "Еда",
+          "name": "Йогурт Hema 草原娟姗 без добавленной сахарозы, 450 г",
+          "quantity": "4",
+          "unit": null,
+          "amount": "39.60"
+        },
+        {
+          "category": "Еда",
+          "name": "Сыр Hema в ломтиках, 166 г",
+          "quantity": "2",
+          "unit": null,
+          "amount": "27.60"
+        },
+        {
+          "category": "Еда",
+          "name": "Помидоры, 1 кг",
+          "quantity": "3",
+          "unit": null,
+          "amount": "25.77"
+        },
+        {
+          "category": "Еда",
+          "name": "Овсяные хлопья быстрого приготовления Hema, 900 г",
+          "quantity": "1",
+          "unit": null,
+          "amount": "12.90"
+        },
+        {
+          "category": "Еда",
+          "name": "Куриные яйца Hema, 30 шт., 1,59 кг",
+          "quantity": "1",
+          "unit": null,
+          "amount": "21.80"
+        },
+        {
+          "category": "Еда",
+          "name": "Ананасовое печенье Hema, 180 г",
+          "quantity": "1",
+          "unit": null,
+          "amount": "19.90"
+        },
+        {
+          "category": "Напитки",
+          "name": "Свежее молоко Hema, 950 мл",
+          "quantity": "4",
+          "unit": null,
+          "amount": "31.60"
+        },
+        {
+          "category": "Магазины",
+          "name": "Упаковка",
+          "quantity": "1",
+          "unit": null,
+          "amount": "1.00"
+        }
+      ],
+      "groups": [
+        {
+          "category": "Еда",
+          "amount": "319.64",
+          "wallet_amount": "4227.97",
+          "comment": "Жёлтый картофель, около 1 кг — 3; Филе пангасиуса без кожи Hema, 600 г — 3; Салатный соус Heinz, 200 г — 2; Моцарелла Hema — 1; Несолёное сливочное масло Hema, 200 г — 1; Фигурные куриные наггетсы Hema, 1 кг — 1; Бананы Goodfarmer (佳农), 800 г — 1; Йогурт Hema 草原娟姗 без добавленной сахарозы, 450 г — 4; Сыр Hema в ломтиках, 166 г — 2; Помидоры, 1 кг — 3; Овсяные хлопья быстрого приготовления Hema, 900 г — 1; Куриные яйца Hema, 30 шт., 1,59 кг — 1; Ананасовое печенье Hema, 180 г — 1"
+        },
+        {
+          "category": "Напитки",
+          "amount": "51.40",
+          "wallet_amount": "679.88",
+          "comment": "Фруктовый сок Hema с манго, 1 л — 1; Апельсиновый сок Hema 100%, 1 л — 1; Свежее молоко Hema, 950 мл — 4"
+        },
+        {
+          "category": "Магазины",
+          "amount": "1.00",
+          "wallet_amount": "13.23",
+          "comment": "Упаковка — 1"
+        }
+      ],
+      "notes": [
+        "Указанное в исходном эталоне rec_14.jpg показывает чек Lotteria на 45000 VND из задания 13. Фотография Hema для задания 14 не найдена. Денежные значения и позиции сохранены из исходной разметки без оценки модели."
+      ]
+    }
+  ]
+}

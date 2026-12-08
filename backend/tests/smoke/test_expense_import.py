@@ -1,0 +1,364 @@
+from base64 import b64encode
+from dataclasses import dataclass, replace
+from datetime import datetime
+from decimal import Decimal
+from io import BytesIO
+from typing import cast
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from httpx2 import Response
+from PIL import Image
+from pydantic import SecretStr
+
+from core.entities import CategoryType, Currency, Workspace
+from core.exceptions import ConflictError, NotFoundError
+from core.protocols.expense_preview_job import LockedWalletSettings
+from core.schemas.expense_preview import ExpensePreviewItem
+from core.schemas.expense_preview_job import (
+    ExpensePreviewBlock,
+    ExpensePreviewJobInput,
+    ExpensePreviewJobResult,
+    ExpensePreviewJobState,
+    ExpensePreviewJobStatus,
+    ExpensePreviewOut,
+)
+from core.services.expense_preview import ExpensePreviewContext
+from core.services.expense_preview_context import ExpensePreviewContextReader
+from core.services.expense_preview_job import ExpensePreviewConfirmationService, ExpensePreviewJobService
+from core.services.transaction import TransactionService
+from depends.auth import get_current_user
+from depends.expense_preview import (
+    ExpensePreviewLimits,
+    get_expense_preview_confirmation_service,
+    get_expense_preview_context_loader,
+    get_expense_preview_job_service,
+    get_expense_preview_limits,
+    is_expense_preview_enabled,
+)
+from settings import settings
+from tests.api.test_transactions import make_category, make_client, make_environment, transactions_url
+from tests.fakes import (
+    FixedClock,
+    FixedOperationClock,
+    InMemoryTransactionRepository,
+    InMemoryWorkspaceRepository,
+    SequentialIdGenerator,
+)
+
+pytestmark = pytest.mark.smoke
+
+
+class PreviewJobs:
+    def __init__(self, currency: str) -> None:
+        self.currency = currency
+        self.keys: dict[tuple[UUID, UUID, UUID], tuple[UUID, str]] = {}
+        self.owners: dict[UUID, tuple[UUID, UUID]] = {}
+        self.records: dict[UUID, ExpensePreviewJobInput] = {}
+        self.results: dict[UUID, ExpensePreviewJobResult] = {}
+        self.confirmed: dict[UUID, tuple[UUID, str, list[UUID]]] = {}
+
+    async def find_existing(self, workspace_id: UUID, user_id: UUID, key: UUID, fingerprint: str) -> UUID | None:
+        existing = self.keys.get((workspace_id, user_id, key))
+        if existing is None:
+            return None
+        job_id, stored = existing
+        if stored != fingerprint:
+            raise ConflictError("Конфликт ключа")
+        return job_id
+
+    async def enqueue(
+        self,
+        *,
+        job_id: UUID,
+        workspace_id: UUID,
+        user_id: UUID,
+        key: UUID,
+        fingerprint: str,
+        data: ExpensePreviewJobInput,
+        now: datetime,
+    ) -> UUID:
+        self.keys[(workspace_id, user_id, key)] = (job_id, fingerprint)
+        self.owners[job_id] = (workspace_id, user_id)
+        self.records[job_id] = data
+        return job_id
+
+    def check_owner(self, workspace_id: UUID, user_id: UUID, job_id: UUID) -> None:
+        if self.owners.get(job_id) != (workspace_id, user_id):
+            raise NotFoundError("Задание не найдено")
+
+    async def read_state(self, workspace_id: UUID, user_id: UUID, job_id: UUID) -> ExpensePreviewJobState:
+        self.check_owner(workspace_id, user_id, job_id)
+        status = ExpensePreviewJobStatus.SUCCEEDED if job_id in self.results else ExpensePreviewJobStatus.QUEUED
+        request = self.records[job_id].request
+        return ExpensePreviewJobState(
+            job_id=job_id,
+            status=status,
+            created_at=FixedClock().now(),
+            wallet_id=request.wallet_id,
+            wallet_amount=request.wallet_amount,
+        )
+
+    async def read_result(self, workspace_id: UUID, user_id: UUID, job_id: UUID) -> ExpensePreviewOut:
+        await self.read_state(workspace_id, user_id, job_id)
+        if job_id not in self.results:
+            raise ConflictError("Результат недоступен")
+        return self.results[job_id]
+
+    async def list_jobs(
+        self, workspace_id: UUID, user_id: UUID, limit: int, offset: int
+    ) -> tuple[list[ExpensePreviewJobState], int]:
+        matching = [
+            job for job, owner in self.owners.items() if owner == (workspace_id, user_id) and job not in self.confirmed
+        ]
+        return [await self.read_state(workspace_id, user_id, job) for job in matching[offset : offset + limit]], len(
+            matching
+        )
+
+    async def remove(self, workspace_id: UUID, user_id: UUID, job_id: UUID) -> None:
+        self.check_owner(workspace_id, user_id, job_id)
+        if job_id in self.confirmed:
+            raise ConflictError("Задание уже подтверждено")
+        self.owners.pop(job_id)
+        self.records.pop(job_id)
+        self.results.pop(job_id, None)
+        self.keys = {k: v for k, v in self.keys.items() if v[0] != job_id}
+
+    async def lock_wallet_settings(
+        self, workspace_id: UUID, wallet_id: UUID, *, lock_workspace: bool
+    ) -> LockedWalletSettings:
+        return LockedWalletSettings(self.currency, self.currency, None)
+
+    async def lock_confirmation(
+        self, workspace_id: UUID, user_id: UUID, job_id: UUID
+    ) -> tuple[ExpensePreviewJobResult | None, UUID | None, str | None, list[UUID] | None]:
+        self.check_owner(workspace_id, user_id, job_id)
+        previous = self.confirmed.get(job_id)
+        if previous is None:
+            return self.results.get(job_id), None, None, None
+        return self.results.get(job_id), *previous
+
+    async def mark_confirmed(
+        self, job_id: UUID, key: UUID, fingerprint: str, expense_ids: list[UUID], confirmed_at: datetime
+    ) -> None:
+        self.confirmed[job_id] = key, fingerprint, expense_ids
+
+
+@dataclass
+class Scenario:
+    client: TestClient
+    path: str
+    wallet_id: UUID
+    category: UUID
+    income_category: UUID
+    jobs: PreviewJobs
+
+    def submit(self, body: dict | None = None, key: UUID | None = None) -> Response:
+        return self.client.post(
+            f"{self.path}/ai/preview",
+            json=body or self.preview_input(),
+            headers={"Idempotency-Key": str(key or uuid4())},
+        )
+
+    @property
+    def app(self) -> FastAPI:
+        return cast(FastAPI, self.client.app)
+
+    def preview_input(self) -> dict:
+        buffer = BytesIO()
+        Image.new("RGB", (1, 1)).save(buffer, format="PNG")
+        return {
+            "wallet_id": str(self.wallet_id),
+            "images": [b64encode(buffer.getvalue()).decode()],
+            "wallet_amount": "12",
+        }
+
+    def result(self, job_id: UUID) -> None:
+        request = self.jobs.records[job_id].request
+        self.jobs.results[job_id] = ExpensePreviewJobResult(
+            wallet_id=self.wallet_id,
+            wallet_amount=request.wallet_amount,
+            currency=self.jobs.currency,
+            blocks=[
+                ExpensePreviewBlock(
+                    id="1",
+                    occurred_at=None,
+                    currency="VND",
+                    receipt_total=Decimal(100000),
+                    items=[ExpensePreviewItem(category_id=self.category, amount=Decimal(12))],
+                    needs_wallet_amount=False,
+                ),
+            ],
+            warnings=[],
+        )
+
+
+@pytest.fixture
+async def scenario() -> Scenario:
+    workspace_id, user_id = uuid4(), uuid4()
+    wallets, categories, currencies, wallet, category, currency = await make_environment(workspace_id)
+    income = await make_category(categories, workspace_id, CategoryType.INCOME)
+    transactions = InMemoryTransactionRepository(categories)
+    workspaces = InMemoryWorkspaceRepository()
+    workspaces.seed(
+        Workspace(
+            id=workspace_id, user_id=user_id, name="Тест", currency_id=currency.id, created_at=FixedClock().now()
+        )
+    )
+    client, _ = make_client(
+        wallets=wallets,
+        categories=categories,
+        currencies=currencies,
+        workspaces=workspaces,
+        transactions=transactions,
+        user_id=user_id,
+        workspace_id=workspace_id,
+        workspace_currency_id=currency.id,
+    )
+    service = TransactionService(
+        transactions,
+        wallets,
+        categories,
+        currencies,
+        FixedClock(),
+        FixedOperationClock(),
+        SequentialIdGenerator(),
+        workspaces,
+    )
+    jobs = PreviewJobs(currency.code)
+    reader = ExpensePreviewContextReader(workspaces, wallets, categories, currencies)
+    cast(FastAPI, client.app).dependency_overrides.update(
+        {
+            is_expense_preview_enabled: lambda: True,
+            get_expense_preview_job_service: lambda: ExpensePreviewJobService(
+                jobs, FixedClock(), SequentialIdGenerator()
+            ),
+            get_expense_preview_confirmation_service: lambda: ExpensePreviewConfirmationService(
+                jobs, service, FixedClock()
+            ),
+            get_expense_preview_context_loader: lambda: reader.read,
+        }
+    )
+    return Scenario(client, transactions_url(workspace_id), wallet.id, category.id, income.id, jobs)
+
+
+def test_queue_reads_result_and_confirms_atomically(scenario: Scenario) -> None:
+    client, path = scenario.client, scenario.path
+    assert client.get(f"{path}/ai/capability").json() == {"enabled": True}
+    request = scenario.preview_input()
+    request["images"] *= 3
+    key = uuid4()
+    response = scenario.submit(request, key)
+    assert response.status_code == 202
+    assert scenario.submit(request, key).json() == response.json()
+    assert scenario.submit({**request, "wallet_amount": "11"}, key).status_code == 409
+    job_id = UUID(response.json()["job_id"])
+    status_url = f"{path}/ai/jobs/{job_id}"
+    queued = client.get(status_url)
+    assert queued.json()["status"] == "queued"
+    assert queued.headers["Cache-Control"] == "no-store"
+    listing = client.get(f"{path}/ai/jobs?limit=1")
+    assert listing.json()["items"] == [queued.json()]
+    assert listing.headers["Cache-Control"] == "no-store"
+    assert client.get(f"{status_url}/result").status_code == 409
+    assert job_id not in scenario.jobs.results
+    scenario.result(job_id)
+    assert client.get(status_url).json()["status"] == "succeeded"
+    ready = client.get(f"{status_url}/result")
+    assert ready.headers["Cache-Control"] == "no-store"
+    assert ready.json()["blocks"][0]["occurred_at"] is None
+    assert client.get(path).json()["total"] == 0
+
+    item = {"category_id": str(scenario.category), "amount": "12", "comment": "Правка"}
+    block = {"id": "1", "occurred_at": "2026-12-07", "wallet_amount": "12", "items": [item]}
+    body = {"blocks": [block]}
+    headers = {"Idempotency-Key": str(uuid4())}
+    invalid = {"blocks": [{**block, "items": [{**item, "amount": "11"}]}]}
+    assert client.post(f"{status_url}/confirm", json=invalid, headers=headers).status_code == 400
+    saved = client.post(f"{status_url}/confirm", json=body, headers=headers)
+    retry = client.post(f"{status_url}/confirm", json=body, headers=headers)
+    assert saved.status_code == retry.status_code == 201
+    assert saved.json() == retry.json()
+    assert client.get(path).json()["total"] == 1
+    assert client.get(f"{path}/ai/jobs").json()["total"] == 0
+    assert client.post(f"{status_url}/confirm", json=invalid, headers=headers).status_code == 409
+
+
+def test_delete_and_isolation(scenario: Scenario) -> None:
+    response = scenario.submit()
+    job_id = UUID(response.json()["job_id"])
+    url = f"{scenario.path}/ai/jobs/{job_id}"
+    overrides = scenario.app.dependency_overrides
+    original = overrides[get_current_user]
+    overrides[get_current_user] = uuid4
+    assert scenario.client.get(url).status_code == 404
+    assert scenario.client.get(f"{url}/result").status_code == 404
+    assert scenario.client.delete(url).status_code == 404
+    overrides[get_current_user] = original
+    assert scenario.client.delete(url).status_code == 204
+    assert scenario.client.get(url).status_code == 404
+    assert scenario.client.get(f"{scenario.path}/ai/jobs").json()["total"] == 0
+
+
+def test_preview_rejects_invalid_input_without_leaking_it(scenario: Scenario) -> None:
+    request = scenario.preview_input()
+    secret = "личная подсказка"
+    too_many = scenario.submit({**request, "images": request["images"] * 4, "prompt": secret})
+    assert too_many.status_code == 400
+    assert request["images"][0] not in too_many.text
+    assert secret not in too_many.text
+    assert scenario.submit({**request, "wallet_amount": "1.2345"}).status_code == 400
+    assert scenario.submit({**request, "images": ["AAAA"]}).status_code == 400
+    assert scenario.submit({**request, "category_ids": [str(uuid4())]}).status_code == 404
+    assert scenario.submit({**request, "category_ids": [str(scenario.income_category)]}).status_code == 400
+    scenario.app.dependency_overrides[get_expense_preview_limits] = lambda: ExpensePreviewLimits(1000, 40, 100)
+    assert scenario.submit(request).status_code == 413
+    assert scenario.submit({**request, "images": ["A" * 1200]}).status_code == 413
+
+
+def test_preview_capability_requires_provider_key(scenario: Scenario, monkeypatch: pytest.MonkeyPatch) -> None:
+    del scenario.app.dependency_overrides[is_expense_preview_enabled]
+    monkeypatch.setattr(settings, "ai_expense_api_key", SecretStr(" "))
+    assert scenario.client.get(f"{scenario.path}/ai/capability").json() == {"enabled": False}
+    assert scenario.submit().status_code == 404
+    monkeypatch.setattr(settings, "ai_expense_api_key", SecretStr("fixture-key"))
+    assert scenario.client.get(f"{scenario.path}/ai/capability").json() == {"enabled": True}
+
+
+def test_topup_request_requires_charge_and_configured_wallet(scenario: Scenario) -> None:
+    request = scenario.preview_input()
+    missing_charge = scenario.submit({**request, "wallet_amount": None, "auto_topup_amount": "30"})
+    assert missing_charge.status_code == 400
+    assert "укажите сумму списания" in missing_charge.json()["detail"]
+
+    unconfigured = scenario.submit({**request, "auto_topup_amount": "30"})
+    assert unconfigured.status_code == 400
+    assert "не настроено автопополнение" in unconfigured.json()["detail"]
+    assert scenario.jobs.records == {}
+
+
+def test_topup_request_checks_workspace_currency_precision(scenario: Scenario) -> None:
+    override = scenario.app.dependency_overrides[get_expense_preview_context_loader]
+    read_context = override()
+
+    async def configured_context(
+        workspace_id: UUID, user_id: UUID, wallet_id: UUID, category_ids: list[UUID]
+    ) -> ExpensePreviewContext:
+        context = await read_context(workspace_id, user_id, wallet_id, category_ids)
+        return replace(
+            context,
+            auto_topup_currency=Currency(id=uuid4(), code="VND", name="Донг", decimal_places=0),
+            auto_topup_category_id=scenario.income_category,
+        )
+
+    scenario.app.dependency_overrides[get_expense_preview_context_loader] = lambda: configured_context
+    request = scenario.preview_input()
+    invalid = scenario.submit({**request, "auto_topup_amount": "1000.01"})
+    assert invalid.status_code == 400
+    assert "точности основной валюты" in invalid.json()["detail"]
+    valid = scenario.submit({**request, "auto_topup_amount": "1000"})
+    assert valid.status_code == 202
+    job_id = UUID(valid.json()["job_id"])
+    assert scenario.jobs.records[job_id].request.auto_topup_amount == Decimal(1000)

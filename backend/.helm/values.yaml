@@ -6,7 +6,8 @@ namespace: moneyhelper
 
 # Ingress settings
 url: api.moneyhelper.devil-on-the-wheel.ru
-ingressProxyBodySize: 1m
+ingressProxyBodySize: 40m
+ingressProxyReadTimeout: "75"
 
 # App settings
 secretName: moneyhelper-backend-secret
@@ -27,3 +28,12 @@ imageTag: latest
 migration:
   command: ["uv", "run", "alembic", "-c", "alembic.ini", "upgrade", "head"]
   workingDir: /app/src
+
+workers:
+  - name: expense-preview-worker
+    command: ["uv", "run", "--no-sync", "celery", "-A", "utils.expense_preview_tasks:app", "worker", "--concurrency=3", "--queues=expense_preview", "-l", "info"]
+    replicas: 1
+
+  - name: expense-preview-dispatcher
+    command: ["uv", "run", "utils.expense_preview_dispatcher"]
+    replicas: 1

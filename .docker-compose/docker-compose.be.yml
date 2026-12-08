@@ -1,7 +1,23 @@
 name: moneyhelper
 
+x-expense-preview-process: &expense-preview-process
+  image: moneyhelper-backend:latest
+  restart: always
+  env_file:
+    - path: ../backend/.env
+      required: true
+  volumes:
+    - ../backend/src:/app/src:${DEV_MOUNT:-ro}
+  working_dir: /app/src
+  depends_on:
+    backend-migration:
+      condition: service_completed_successfully
+  networks:
+    - moneyhelper_network
+
 services:
   backend:
+    image: moneyhelper-backend:latest
     build:
       context: ../backend
       dockerfile: Dockerfile
@@ -48,6 +64,24 @@ services:
       fi'
     networks:
       - moneyhelper_network
+
+  expense-preview-worker:
+    <<: *expense-preview-process
+    container_name: moneyhelper-expense-preview-worker
+    stop_grace_period: ${CELERY_WORKER_STOP_GRACE_PERIOD:-7m}
+    command:
+      - /app/.venv/bin/celery
+      - -A
+      - utils.expense_preview_tasks:app
+      - worker
+      - --concurrency=3
+      - --queues=expense_preview
+      - --loglevel=INFO
+
+  expense-preview-dispatcher:
+    <<: *expense-preview-process
+    container_name: moneyhelper-expense-preview-dispatcher
+    command: ["/app/.venv/bin/python", "-m", "utils.expense_preview_dispatcher"]
 
 networks:
   moneyhelper_network:

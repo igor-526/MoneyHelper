@@ -1,0 +1,57 @@
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    LargeBinary,
+    String,
+    Table,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
+
+from models.types import MONEY
+from utils.basemodel import metadata
+
+expense_preview_jobs = Table(
+    "expense_preview_jobs",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("workspace_id", UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False),
+    Column("user_id", UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("idempotency_key", UUID(as_uuid=True), nullable=False),
+    Column("fingerprint", String(64), nullable=False),
+    Column("status", String(10), nullable=False),
+    Column("error_code", String(16)),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("started_at", DateTime(timezone=True)),
+    Column("wallet_id", UUID(as_uuid=True)),
+    Column("wallet_amount", MONEY),
+    Column("confirmed_at", DateTime(timezone=True)),
+    Column("confirmation_key", UUID(as_uuid=True)),
+    Column("confirmation_fingerprint", String(64)),
+    Column("confirmed_expense_ids", ARRAY(UUID(as_uuid=True))),
+    Column("result", JSONB),
+    UniqueConstraint("workspace_id", "idempotency_key", name="uq_expense_preview_jobs_workspace_key"),
+    CheckConstraint("status IN ('queued', 'running', 'succeeded', 'failed')", name="expense_preview_job_status"),
+    Index("ix_expense_preview_jobs_workspace_created", "workspace_id", "created_at", "id"),
+)
+
+expense_preview_job_inputs = Table(
+    "expense_preview_job_inputs",
+    metadata,
+    Column("job_id", UUID(as_uuid=True), ForeignKey("expense_preview_jobs.id", ondelete="CASCADE"), primary_key=True),
+    Column("snapshot", JSONB, nullable=False),
+    Column("images", ARRAY(LargeBinary), nullable=False),
+    Column("media_types", ARRAY(String), nullable=False),
+)
+
+expense_preview_outbox = Table(
+    "expense_preview_outbox",
+    metadata,
+    Column("job_id", UUID(as_uuid=True), ForeignKey("expense_preview_jobs.id", ondelete="CASCADE"), primary_key=True),
+    Column("next_attempt_at", DateTime(timezone=True), nullable=False),
+    Column("claim_token", UUID(as_uuid=True)),
+    Index("ix_expense_preview_outbox_attempt", "next_attempt_at"),
+)

@@ -2,7 +2,7 @@ import re
 from functools import cached_property
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AnyHttpUrl, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 ORIGIN_PATTERN = re.compile(r"^https?://[^/\s?#]+$")
@@ -40,7 +40,53 @@ class Settings(BaseSettings):
     registration_enabled: bool = Field(default=False, alias="REGISTRATION_ENABLED")
     seeding_enabled: bool = Field(default=True, alias="SEEDING_ENABLED")
 
+    ai_expense_api_key: SecretStr = Field(default=SecretStr(""), alias="AI_EXPENSE_API_KEY")
+    ai_expense_base_url: AnyHttpUrl = Field(
+        default=AnyHttpUrl("https://openrouter.ai/api/v1"), alias="AI_EXPENSE_BASE_URL"
+    )
+    ai_expense_model: str = Field(default="google/gemini-3.1-flash-lite", alias="AI_EXPENSE_MODEL", min_length=1)
+    ai_expense_temperature: float | None = Field(default=None, alias="AI_EXPENSE_TEMPERATURE", ge=0, le=2)
+    ai_expense_max_output_tokens: int = Field(default=8192, alias="AI_EXPENSE_MAX_OUTPUT_TOKENS", gt=0)
+    ai_expense_max_response_bytes: int = Field(default=1048576, alias="AI_EXPENSE_MAX_RESPONSE_BYTES", gt=0)
+    ai_expense_provider_image_bytes: int = Field(
+        default=4 * 1024 * 1024, alias="AI_EXPENSE_PROVIDER_IMAGE_BYTES", ge=100000, le=10_000_000
+    )
+    ai_expense_timeout: float = Field(default=120, alias="AI_EXPENSE_TIMEOUT", gt=0)
+    ai_expense_queue_ttl_seconds: int = Field(default=86_400, alias="AI_EXPENSE_QUEUE_TTL_SECONDS", gt=0)
+    ai_expense_dispatch_interval: float = Field(default=1, alias="AI_EXPENSE_DISPATCH_INTERVAL", gt=0)
+    ai_expense_publish_retry_seconds: int = Field(default=5, alias="AI_EXPENSE_PUBLISH_RETRY_SECONDS", gt=0)
+    ai_expense_republish_seconds: int = Field(default=300, alias="AI_EXPENSE_REPUBLISH_SECONDS", gt=0)
+    celery_broker_url: SecretStr = Field(default=SecretStr("redis://redis:6379/0"), alias="CELERY_BROKER_URL")
+    celery_task_soft_time_limit: int = Field(default=380, alias="CELERY_TASK_SOFT_TIME_LIMIT", gt=0)
+    celery_task_time_limit: int = Field(default=400, alias="CELERY_TASK_TIME_LIMIT", gt=0)
+    celery_visibility_timeout: int = Field(default=600, alias="CELERY_VISIBILITY_TIMEOUT", gt=0)
+    ai_expense_max_image_bytes: int = Field(
+        default=10_000_000, alias="AI_EXPENSE_MAX_IMAGE_BYTES", gt=0, le=10_000_000
+    )
+    ai_expense_max_body_bytes: int = Field(default=40 * 1024 * 1024, alias="AI_EXPENSE_MAX_BODY_BYTES", gt=0)
+    ai_expense_max_image_pixels: int = Field(default=64_000_000, alias="AI_EXPENSE_MAX_IMAGE_PIXELS", gt=0)
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    @model_validator(mode="after")
+    def validate_celery_time_limits(self) -> Settings:
+        if not self.ai_expense_timeout * 3 < self.celery_task_soft_time_limit < self.celery_task_time_limit:
+            raise ValueError("Дедлайн ИИ, мягкий и жёсткий лимиты Celery должны возрастать")
+        if self.celery_visibility_timeout <= self.celery_task_time_limit:
+            raise ValueError("Период невидимости задания должен превышать жёсткий лимит Celery")
+        return self
+
+    @field_validator("ai_expense_temperature", mode="before")
+    @classmethod
+    def parse_ai_expense_temperature(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("ai_expense_base_url")
+    @classmethod
+    def validate_ai_expense_base_url(cls, value: AnyHttpUrl) -> AnyHttpUrl:
+        if value.username or value.password or value.query or value.fragment:
+            raise ValueError("AI_EXPENSE_BASE_URL должен содержать только адрес и путь API")
+        return value
 
     @field_validator("cookie_samesite", mode="before")
     @classmethod

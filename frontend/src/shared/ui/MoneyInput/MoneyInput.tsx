@@ -9,6 +9,8 @@ export interface MoneyInputProps {
   placeholder?: string;
   disabled?: boolean;
   id?: string;
+  suffix?: string;
+  "aria-label"?: string;
 }
 
 /**
@@ -22,6 +24,8 @@ export function MoneyInput({
   placeholder,
   disabled,
   id,
+  suffix,
+  "aria-label": ariaLabel,
 }: MoneyInputProps) {
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const next = event.target.value;
@@ -33,6 +37,8 @@ export function MoneyInput({
   return (
     <Input
       id={id}
+      suffix={suffix}
+      aria-label={ariaLabel}
       value={decimalPlaces === 0 ? formatAmount(value ?? "", 0) : value}
       onChange={handleChange}
       inputMode="decimal"

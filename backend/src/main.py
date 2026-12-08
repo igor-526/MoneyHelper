@@ -8,6 +8,7 @@ from api.categories import router as categories_router
 from api.currencies import router as currencies_router
 from api.errors import register_error_handlers
 from api.exchange_rates import router as exchange_rates_router
+from api.expense_preview import router as expense_preview_router
 from api.fixed_rates import router as fixed_rates_router
 from api.icons import router as icons_router
 from api.topups import router as topups_router
@@ -47,6 +48,7 @@ def create_app() -> FastAPI:
     application.include_router(categories_router)
     application.include_router(currencies_router)
     application.include_router(exchange_rates_router)
+    application.include_router(expense_preview_router)
     application.include_router(fixed_rates_router)
     application.include_router(icons_router)
     application.include_router(topups_router)

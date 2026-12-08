@@ -1,0 +1,272 @@
+import asyncio
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+from core.exceptions import ClientError, ConflictError, NotFoundError
+from core.protocols.expense_recognizer import RecognitionCategory, RecognitionImage
+from core.schemas.expense_preview import ExpensePreviewItem
+from core.schemas.expense_preview_job import (
+    ExpensePreviewBlock,
+    ExpensePreviewConfirm,
+    ExpensePreviewConfirmBlock,
+    ExpensePreviewConfirmItem,
+    ExpensePreviewJobInput,
+    ExpensePreviewJobRequest,
+    ExpensePreviewJobResult,
+    ExpensePreviewOut,
+)
+from core.services.expense_preview import ExpensePreviewContext
+from core.services.expense_preview_job import ExpensePreviewConfirmationService
+from models import currencies, expense_preview_job_inputs, expense_preview_outbox, users, wallets
+from repositories.expense_preview_job import ExpensePreviewJobRepository
+from tests.fakes import FixedClock
+from tests.infrastructure.test_expense_service import Environment
+from utils.id_generator import UuidGenerator
+
+
+async def seed_job(
+    repository: ExpensePreviewJobRepository, env: Environment, *, auto_topup: Decimal | None = None
+) -> tuple[UUID, ExpensePreviewOut]:
+    amount = Decimal(12)
+    wallet = env.rub_wallet if auto_topup is not None else env.cny_wallet
+    currency = env.rub if auto_topup is not None else env.cny
+    base_currency = env.cny if auto_topup is not None else None
+    now = datetime.now(UTC)
+    job_id = await repository.enqueue(
+        job_id=uuid4(),
+        workspace_id=env.workspace.id,
+        user_id=env.user.id,
+        key=uuid4(),
+        fingerprint="test",
+        data=ExpensePreviewJobInput(
+            request=ExpensePreviewJobRequest(wallet_id=wallet.id, wallet_amount=amount, auto_topup_amount=auto_topup),
+            context=ExpensePreviewContext(
+                currency,
+                base_currency,
+                (RecognitionCategory(env.expense.id, env.expense.name),),
+                wallet.auto_topup_category_id,
+            ),
+            images=(RecognitionImage("image/png", b"fixture"),),
+        ),
+        now=now,
+    )
+    assert await repository.start(job_id, now) is not None
+    result = ExpensePreviewJobResult(
+        wallet_id=wallet.id,
+        wallet_amount=amount,
+        currency=currency.code,
+        auto_topup_amount=auto_topup,
+        auto_topup_currency=base_currency.code if base_currency is not None else None,
+        auto_topup_category_id=wallet.auto_topup_category_id,
+        blocks=[
+            ExpensePreviewBlock(
+                id="1",
+                occurred_at=None,
+                currency="VND",
+                receipt_total=Decimal(100000),
+                items=[ExpensePreviewItem(category_id=env.expense.id, amount=amount)],
+                needs_wallet_amount=False,
+            ),
+        ],
+        warnings=[],
+    )
+    return job_id, result
+
+
+def confirmation_body(category_id: UUID, auto_topup: Decimal | None = None) -> ExpensePreviewConfirm:
+    return ExpensePreviewConfirm(
+        blocks=[
+            ExpensePreviewConfirmBlock(
+                id="1",
+                occurred_at=date(2026, 12, 7),
+                wallet_amount=Decimal(12),
+                items=[
+                    ExpensePreviewConfirmItem(
+                        category_id=category_id, amount=Decimal(12), auto_topup_amount=auto_topup
+                    )
+                ],
+            )
+        ]
+    )
+
+
+async def cleanup(sessions: async_sessionmaker[AsyncSession], env: Environment) -> None:
+    async with sessions.begin() as session:
+        await session.execute(delete(users).where(users.c.id == env.user.id))
+        await session.execute(delete(currencies).where(currencies.c.id.in_([env.cny.id, env.rub.id])))
+
+
+@pytest.mark.parametrize("first_action", ["delete", "confirm"])
+async def test_confirmation_and_delete_are_mutually_exclusive(engine: AsyncEngine, first_action: str) -> None:
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    async with sessions.begin() as session:
+        env = Environment(session, UuidGenerator())
+        await env.setup()
+        repository = ExpensePreviewJobRepository(session)
+        job_id, result = await seed_job(repository, env)
+        await repository.finish(job_id, result=result, error=None)
+
+    args = env.workspace.id, env.user.id, job_id
+    key = uuid4()
+    body = confirmation_body(env.expense.id)
+    changed = confirmation_body(uuid4())
+
+    def confirm_service(session: AsyncSession) -> ExpensePreviewConfirmationService:
+        return ExpensePreviewConfirmationService(
+            ExpensePreviewJobRepository(session), Environment(session, UuidGenerator()).service, FixedClock()
+        )
+
+    async def delete_job() -> None:
+        async with sessions.begin() as session:
+            await ExpensePreviewJobRepository(session).remove(*args)
+
+    async def confirm_job() -> list[UUID]:
+        async with sessions.begin() as session:
+            return await confirm_service(session).confirm(*args, key, body)
+
+    try:
+        competing: asyncio.Task[list[UUID]] | asyncio.Task[None]
+        async with sessions.begin() as session:
+            if first_action == "delete":
+                await ExpensePreviewJobRepository(session).remove(*args)
+                competing = asyncio.create_task(confirm_job())
+            else:
+                ids = await confirm_service(session).confirm(*args, key, body)
+                competing = asyncio.create_task(delete_job())
+            await asyncio.sleep(0.05)
+            assert not competing.done()
+        with pytest.raises(NotFoundError if first_action == "delete" else ConflictError):
+            await asyncio.wait_for(competing, timeout=5)
+
+        async with sessions.begin() as session:
+            jobs, count = await ExpensePreviewJobRepository(session).list_jobs(env.workspace.id, env.user.id, 20, 0)
+            assert (jobs, count) == ([], 0)
+            _, total = await Environment(session).service.list_transactions(
+                env.workspace.id,
+                wallet_id=None,
+                category_id=None,
+                date_from=None,
+                date_to=None,
+                limit=20,
+                offset=0,
+            )
+            if first_action == "delete":
+                assert total == 0
+            else:
+                assert total == 1
+                with pytest.raises(ConflictError):
+                    await ExpensePreviewJobRepository(session).read_result(*args)
+                assert await confirm_service(session).confirm(*args, key, body) == ids
+                with pytest.raises(ConflictError):
+                    await confirm_service(session).confirm(*args, key, changed)
+    finally:
+        await cleanup(sessions, env)
+
+
+async def test_deleted_running_job_cannot_be_restored(db_session: AsyncSession) -> None:
+    env = Environment(db_session)
+    await env.setup()
+    repository = ExpensePreviewJobRepository(db_session)
+    job_id, result = await seed_job(repository, env)
+
+    assert await repository.is_running(job_id)
+    await repository.remove(env.workspace.id, env.user.id, job_id)
+    assert not await repository.is_running(job_id)
+    await repository.finish(job_id, result=result, error=None)
+    with pytest.raises(NotFoundError):
+        await repository.read_result(env.workspace.id, env.user.id, job_id)
+    for table in (expense_preview_job_inputs, expense_preview_outbox):
+        statement = select(func.count()).select_from(table).where(table.c.job_id == job_id)
+        assert await db_session.scalar(statement) == 0
+
+
+async def test_confirmation_rejects_wallet_currency_changed_since_preview(db_session: AsyncSession) -> None:
+    env = Environment(db_session)
+    await env.setup()
+    repository = ExpensePreviewJobRepository(db_session)
+    job_id, result = await seed_job(repository, env)
+    await repository.finish(job_id, result=result, error=None)
+    await env.wallets.update(
+        env.cny_wallet.id,
+        env.workspace.id,
+        name=env.cny_wallet.name,
+        icon=env.cny_wallet.icon,
+        currency_id=env.rub.id,
+        now=datetime.now(UTC),
+    )
+
+    service = ExpensePreviewConfirmationService(repository, env.service, FixedClock())
+    with pytest.raises(ConflictError, match="Валюта кошелька изменилась"):
+        await service.confirm(env.workspace.id, env.user.id, job_id, uuid4(), confirmation_body(env.expense.id))
+
+
+async def test_concurrent_confirmations_create_linked_topups(engine: AsyncEngine) -> None:
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    total = Decimal("36.15")
+    async with sessions.begin() as session:
+        env = Environment(session, UuidGenerator())
+        await env.setup()
+        env.rub_wallet = await env.wallets.add(
+            env.rub_wallet.model_copy(update={"id": uuid4(), "auto_topup_category_id": env.income.id})
+        )
+        repository = ExpensePreviewJobRepository(session)
+        first, result = await seed_job(repository, env, auto_topup=total)
+        second, another = await seed_job(repository, env, auto_topup=total)
+        await repository.finish(first, result=result, error=None)
+        await repository.finish(second, result=another, error=None)
+
+    def confirm_service(session: AsyncSession) -> ExpensePreviewConfirmationService:
+        return ExpensePreviewConfirmationService(
+            ExpensePreviewJobRepository(session), Environment(session, UuidGenerator()).service, FixedClock()
+        )
+
+    async def confirm(job: UUID) -> UUID:
+        async with sessions.begin() as session:
+            saved = await confirm_service(session).confirm(
+                env.workspace.id, env.user.id, job, uuid4(), confirmation_body(env.expense.id, total)
+            )
+            return saved[0]
+
+    try:
+        async with sessions.begin() as session:
+            wrong_total = confirmation_body(env.expense.id, Decimal("36.14"))
+            with pytest.raises(ClientError, match="Итог эквивалентов"):
+                await confirm_service(session).confirm(env.workspace.id, env.user.id, first, uuid4(), wrong_total)
+
+        ids = await asyncio.wait_for(asyncio.gather(confirm(first), confirm(second)), timeout=5)
+        async with sessions() as session:
+            linked = await Environment(session).transactions.list_linked_topups(env.workspace.id, ids)
+            assert set(linked) == set(ids)
+            for topup in linked.values():
+                assert {(leg.currency_id, leg.amount) for leg in topup.legs} == {
+                    (env.cny.id, total),
+                    (env.rub.id, Decimal(12)),
+                }
+    finally:
+        await cleanup(sessions, env)
+
+
+async def test_confirmation_rejects_removed_auto_topup_configuration(db_session: AsyncSession) -> None:
+    env = Environment(db_session)
+    await env.setup()
+    env.rub_wallet = await env.wallets.add(
+        env.rub_wallet.model_copy(update={"id": uuid4(), "auto_topup_category_id": env.income.id})
+    )
+    repository = ExpensePreviewJobRepository(db_session)
+    auto_topup = Decimal(36)
+    job, result = await seed_job(repository, env, auto_topup=auto_topup)
+    await repository.finish(job, result=result, error=None)
+    await db_session.execute(
+        update(wallets).where(wallets.c.id == env.rub_wallet.id).values(auto_topup_category_id=None)
+    )
+
+    service = ExpensePreviewConfirmationService(repository, env.service, FixedClock())
+    with pytest.raises(ConflictError, match="Настройки автопополнения изменились"):
+        await service.confirm(
+            env.workspace.id, env.user.id, job, uuid4(), confirmation_body(env.expense.id, auto_topup)
+        )

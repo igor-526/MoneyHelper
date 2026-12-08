@@ -1,5 +1,7 @@
 from .category import categories
 from .currency import currencies
+from .expense_batch_request import expense_batch_requests
+from .expense_preview_job import expense_preview_job_inputs, expense_preview_jobs, expense_preview_outbox
 from .fixed_rate import fixed_rates
 from .transaction import transaction_legs, transactions
 from .user import users
@@ -9,6 +11,10 @@ from .workspace import workspaces
 __all__ = [
     "categories",
     "currencies",
+    "expense_batch_requests",
+    "expense_preview_job_inputs",
+    "expense_preview_jobs",
+    "expense_preview_outbox",
     "fixed_rates",
     "transaction_legs",
     "transactions",

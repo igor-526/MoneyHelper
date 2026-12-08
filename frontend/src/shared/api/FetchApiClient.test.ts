@@ -37,13 +37,16 @@ describe("FetchApiClient", () => {
     await createClient(fetchImpl).post(
       "/items",
       { name: "a" },
-      { query: { limit: 5, skip: undefined } },
+      { query: { limit: 5, skip: undefined }, headers: { "Idempotency-Key": "request-id" } },
     );
 
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("http://api.test/items?limit=5");
     expect(init.body).toBe('{"name":"a"}');
-    expect(init.headers).toEqual({ "Content-Type": "application/json" });
+    expect(init.headers).toEqual({
+      "Content-Type": "application/json",
+      "Idempotency-Key": "request-id",
+    });
   });
 
   it("возвращает undefined для пустого ответа (204)", async () => {
@@ -90,8 +93,10 @@ describe("FetchApiClient", () => {
           }),
       );
       const promise = catchError(
-        createClient(fetchImpl as typeof fetch, { timeoutMs: 1000 }).get("/x"),
+        createClient(fetchImpl as typeof fetch, { timeoutMs: 1000 }).get("/x", { timeoutMs: 2000 }),
       );
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(fetchImpl.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
       await vi.advanceTimersByTimeAsync(1000);
       expect(await promise).toMatchObject({ kind: "timeout", status: null });
     });

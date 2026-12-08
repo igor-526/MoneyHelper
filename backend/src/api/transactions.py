@@ -1,8 +1,9 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Header, Query, status
 
+from api.schemas.expense_batch_create import ExpenseBatchCreated, ExpenseBatchCreateInput
 from api.schemas.operation_batch import OperationBatchDelete, OperationBatchMove
 from api.schemas.transaction import (
     TransactionCreate,
@@ -11,7 +12,10 @@ from api.schemas.transaction import (
     TransactionUpdate,
 )
 from core.schemas import Page
+from core.services.expense_batch_create import ExpenseBatchService
 from core.services.transaction import TransactionService
+from depends.auth import get_current_user
+from depends.expense_batch_create import get_expense_batch_service
 from depends.transaction import get_transaction_service
 from depends.workspace import require_workspace
 
@@ -61,6 +65,17 @@ async def list_transactions(
         limit=params.limit,
         offset=params.offset,
     )
+
+
+@router.post("/batch-create", response_model=ExpenseBatchCreated, status_code=status.HTTP_201_CREATED)
+async def create_expense_batch(
+    body: ExpenseBatchCreateInput,
+    workspace_id: UUID,
+    user_id: Annotated[UUID, Depends(get_current_user)],
+    key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    service: Annotated[ExpenseBatchService, Depends(get_expense_batch_service, scope="function")],
+) -> ExpenseBatchCreated:
+    return ExpenseBatchCreated(ids=await service.create(workspace_id, user_id, key, body))
 
 
 @router.post("/bulk/delete", status_code=status.HTTP_204_NO_CONTENT)

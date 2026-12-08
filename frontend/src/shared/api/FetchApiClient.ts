@@ -59,7 +59,7 @@ export class FetchApiClient extends BaseApiClient {
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, this.timeoutMs);
+    }, request.timeoutMs ?? this.timeoutMs);
     const forwardAbort = () => controller.abort();
     request.signal?.addEventListener("abort", forwardAbort);
     if (request.signal?.aborted) controller.abort();
@@ -68,7 +68,10 @@ export class FetchApiClient extends BaseApiClient {
       return await this.fetchImpl(this.buildUrl(request), {
         method: request.method,
         credentials: "include",
-        headers: request.body === undefined ? undefined : { "Content-Type": "application/json" },
+        headers:
+          request.body === undefined
+            ? request.headers
+            : { "Content-Type": "application/json", ...request.headers },
         body: request.body === undefined ? undefined : JSON.stringify(request.body),
         signal: controller.signal,
       });

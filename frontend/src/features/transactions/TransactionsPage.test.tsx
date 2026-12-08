@@ -1,20 +1,22 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import dayjs from "dayjs";
-import type { ReactNode } from "react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { type ReactNode, useState } from "react";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceContext } from "@/features/workspaces/WorkspaceContext";
 import { ApiError, ApiClientProvider } from "@/shared/api";
 import { createQueryClient } from "@/shared/errors";
 import { ToastProvider } from "@/shared/ui";
 import { type FakeHandler, FakeApiClient } from "@/test/FakeApiClient";
 import { createToastSpy } from "@/test/toastSpy";
+import { ExpenseDraftProvider } from "./ai/ExpenseDraftProvider";
 import { DEFAULT_PAGE_SIZE } from "./useTransactions";
 import { TransactionsPage } from "./TransactionsPage";
 
 const TEST_WORKSPACE_ID = "workspace-1";
+const OTHER_WORKSPACE_ID = "workspace-2";
 
 const WALLETS = [
   {
@@ -30,6 +32,15 @@ const WALLETS = [
     name: "Карта",
     icon: "credit-card",
     currency_id: "cur2",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: null,
+  },
+  {
+    id: "w3",
+    name: "РСХБ",
+    icon: "credit-card",
+    currency_id: "cur2",
+    auto_topup_category_id: "c1",
     created_at: "2026-01-01T00:00:00Z",
     updated_at: null,
   },
@@ -53,6 +64,14 @@ const CATEGORIES = [
     id: "c2",
     type: "expense",
     name: "Продукты",
+    icon: "coins",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: null,
+  },
+  {
+    id: "c3",
+    type: "expense",
+    name: "Бытовые товары",
     icon: "coins",
     created_at: "2026-01-01T00:00:00Z",
     updated_at: null,
@@ -117,7 +136,8 @@ function defaultHandler(
 
 function withFixtures(handler: FakeHandler): FakeHandler {
   return (request) => {
-    if (request.path === "/api/workspaces") return page([WORKSPACE], { limit: 100 });
+    if (request.path === "/api/workspaces")
+      return page([WORKSPACE, { ...WORKSPACE, id: OTHER_WORKSPACE_ID }], { limit: 100 });
     if (request.path === `/api/workspaces/${TEST_WORKSPACE_ID}/wallets`)
       return page(WALLETS, { limit: 100 });
     if (request.path === "/api/currencies") return page(CURRENCIES, { limit: 100 });
@@ -133,26 +153,44 @@ function withFixtures(handler: FakeHandler): FakeHandler {
   };
 }
 
-function setup(handler: FakeHandler, path = "/transactions?tab=topup") {
+function setup(handler: FakeHandler, path = "/transactions?tab=topup", sessionControls = false) {
   const api = new FakeApiClient(withFixtures(handler));
   const toast = createToastSpy();
   const client = createQueryClient(toast);
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>
-      <ApiClientProvider client={api}>
-        <WorkspaceContext.Provider value={TEST_WORKSPACE_ID}>
-          <ToastProvider>
-            <MemoryRouter initialEntries={[path]}>
-              <Routes>
-                <Route path="/transactions" element={children} />
-              </Routes>
-            </MemoryRouter>
-          </ToastProvider>
-        </WorkspaceContext.Provider>
-      </ApiClientProvider>
-    </QueryClientProvider>
-  );
-  return { api, toast, wrapper };
+  const Wrapper = ({ children }: { children: ReactNode }) => {
+    const [workspace, setWorkspace] = useState(TEST_WORKSPACE_ID);
+    return (
+      <QueryClientProvider client={client}>
+        <ApiClientProvider client={api}>
+          <WorkspaceContext.Provider value={workspace}>
+            <ToastProvider>
+              <ExpenseDraftProvider>
+                <MemoryRouter initialEntries={[path]}>
+                  {sessionControls && (
+                    <>
+                      <Link to="/transactions?tab=expense">Открыть расходы</Link>
+                      <Link to="/other">Другой раздел</Link>
+                      <button type="button" onClick={() => setWorkspace(TEST_WORKSPACE_ID)}>
+                        Первый воркспейс
+                      </button>
+                      <button type="button" onClick={() => setWorkspace(OTHER_WORKSPACE_ID)}>
+                        Второй воркспейс
+                      </button>
+                    </>
+                  )}
+                  <Routes>
+                    <Route path="/transactions" element={children} />
+                    <Route path="/other" element={<p>Другая страница</p>} />
+                  </Routes>
+                </MemoryRouter>
+              </ExpenseDraftProvider>
+            </ToastProvider>
+          </WorkspaceContext.Provider>
+        </ApiClientProvider>
+      </QueryClientProvider>
+    );
+  };
+  return { api, toast, wrapper: Wrapper };
 }
 
 function requestsTo(api: FakeApiClient, path: string) {
@@ -422,7 +460,7 @@ describe("TransactionsPage", () => {
     render(<TransactionsPage />, { wrapper });
 
     expect(await screen.findByText("Пополнений пока нет")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Создать пополнение" }));
+    await userEvent.click(screen.getByRole("button", { name: "Добавить" }));
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Создать пополнение")).toBeInTheDocument();
@@ -433,7 +471,7 @@ describe("TransactionsPage", () => {
     render(<TransactionsPage />, { wrapper });
 
     expect(await screen.findByText("Расходов пока нет")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Создать расход" }));
+    await userEvent.click(screen.getByRole("button", { name: "Добавить" }));
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Создать расход")).toBeInTheDocument();
@@ -582,7 +620,7 @@ describe("TransactionsPage", () => {
 
     expect(await screen.findByText("Пополнений пока нет")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Создать пополнение" }));
+    await userEvent.click(screen.getByRole("button", { name: "Добавить" }));
     await fillFormOption("Кошелёк", "Карта");
     let dialog = screen.getByRole("dialog");
     await userEvent.type(within(dialog).getByLabelText("Сумма (USD)"), "10000");
@@ -635,7 +673,7 @@ describe("TransactionsPage", () => {
 
     expect(await screen.findByText("Расходов пока нет")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Создать расход" }));
+    await userEvent.click(screen.getByRole("button", { name: "Добавить" }));
     await fillFormOption("Кошелёк", "Наличные");
     await fillFormOption("Категория", "Продукты");
     let dialog = screen.getByRole("dialog");
@@ -682,7 +720,7 @@ describe("TransactionsPage", () => {
     expect(balanceCount()).toBe(0);
     const ratesBefore = rateCount();
 
-    await userEvent.click(screen.getByRole("button", { name: "Создать пополнение" }));
+    await userEvent.click(screen.getByRole("button", { name: "Добавить" }));
     await fillFormOption("Кошелёк", "Наличные");
     await fillFormOption("Категория", "Зарплата");
     const dialog = screen.getByRole("dialog");
@@ -843,4 +881,438 @@ it("переносит выбранное ручное пополнение и �
       }),
     ),
   );
+});
+
+const AI_CAPABILITY = `${EXPENSES_PATH}/ai/capability`;
+const AI_PREVIEW = `${EXPENSES_PATH}/ai/preview`;
+const AI_JOBS = `${EXPENSES_PATH}/ai/jobs`;
+const AI_JOB = `${AI_JOBS}/job-1`;
+const AI_RESULT_PATH = `${AI_JOB}/result`;
+const AI_CONFIRM = `${AI_JOB}/confirm`;
+const AI_BUTTON = "Варианты добавления";
+const AI_DIALOG = "Распознать расходы с помощью ИИ";
+const AI_ROW = { category_id: "c2", amount: "12.00", comment: "Молоко, хлеб" };
+const AI_BLOCK = {
+  id: "block-1",
+  occurred_at: "2026-03-01",
+  currency: "VND",
+  receipt_total: "300000",
+  needs_wallet_amount: false,
+  items: [AI_ROW],
+};
+const AI_RESULT = {
+  wallet_id: "w1",
+  wallet_amount: "12.00",
+  currency: "USD",
+  blocks: [AI_BLOCK],
+  warnings: [],
+};
+
+function aiJob(status: string) {
+  return {
+    job_id: "job-1",
+    status,
+    error_code: null,
+    wallet_id: "w1",
+    created_at: "2026-03-01T12:00:00Z",
+    wallet_amount: "12.00",
+  };
+}
+
+async function openAiForm() {
+  await userEvent.click(await screen.findByRole("button", { name: AI_BUTTON }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "AI чек" }));
+  return within(await screen.findByRole("dialog", { name: AI_DIALOG }));
+}
+
+async function openAiReview() {
+  await userEvent.click(await screen.findByRole("button", { name: "Проверить" }));
+  return within(await screen.findByRole("dialog", { name: "Проверьте расходы" }));
+}
+
+function photo(name = "receipt.png") {
+  return new File(["sample"], name, { type: "image/png" });
+}
+
+async function fillAiForm(form: ReturnType<typeof within>) {
+  await chooseFromDropdown(form.getByRole("combobox", { name: "Кошелёк" }), "Наличные (USD)");
+  await userEvent.upload(form.getByLabelText("Фотографии чеков"), photo());
+}
+
+describe("Распознавание расходов", () => {
+  beforeEach(() => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:receipt");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("показывает запуск только на расходах и принимает необязательную сумму вместо даты и подсказки", async () => {
+    const { api, wrapper } = setup((request) =>
+      request.path === AI_CAPABILITY
+        ? { enabled: true }
+        : defaultHandler({ expenses: [] })(request),
+    );
+    render(<TransactionsPage />, { wrapper });
+    await screen.findByText("Зарплата");
+    expect(screen.queryByRole("button", { name: AI_BUTTON })).not.toBeInTheDocument();
+    expect(requestsTo(api, AI_CAPABILITY)).toHaveLength(0);
+    await openTab("Расход");
+    const form = await openAiForm();
+    expect(form.queryByLabelText("Дата")).not.toBeInTheDocument();
+    expect(form.queryByLabelText("Комментарий для ИИ")).not.toBeInTheDocument();
+    await fillAiForm(form);
+    expect(form.getByLabelText("Сумма списания (USD)")).toBeInTheDocument();
+    expect(form.getByRole("button", { name: "Распознать" })).toBeEnabled();
+  });
+
+  it("оставляет обычное добавление основной частью двойной кнопки", async () => {
+    const { wrapper } = setup(
+      (request) =>
+        request.path === AI_CAPABILITY
+          ? { enabled: true }
+          : defaultHandler({ expenses: [] })(request),
+      "/transactions?tab=expense",
+    );
+    render(<TransactionsPage />, { wrapper });
+    const options = await screen.findByRole("button", { name: AI_BUTTON });
+    const add = screen.getByRole("button", { name: "Добавить" });
+    expect(add.parentElement).toBe(options.parentElement);
+    await userEvent.click(add);
+    expect(await screen.findByRole("dialog", { name: "Создать расход" })).toBeInTheDocument();
+  });
+
+  it("для кошелька с автопополнением принимает обе валюты, но блокирует один эквивалент", async () => {
+    const { api, wrapper } = setup((request) => {
+      if (request.path === AI_CAPABILITY) return { enabled: true };
+      if (request.path === AI_PREVIEW) return { job_id: "job-1" };
+      return defaultHandler()(request);
+    }, "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    const form = await openAiForm();
+    await chooseFromDropdown(form.getByRole("combobox", { name: "Кошелёк" }), "РСХБ (RUB)");
+    await userEvent.upload(form.getByLabelText("Фотографии чеков"), photo());
+    const main = form.getByLabelText("Сумма списания (RUB)");
+    const equivalent = form.getByLabelText("Эквивалент (USD)");
+    const submit = form.getByRole("button", { name: "Распознать" });
+    expect(submit).toBeEnabled();
+    fireEvent.change(equivalent, { target: { value: "12" } });
+    expect(submit).toBeDisabled();
+    expect(form.getByText("Сначала укажите сумму списания.")).toBeInTheDocument();
+    fireEvent.change(main, { target: { value: "950" } });
+    expect(submit).toBeEnabled();
+    fireEvent.change(equivalent, { target: { value: "" } });
+    expect(submit).toBeEnabled();
+    fireEvent.change(equivalent, { target: { value: "12" } });
+    await userEvent.click(submit);
+    await waitFor(() =>
+      expect(api.requests.find(({ path }) => path === AI_PREVIEW)?.body).toMatchObject({
+        wallet_id: "w3",
+        wallet_amount: "950",
+        auto_topup_amount: "12",
+      }),
+    );
+  });
+
+  it("применяет ограничения размера и количества и позволяет удалить фото", async () => {
+    const { wrapper } = setup(
+      (request) => (request.path === AI_CAPABILITY ? { enabled: true } : defaultHandler()(request)),
+      "/transactions?tab=expense",
+    );
+    render(<TransactionsPage />, { wrapper });
+    const form = await openAiForm();
+    const input = form.getByLabelText("Фотографии чеков");
+    const oversized = photo();
+    Object.defineProperty(oversized, "size", { value: 10_000_001 });
+    await userEvent.upload(input, oversized);
+    expect(form.queryByRole("button", { name: "Удалить фото 1" })).not.toBeInTheDocument();
+    await userEvent.upload(input, [photo("1.png"), photo("2.png"), photo("3.png"), photo("4.png")]);
+    expect(form.queryByRole("button", { name: "Удалить фото 1" })).not.toBeInTheDocument();
+    await userEvent.upload(input, [photo("1.png"), photo("2.png"), photo("3.png")]);
+    expect(form.getByRole("button", { name: "Добавить фото" })).toBeDisabled();
+    await userEvent.click(form.getByRole("button", { name: "Удалить фото 1" }));
+    expect(form.getByRole("button", { name: "Добавить фото" })).toBeEnabled();
+  });
+
+  it("хранит черновик при смене маршрута, восстанавливает снимок POST и закрывает форму после 202", async () => {
+    let posts = 0;
+    const { api, wrapper } = setup(
+      (request) => {
+        if (request.path.endsWith("/ai/capability")) return { enabled: true };
+        if (request.path === AI_PREVIEW) {
+          if (++posts === 1) throw new ApiError({ kind: "network", status: null });
+          return { job_id: "job-1" };
+        }
+        if (request.path === AI_JOBS) return page(posts === 2 ? [aiJob("queued")] : []);
+        return defaultHandler()(request);
+      },
+      "/transactions?tab=expense",
+      true,
+    );
+    render(<TransactionsPage />, { wrapper });
+    let form = await openAiForm();
+    await fillAiForm(form);
+    fireEvent.change(form.getByLabelText("Сумма списания (USD)"), { target: { value: "12.00" } });
+    await userEvent.click(screen.getByRole("link", { name: "Другой раздел" }));
+    await userEvent.click(screen.getByRole("button", { name: "Второй воркспейс" }));
+    await userEvent.click(screen.getByRole("link", { name: "Открыть расходы" }));
+    form = await openAiForm();
+    expect(form.queryByRole("button", { name: "Удалить фото 1" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Первый воркспейс" }));
+    form = await openAiForm();
+    expect(form.getByRole("button", { name: "Удалить фото 1" })).toBeEnabled();
+    expect(form.getByLabelText("Сумма списания (USD)")).toHaveValue("12.00");
+    await userEvent.click(form.getByRole("button", { name: "Распознать" }));
+    await form.findByRole("button", { name: "Повторить отправку" });
+    await userEvent.click(form.getByRole("button", { name: /Close|Закрыть/ }));
+    form = await openAiForm();
+    await userEvent.click(form.getByRole("button", { name: "Повторить отправку" }));
+    await screen.findByText("Ожидает в очереди");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: AI_DIALOG })).not.toBeInTheDocument(),
+    );
+    const uploads = api.requests.filter(({ path }) => path === AI_PREVIEW);
+    expect(uploads).toHaveLength(2);
+    expect(uploads[0]).toEqual(uploads[1]);
+    expect(uploads[0]).toMatchObject({
+      headers: { "Idempotency-Key": expect.any(String) },
+      body: { wallet_id: "w1", images: ["c2FtcGxl"], category_ids: [], wallet_amount: "12.00" },
+    });
+    expect(requestsTo(api, AI_RESULT_PATH)).toHaveLength(0);
+  });
+
+  it("загружает найденное задание по клику, сохраняет правки и подтверждает с тем же ключом после сбоя", async () => {
+    let confirmations = 0;
+    let failSaving: (error: unknown) => void = () => {};
+    const { api, wrapper } = setup(
+      (request) => {
+        if (request.path === AI_JOBS) return page(confirmations > 0 ? [] : [aiJob("succeeded")]);
+        if (request.path === AI_RESULT_PATH) return AI_RESULT;
+        if (request.path === AI_CONFIRM) {
+          if (++confirmations === 1)
+            return new Promise((_resolve, reject) => {
+              failSaving = reject;
+            });
+          return { ids: ["new"] };
+        }
+        return defaultHandler()(request);
+      },
+      "/transactions?tab=expense",
+      true,
+    );
+    render(<TransactionsPage />, { wrapper });
+    expect(await screen.findByText("Готово к проверке")).toBeInTheDocument();
+    expect(requestsTo(api, AI_RESULT_PATH)).toHaveLength(0);
+    let review = await openAiReview();
+    await review.findByText(/Чеки на 300000 VND/);
+    await chooseFromDropdown(
+      review.getByRole("combobox", { name: "Категория расхода 1" }),
+      "Бытовые товары",
+    );
+    fireEvent.change(review.getByLabelText("Комментарий операции"), {
+      target: { value: "Молоко" },
+    });
+    fireEvent.change(review.getByLabelText("Сумма (USD)"), { target: { value: "13.25" } });
+    expect(review.getByText("Разница со списанием: 1.25 USD")).toBeInTheDocument();
+    expect(review.getByRole("button", { name: "Добавить расходы" })).toBeDisabled();
+    await userEvent.click(review.getByRole("button", { name: /Close|Закрыть/ }));
+    review = await openAiReview();
+    expect(review.getByLabelText("Комментарий операции")).toHaveValue("Молоко");
+    expect(review.getByLabelText("Сумма (USD)")).toHaveValue("13.25");
+    expect(requestsTo(api, AI_RESULT_PATH)).toHaveLength(1);
+    fireEvent.change(review.getByLabelText("Сумма (USD)"), { target: { value: "12" } });
+    await userEvent.click(review.getByRole("button", { name: "Добавить расходы" }));
+    await waitFor(() => expect(confirmations).toBe(1));
+    await userEvent.click(review.getByRole("button", { name: /Close|Закрыть/ }));
+    await act(async () => failSaving(new ApiError({ kind: "network", status: null })));
+    await userEvent.click(screen.getByRole("link", { name: "Другой раздел" }));
+    await userEvent.click(screen.getByRole("link", { name: "Открыть расходы" }));
+    await screen.findByText("Ожидает подтверждения сохранения");
+    review = await openAiReview();
+    await userEvent.click(await review.findByRole("button", { name: "Повторить сохранение" }));
+    await waitFor(() => expect(screen.queryByText("Готово к проверке")).not.toBeInTheDocument());
+    const attempts = api.requests.filter(({ path }) => path === AI_CONFIRM);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]).toEqual(attempts[1]);
+    expect(attempts[0]).toMatchObject({
+      headers: { "Idempotency-Key": expect.any(String) },
+      body: {
+        blocks: [
+          {
+            id: "block-1",
+            occurred_at: "2026-03-01",
+            wallet_amount: "12.00",
+            items: [{ category_id: "c3", amount: "12", comment: "Молоко" }],
+          },
+        ],
+      },
+    });
+  });
+
+  it("сверяет сумму эквивалента и объединяет обе валюты при совпадении категорий", async () => {
+    let confirmed = false;
+    const { api, wrapper } = setup((request) => {
+      if (request.path === AI_JOBS) return page(confirmed ? [] : [aiJob("succeeded")]);
+      if (request.path === AI_RESULT_PATH)
+        return {
+          ...AI_RESULT,
+          auto_topup_currency: "RUB",
+          auto_topup_amount: "900.00",
+          blocks: [
+            {
+              ...AI_BLOCK,
+              items: [
+                { ...AI_ROW, amount: "4", auto_topup_amount: "300" },
+                {
+                  ...AI_ROW,
+                  category_id: "c3",
+                  amount: "8",
+                  auto_topup_amount: "600",
+                  comment: "Мыло",
+                },
+              ],
+            },
+          ],
+        };
+      if (request.path === AI_CONFIRM) {
+        confirmed = true;
+        return { ids: ["new"] };
+      }
+      return defaultHandler()(request);
+    }, "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    const review = await openAiReview();
+    await review.findByText("Итого эквивалент: 900.00 RUB");
+    const equivalents = review.getAllByLabelText("Эквивалент (RUB)");
+    fireEvent.change(equivalents[0]!, { target: { value: "400" } });
+    expect(review.getByText("Разница по эквиваленту: 100.00 RUB")).toBeInTheDocument();
+    expect(review.getByRole("button", { name: "Добавить расходы" })).toBeDisabled();
+    fireEvent.change(equivalents[0]!, { target: { value: "300" } });
+    await chooseFromDropdown(
+      review.getByRole("combobox", { name: "Категория расхода 1" }),
+      "Бытовые товары",
+    );
+    expect(review.getByLabelText("Эквивалент (RUB)")).toHaveValue("900.00");
+    expect(review.getByLabelText("Сумма (USD)")).toHaveValue("12.00");
+    await userEvent.click(review.getByRole("button", { name: "Добавить расходы" }));
+    await waitFor(() =>
+      expect(api.requests.find(({ path }) => path === AI_CONFIRM)?.body).toMatchObject({
+        blocks: [
+          {
+            items: [
+              {
+                category_id: "c3",
+                amount: "12.00",
+                auto_topup_amount: "900.00",
+                comment: "Мыло, Молоко, хлеб",
+              },
+            ],
+          },
+        ],
+      }),
+    );
+  });
+
+  it("показывает отдельные блоки и блокирует подтверждение при отсутствующей дате или неверной сумме блока", async () => {
+    const { wrapper } = setup((request) => {
+      if (request.path === AI_JOBS) return page([aiJob("succeeded")]);
+      if (request.path === AI_RESULT_PATH)
+        return {
+          ...AI_RESULT,
+          wallet_amount: null,
+          blocks: [
+            AI_BLOCK,
+            {
+              ...AI_BLOCK,
+              id: "block-2",
+              currency: "THB",
+              receipt_total: "100",
+              occurred_at: null,
+              needs_wallet_amount: true,
+            },
+          ],
+        };
+      return defaultHandler()(request);
+    }, "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    const review = await openAiReview();
+    expect(await review.findByText(/Чеки на 100 THB/)).toBeInTheDocument();
+    expect(review.getByText(/Чеки на 300000 VND/)).toBeInTheDocument();
+    expect(review.getByText("Укажите дату расходов.")).toBeInTheDocument();
+    const blockAmount = review.getByLabelText("Сумма списания по блоку (USD)");
+    fireEvent.change(blockAmount, { target: { value: "5" } });
+    const amounts = review.getAllByLabelText("Сумма (USD)");
+    expect(amounts[1]).toHaveValue("");
+    expect(review.getByText("Разница по блоку: -5.00 USD")).toBeInTheDocument();
+    expect(review.getByRole("button", { name: "Добавить расходы" })).toBeDisabled();
+  });
+
+  it("блокирует подтверждение повторяющихся категорий в ответе сервера", async () => {
+    const { wrapper } = setup((request) => {
+      if (request.path === AI_JOBS) return page([aiJob("succeeded")]);
+      if (request.path === AI_RESULT_PATH)
+        return {
+          ...AI_RESULT,
+          blocks: [
+            {
+              ...AI_BLOCK,
+              items: [
+                { ...AI_ROW, amount: "6" },
+                { ...AI_ROW, amount: "6" },
+              ],
+            },
+          ],
+        };
+      return defaultHandler()(request);
+    }, "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    const review = await openAiReview();
+    expect(
+      await review.findByText("Оставьте одну строку на категорию в блоке."),
+    ).toBeInTheDocument();
+    expect(review.getByRole("button", { name: "Добавить расходы" })).toBeDisabled();
+  });
+
+  it("опрашивает список через пять секунд и позволяет удалить активное задание", async () => {
+    let statuses = 0;
+    let removed = false;
+    let showQueued: (value: unknown) => void = () => {};
+    const { api, wrapper } = setup((request) => {
+      if (request.path === AI_JOBS) {
+        if (++statuses === 1)
+          return new Promise((resolve) => {
+            showQueued = resolve;
+          });
+        return page(removed ? [] : [aiJob("running")]);
+      }
+      if (request.path === AI_JOB && request.method === "DELETE") {
+        removed = true;
+        return undefined;
+      }
+      return defaultHandler()(request);
+    }, "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    await waitFor(() => expect(requestsTo(api, AI_JOBS)).toHaveLength(1));
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        showQueued(page([aiJob("queued")]));
+        await vi.advanceTimersByTimeAsync(4999);
+      });
+      expect(screen.getByText("Ожидает в очереди")).toBeInTheDocument();
+      expect(requestsTo(api, AI_JOBS)).toHaveLength(1);
+      await act(async () => vi.advanceTimersByTimeAsync(2));
+      expect(requestsTo(api, AI_JOBS)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Удалить задание" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Удалить" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Удалить задание" })).not.toBeInTheDocument(),
+    );
+    expect(api.requests).toContainEqual(
+      expect.objectContaining({ method: "DELETE", path: AI_JOB }),
+    );
+  });
 });

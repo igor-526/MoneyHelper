@@ -1,6 +1,8 @@
 export interface RequestOptions {
   query?: Record<string, string | number | boolean | null | undefined>;
   signal?: AbortSignal;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
 }
 
 /**

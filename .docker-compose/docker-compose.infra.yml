@@ -18,6 +18,28 @@ services:
     networks:
       - moneyhelper_network
 
+  redis:
+    image: redis:${REDIS_IMAGE_TAG:-7.4-alpine}
+    container_name: moneyhelper-redis
+    restart: always
+    command:
+      - redis-server
+      - --appendonly
+      - ${REDIS_APPENDONLY:-yes}
+      - --appendfsync
+      - ${REDIS_APPENDFSYNC:-everysec}
+      - --maxmemory-policy
+      - noeviction
+    volumes:
+      - moneyhelper_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - moneyhelper_network
+
 networks:
   moneyhelper_network:
     external: true
@@ -25,3 +47,5 @@ networks:
 volumes:
   moneyhelper_db_data:
     name: moneyhelper_db_data_18
+  moneyhelper_redis_data:
+    name: moneyhelper_redis_data

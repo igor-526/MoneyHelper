@@ -1,0 +1,202 @@
+import json
+from base64 import b64decode
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
+from io import BytesIO
+from uuid import uuid4
+
+import httpx
+import pytest
+from PIL import Image
+
+from core.exceptions import ExpensePreviewTimeoutError, ExpensePreviewUnavailableError
+from core.protocols.expense_recognizer import RecognitionCategory, RecognitionImage
+from utils.expense_recognition_images import image_data_url
+from utils.openai_receipt_extractor import OpenAIReceiptExtractor, OpenAIReceiptOptions
+
+
+@pytest.fixture
+def options() -> OpenAIReceiptOptions:
+    return OpenAIReceiptOptions(
+        "fixture-secret", "https://openrouter.ai/api/v1", "fixture-model", 0, 100, 32768, 4096, 1
+    )
+
+
+@pytest.fixture
+def image() -> RecognitionImage:
+    source = BytesIO()
+    Image.new("RGBA", (32, 32), (0, 0, 0, 0)).save(source, format="PNG")
+    return RecognitionImage("image/png", source.getvalue())
+
+
+def _receipt(*, currency: str = "VND", amount: str = "15000", occurred_at: str | None = None) -> dict:
+    return {
+        "currency": currency,
+        "occurred_at": occurred_at,
+        "total": amount,
+        "positions": [{"name": "Nestea", "amount": amount, "quantity": "2"}],
+    }
+
+
+def _completion(content: object, finish_reason: str = "stop") -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={"choices": [{"finish_reason": finish_reason, "message": {"content": json.dumps(content)}}]},
+    )
+
+
+async def test_one_image_with_multiple_receipts_and_classification(
+    options: OpenAIReceiptOptions, image: RecognitionImage
+) -> None:
+    categories = RecognitionCategory(uuid4(), "Напитки"), RecognitionCategory(uuid4(), "Еда")
+    calls = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        assert str(request.url) == "https://openrouter.ai/api/v1/chat/completions"
+        assert request.headers["Authorization"] == "Bearer fixture-secret"
+        payload = json.loads(request.content)
+        assert payload["model"] == "fixture-model"
+        assert payload["provider"] == {"require_parameters": True}
+        assert payload["max_completion_tokens"] == options.max_output_tokens
+        assert payload["temperature"] == 0
+        assert payload["response_format"]["json_schema"]["strict"]
+        receipt_schema = payload["response_format"]["json_schema"]["schema"]["properties"]["receipts"]["items"]
+        assert set(receipt_schema["required"]) == {"currency", "occurred_at", "total", "positions"}
+        position_schema = receipt_schema["properties"]["positions"]["items"]
+        assert set(position_schema["required"]) == {"name", "quantity", "amount", "category_id"}
+        context, photo = payload["messages"][1]["content"]
+        assert json.loads(context["text"])["allowed_categories"] == [
+            {"id": str(category.id), "path": category.path} for category in categories
+        ]
+        assert photo["type"] == "image_url"
+        data_url = photo["image_url"]["url"]
+        assert data_url.startswith("data:image/jpeg;base64,")
+        jpeg = b64decode(data_url.split(",")[1])
+        assert len(jpeg) <= options.max_image_bytes
+        with Image.open(BytesIO(jpeg)) as loaded:
+            assert loaded.getpixel((0, 0)) == (255, 255, 255)
+        first = _receipt(occurred_at="2026-12-07")
+        first["positions"][0]["category_id"] = str(categories[0].id)
+        second = _receipt(currency="CNY", amount="15.35")
+        second["positions"][0]["category_id"] = str(categories[1].id)
+        return _completion({"receipts": [first, second]})
+
+    result = await OpenAIReceiptExtractor(options, httpx.MockTransport(respond)).extract(image, categories=categories)
+    assert len(calls) == 1
+    assert [receipt.occurred_at for receipt in result.receipts] == [date(2026, 12, 7), None]
+    assert [receipt.total for receipt in result.receipts] == [Decimal(15000), Decimal("15.35")]
+    assert [receipt.positions[0].category_id for receipt in result.receipts] == [item.id for item in categories]
+    assert result.receipts[0].positions[0].quantity == "2"
+
+
+@pytest.mark.parametrize("selected_count", [0, 1])
+async def test_positions_are_always_extracted_even_without_classification(
+    options: OpenAIReceiptOptions, image: RecognitionImage, selected_count: int
+) -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/chat/completions"
+        payload = json.loads(request.content)
+        assert "provider" not in payload
+        assert "temperature" not in payload
+        receipt_schema = payload["response_format"]["json_schema"]["schema"]["properties"]["receipts"]["items"]
+        position_schema = receipt_schema["properties"]["positions"]["items"]
+        assert set(position_schema["required"]) == {"name", "quantity", "amount"}
+        assert [part["type"] for part in payload["messages"][1]["content"]] == ["image_url"]
+        receipt = _receipt(currency="RUB", amount="50")
+        receipt["positions"] = [
+            {"name": "Чай Twinings", "amount": "40", "quantity": "1 пачка"},
+            {"name": "Яблоки", "amount": "10", "quantity": "0.35 кг"},
+        ]
+        return _completion({"receipts": [receipt]})
+
+    extractor = OpenAIReceiptExtractor(
+        replace(options, base_url="https://compatible.example/v1/", temperature=None), httpx.MockTransport(respond)
+    )
+    categories = tuple(RecognitionCategory(uuid4(), "Категория") for _ in range(selected_count))
+    result = await extractor.extract(image, categories=categories)
+    positions = result.receipts[0].positions
+    assert [position.amount for position in positions] == [Decimal(40), Decimal(10)]
+    assert [position.name for position in positions] == ["Чай Twinings", "Яблоки"]
+    assert [position.quantity for position in positions] == ["1 пачка", "0.35 кг"]
+    assert all(position.category_id is None for position in positions)
+
+
+async def test_extractor_rejects_category_outside_requested_list(
+    options: OpenAIReceiptOptions, image: RecognitionImage
+):
+    categories = RecognitionCategory(uuid4(), "Напитки"), RecognitionCategory(uuid4(), "Еда")
+    receipt = _receipt()
+    receipt["positions"][0]["category_id"] = str(uuid4())
+    extractor = OpenAIReceiptExtractor(options, httpx.MockTransport(lambda _: _completion({"receipts": [receipt]})))
+
+    with pytest.raises(ExpensePreviewUnavailableError, match="недопустимую категорию"):
+        await extractor.extract(image, categories=categories)
+
+
+@pytest.mark.parametrize("status", [400, 401, 429, 500])
+async def test_provider_errors_hide_response_content(
+    options: OpenAIReceiptOptions, image: RecognitionImage, status: int
+):
+    def respond(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, text="Чувствительный ответ")
+
+    extractor = OpenAIReceiptExtractor(options, httpx.MockTransport(respond))
+    with pytest.raises(ExpensePreviewUnavailableError) as exc:
+        await extractor.extract(image, categories=())
+    assert "Чувствительный" not in str(exc.value)
+
+
+async def test_missing_key_does_not_call_transport(options: OpenAIReceiptOptions, image: RecognitionImage) -> None:
+    def unexpected(_: httpx.Request) -> httpx.Response:
+        pytest.fail("Запрос провайдеру без ключа недопустим")
+
+    extractor = OpenAIReceiptExtractor(replace(options, api_key=""), httpx.MockTransport(unexpected))
+    with pytest.raises(ExpensePreviewUnavailableError):
+        await extractor.extract(image, categories=())
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, content=b"x" * 33_000),
+        _completion({"receipts": []}),
+        _completion({"receipts": [_receipt(amount="42.501")]}),
+        _completion({"receipts": [_receipt(occurred_at="31/02/2026")]}),
+        _completion({"receipts": [_receipt(currency="RUB", amount="50")]}, "length"),
+        httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": None}}]}),
+    ],
+)
+async def test_invalid_large_or_truncated_output_is_rejected(
+    options: OpenAIReceiptOptions,
+    image: RecognitionImage,
+    response: httpx.Response,
+) -> None:
+    extractor = OpenAIReceiptExtractor(options, httpx.MockTransport(lambda _: response))
+    with pytest.raises(ExpensePreviewUnavailableError):
+        await extractor.extract(image, categories=())
+
+
+async def test_provider_timeout_maps_to_preview_timeout(
+    options: OpenAIReceiptOptions, image: RecognitionImage
+) -> None:
+    def timeout(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("Таймаут чтения", request=request)
+
+    extractor = OpenAIReceiptExtractor(options, httpx.MockTransport(timeout))
+    with pytest.raises(ExpensePreviewTimeoutError):
+        await extractor.extract(image, categories=())
+
+
+def test_provider_image_normalization_applies_orientation_and_removes_exif() -> None:
+    photo = Image.new("RGB", (120, 60), "white")
+    exif = photo.getexif()
+    exif[274] = 6
+    exif[315] = "Метаданные телефона"
+    with BytesIO() as source:
+        photo.save(source, format="JPEG", exif=exif)
+        encoded = image_data_url(RecognitionImage("image/jpeg", source.getvalue()), 4096)
+    with Image.open(BytesIO(b64decode(encoded.split(",")[1]))) as provider_image:
+        assert provider_image.size == (60, 120)
+        assert not provider_image.getexif()

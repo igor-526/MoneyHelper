@@ -24,7 +24,6 @@ export interface OperationFormProps {
 /** Настройки вкладки пополнений или расходов: общий `OperationsTab` для обеих. */
 export interface TransactionKind {
   categoryType: CategoryType;
-  createLabel: string;
   emptyTitle: string;
   useList: (
     filters: OperationFilters,
@@ -35,7 +34,6 @@ export interface TransactionKind {
 
 export const TOPUP_KIND: TransactionKind = {
   categoryType: "income",
-  createLabel: "Создать пополнение",
   emptyTitle: "Пополнений пока нет",
   useList: useTopups,
   Form: TopupForm,
@@ -43,7 +41,6 @@ export const TOPUP_KIND: TransactionKind = {
 
 export const EXPENSE_KIND: TransactionKind = {
   categoryType: "expense",
-  createLabel: "Создать расход",
   emptyTitle: "Расходов пока нет",
   useList: useTransactions,
   Form: TransactionForm,

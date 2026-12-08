@@ -2,7 +2,9 @@
 
 ## Purpose
 QualityGate frontend: lint, format, typecheck и тесты в составе make format/lint/test, тесты обработки ошибок, независимость от backend и сети.
+
 ## Requirements
+
 ### Requirement: Команды QualityGate покрывают frontend
 Корневые `make format`, `make lint` и `make test` SHALL выполнять и backend, и frontend. `make format` MUST запускать Prettier и автоисправления ESLint; `make lint` — проверки ESLint, Prettier (без записи) и `tsc --noEmit`; `make test` — unit-тесты Vitest без сети и без backend.
 
@@ -32,3 +34,11 @@ CI SHALL запускать lint, typecheck и тесты frontend отдель�
 - **WHEN** в репозиторий приходит push или pull request
 - **THEN** job frontend устанавливает зависимости по lock-файлу (`npm ci`) и выполняет lint и тесты
 
+### Requirement: Независимые тесты действий с ручными курсами
+
+Создание, редактирование и удаление ручных курсов SHALL проверяться независимыми сценариями frontend с действующим таймаутом Vitest. Набор SHALL проверять отправку запросов, обновление списка и актуальность конвертера после изменения записей.
+
+#### Scenario: Общий прогон тестов frontend
+
+- **WHEN** запускается полный набор тестов Vitest
+- **THEN** сценарии создания, редактирования и удаления ручного курса выполняются с действующим таймаутом

@@ -1,0 +1,60 @@
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+
+from core.exceptions.expense_preview import ExpensePreviewUnavailableError
+from core.protocols.expense_recognizer import RecognitionCategory, RecognitionImage
+from core.schemas.receipt_extraction import ExtractedPosition, ExtractedReceipt, PhotoExtraction
+
+MockReceiptScenario = Literal["vnd", "mixed", "missing_date", "discount", "failure"]
+
+
+class MockReceiptExtractor:
+    def __init__(self, scenario: MockReceiptScenario = "vnd") -> None:
+        self._scenario = scenario
+
+    async def extract(
+        self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...]
+    ) -> PhotoExtraction:
+        if self._scenario == "failure":
+            raise ExpensePreviewUnavailableError("Моковый сбой распознавания")
+        beverage_amount = Decimal(28500 if self._scenario == "discount" else 30000)
+        positions = [
+            ExtractedPosition(
+                name="Рис с курицей",
+                quantity="2",
+                amount=Decimal(70000),
+                category_id=categories[0].id if categories else None,
+            ),
+            ExtractedPosition(
+                name="Зелёный чай",
+                quantity="1",
+                amount=beverage_amount,
+                category_id=categories[-1].id if categories else None,
+            ),
+        ]
+        receipts = [
+            ExtractedReceipt(
+                currency="VND",
+                occurred_at=None if self._scenario == "missing_date" else date(2026, 12, 4),
+                total=Decimal(70000) + beverage_amount,
+                positions=positions,
+            )
+        ]
+        if self._scenario == "mixed":
+            receipts.append(
+                ExtractedReceipt(
+                    currency="USDT",
+                    occurred_at=date(2026, 12, 5),
+                    total=Decimal("3.34"),
+                    positions=[
+                        ExtractedPosition(
+                            name="Grab",
+                            quantity="1",
+                            amount=Decimal("3.34"),
+                            category_id=categories[-1].id if categories else None,
+                        )
+                    ],
+                )
+            )
+        return PhotoExtraction(receipts=receipts)

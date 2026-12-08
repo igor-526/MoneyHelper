@@ -1,5 +1,5 @@
 import { CompactPagination } from "./CompactPagination";
-import { Button, Flex, Modal, Spin, Typography } from "antd";
+import { Button, Dropdown, Flex, Modal, Space, Spin, Typography } from "antd";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useCurrentWorkspace } from "@/features/workspaces/useCurrentWorkspace";
@@ -15,6 +15,10 @@ import { TransactionCard } from "./TransactionCard";
 import { DEFAULT_PAGE_SIZE, useTransaction } from "./useTransactions";
 
 import { useOperationBatch } from "./useOperationBatch";
+import { AiExpenseImport } from "./ai/AiExpenseImport";
+import { AiExpenseJobs } from "./ai/AiExpenseJobs";
+import { AiExpenseReview } from "./ai/AiExpenseReview";
+import { useAiExpenseCapability } from "./ai/aiExpenseApi";
 
 const EXPENSE_PARAM = "expense";
 
@@ -38,6 +42,10 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
   }
   const [formState, setFormState] = useState<FormState>({ open: false });
   const workspace = useCurrentWorkspace();
+  const [aiWorkspaceId, setAiWorkspaceId] = useState<string>();
+  const [review, setReview] = useState<{ workspaceId: string; jobId: string }>();
+  const isExpense = kind.categoryType === "expense";
+  const aiEnabled = useAiExpenseCapability(isExpense).data?.enabled === true;
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get("tab");
   const selectionScope = `${workspace?.id ?? ""}:${tab ?? ""}:${page}`;
@@ -141,67 +149,96 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
 
   const items = listQuery.data?.items ?? [];
   const total = listQuery.data?.total ?? 0;
+  const createButton = (
+    <Button
+      aria-label="Добавить"
+      title="Добавить"
+      icon={<Icon name="plus" />}
+      type="primary"
+      onClick={openCreate}
+    />
+  );
+  const createAction =
+    isExpense && aiEnabled && workspace ? (
+      <Space.Compact>
+        {createButton}
+        <Dropdown
+          trigger={["click"]}
+          menu={{
+            items: [{ key: "ai-receipt", label: "AI чек", icon: <Icon name="sparkles" /> }],
+            onClick: () => setAiWorkspaceId(workspace.id),
+          }}
+        >
+          <Button
+            type="primary"
+            aria-label="Варианты добавления"
+            aria-haspopup="menu"
+            title="Варианты добавления"
+            icon={<Icon name="ellipsis" />}
+          />
+        </Dropdown>
+      </Space.Compact>
+    ) : (
+      createButton
+    );
 
   return (
     <Flex vertical gap={16}>
+      {selectionMode ? (
+        <Flex gap={8} align="center" wrap>
+          <Typography.Text role="status">Выбрано: {selected.length}</Typography.Text>
+          <Button
+            aria-label="Перенести"
+            title="Перенести"
+            icon={<Icon name="folder-input" />}
+            disabled={!selected.length || batch.isPending}
+            onClick={() => setAction("move")}
+          />
+          <Button
+            aria-label="Удалить"
+            title="Удалить"
+            icon={<Icon name="trash-2" />}
+            danger
+            disabled={!selected.length || batch.isPending}
+            onClick={() => setAction("delete")}
+          />
+          <Button
+            aria-label="Отменить выбор"
+            title="Отменить выбор"
+            icon={<Icon name="x" />}
+            disabled={batch.isPending}
+            onClick={clearSelection}
+          />
+        </Flex>
+      ) : (
+        <Flex gap={8} wrap>
+          {createAction}
+          {items.some((item) => !item.linked_expense_id) ? (
+            <Button
+              aria-label="Выбрать операции"
+              title="Выбрать операции"
+              icon={<Icon name="list-checks" />}
+              onClick={() => setSelectionMode(true)}
+            />
+          ) : null}
+        </Flex>
+      )}
       {selectedWallet !== undefined ? (
         <WalletRateCard wallet={selectedWallet} currencyCodeById={currencyCodeById} />
       ) : null}
+      {isExpense && workspace && (
+        <AiExpenseJobs
+          key={workspace.id}
+          wallets={wallets}
+          onOpen={(jobId) => setReview({ workspaceId: workspace.id, jobId })}
+        />
+      )}
       {listQuery.isPending ? (
         <Spin />
       ) : items.length === 0 ? (
-        <EmptyState
-          icon="banknote"
-          title={kind.emptyTitle}
-          action={{ label: kind.createLabel, onClick: openCreate }}
-        />
+        <EmptyState icon="banknote" title={kind.emptyTitle} />
       ) : (
         <>
-          {selectionMode ? (
-            <Flex gap={8} align="center" wrap>
-              <Typography.Text role="status">Выбрано: {selected.length}</Typography.Text>
-              <Button
-                aria-label="Перенести"
-                title="Перенести"
-                icon={<Icon name="folder-input" />}
-                disabled={!selected.length || batch.isPending}
-                onClick={() => setAction("move")}
-              />
-              <Button
-                aria-label="Удалить"
-                title="Удалить"
-                icon={<Icon name="trash-2" />}
-                danger
-                disabled={!selected.length || batch.isPending}
-                onClick={() => setAction("delete")}
-              />
-              <Button
-                aria-label="Отменить выбор"
-                title="Отменить выбор"
-                icon={<Icon name="x" />}
-                disabled={batch.isPending}
-                onClick={clearSelection}
-              />
-            </Flex>
-          ) : (
-            <Flex gap={8} wrap>
-              <Button
-                aria-label="Добавить"
-                title="Добавить"
-                icon={<Icon name="plus" />}
-                type="primary"
-                onClick={openCreate}
-              />
-              {items.some((item) => !item.linked_expense_id) ? (
-                <Button
-                  aria-label="Выбрать операции"
-                  title="Выбрать операции"
-                  icon={<Icon name="list-checks" />}
-                  onClick={() => setSelectionMode(true)}
-                />
-              ) : null}
-            </Flex>
-          )}
           <Flex vertical gap={8}>
             {items.map((transaction) => {
               const category = categoryById.get(transaction.category_id);
@@ -275,6 +312,29 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
         transaction={formState.transaction ?? (expenseId ? linkedExpenseQuery.data : undefined)}
         onClose={closeForm}
       />
+      {isExpense && aiEnabled && workspace && aiWorkspaceId === workspace.id ? (
+        <AiExpenseImport
+          key={workspace.id}
+          wallets={wallets}
+          categories={categories}
+          currencies={currencies}
+          workspaceCurrencyId={workspace.currency_id}
+          onClose={() => setAiWorkspaceId(undefined)}
+        />
+      ) : null}
+      {isExpense && review && review.workspaceId === workspace?.id && (
+        <AiExpenseReview
+          key={review.jobId}
+          jobId={review.jobId}
+          categories={categories}
+          currencies={currencies}
+          onClose={() => setReview(undefined)}
+          onSaved={() => {
+            setReview(undefined);
+            setPage(1);
+          }}
+        />
+      )}
     </Flex>
   );
 }
