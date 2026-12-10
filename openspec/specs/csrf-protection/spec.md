@@ -2,7 +2,9 @@
 
 ## Purpose
 Защита от CSRF: проверка заголовка Origin на небезопасных методах по CORS_ORIGINS, JSON-only тело, доставка отказа без CORS-заголовков для чужого origin.
+
 ## Requirements
+
 ### Requirement: Проверка Origin
 Для небезопасных методов (`POST`, `PUT`, `PATCH`, `DELETE`) приложение SHALL проверять заголовок `Origin`: если он присутствует и его значение не входит в `CORS_ORIGINS`, запрос MUST быть отклонён ответом 403 с JSON `{"detail": ...}` до выполнения обработчика. Значение `Origin: null` MUST отклоняться. Запрос без заголовка `Origin` (не браузерный клиент) допускается. Безопасные методы (`GET`, `HEAD`, `OPTIONS`) не проверяются.
 
@@ -34,9 +36,12 @@
 - **THEN** ответ 403 с JSON `detail` и без `access-control-allow-origin`
 
 ### Requirement: Только JSON
-Эндпоинты, принимающие тело, SHALL принимать его только как JSON (`Content-Type: application/json`); тело в форме `application/x-www-form-urlencoded`, `multipart/form-data` или `text/plain` MUST отклоняться ошибкой валидации (400) и не приводить к изменениям.
+Небезопасные эндпоинты API SHALL принимать тело в формате `application/json`, за исключением эндпоинта загрузки файлов `POST /api/workspaces/{workspace_id}/files`, который принимает `multipart/form-data`. Тело в форме `application/x-www-form-urlencoded`, `text/plain` или `multipart/form-data` на JSON-эндпоинтах MUST отклоняться ошибкой валидации (400) и не приводить к изменениям. Проверка заголовка `Origin` в `OriginCheckMiddleware` MUST применяться ко всем небезопасным методам, включая `multipart/form-data`.
 
 #### Scenario: Форма вместо JSON
 - **WHEN** на `POST /api/auth/login` приходит `application/x-www-form-urlencoded`
 - **THEN** ответ 400, вход не выполнен
 
+#### Scenario: Загрузка файла с чужого Origin
+- **WHEN** браузер отправляет `POST /api/workspaces/{workspace_id}/files` с `Content-Type: multipart/form-data` и заголовком `Origin`, отсутствующим в `CORS_ORIGINS`
+- **THEN** `OriginCheckMiddleware` отклоняет запрос со статусом `403 Forbidden` до обработки файла

@@ -9,11 +9,13 @@ from core.exceptions.expense_preview import ExpensePreviewUnavailableError
 from core.protocols.expense_recognizer import RecognitionCategory, RecognitionImage
 from core.schemas.expense_preview_job import (
     ExpensePreviewConfirmItem,
+    ExpensePreviewJobFile,
     ExpensePreviewJobInput,
     ExpensePreviewJobRequest,
 )
 from core.schemas.receipt_extraction import ExtractedPosition, ExtractedReceipt, PhotoExtraction
 from core.services.expense_preview import ExpensePreviewContext
+from tests.fakes.file import InMemoryObjectStorage
 from tests.fakes.receipt_extractor import MockReceiptExtractor
 from utils.expense_preview_tasks import recognize_preview
 
@@ -23,21 +25,34 @@ DRINK = RecognitionCategory(UUID(int=2), "Напитки")
 
 def job(
     amount: Decimal | None, categories: tuple[RecognitionCategory, ...] = (FOOD, DRINK), photos: int = 1
-) -> ExpensePreviewJobInput:
-    return ExpensePreviewJobInput(
+) -> tuple[ExpensePreviewJobInput, InMemoryObjectStorage]:
+    storage = InMemoryObjectStorage()
+    job_files: list[ExpensePreviewJobFile] = []
+    for index in range(photos):
+        key = f"ws/photo_{index}.png"
+        storage.objects[key] = (bytes([index]), "image/png")
+        job_files.append(
+            ExpensePreviewJobFile(file_id=UUID(int=100 + index), storage_key=key, content_type="image/png")
+        )
+    data = ExpensePreviewJobInput(
         request=ExpensePreviewJobRequest(
             wallet_id=UUID(int=3), wallet_amount=amount, category_ids=[category.id for category in categories]
         ),
         context=ExpensePreviewContext(
             Currency(id=UUID(int=4), name="Tether", code="USDT", decimal_places=2), None, categories
         ),
-        images=tuple(RecognitionImage("image/png", bytes([index])) for index in range(photos)),
+        files=tuple(job_files),
     )
+    return data, storage
 
 
 async def test_each_photo_is_processed_once_and_positions_are_grouped() -> None:
     class RecordingExtractor(MockReceiptExtractor):
-        calls: list[bytes] = []
+        calls: list[bytes]
+
+        def __init__(self) -> None:
+            super().__init__("discount")
+            self.calls = []
 
         async def extract(
             self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...]
@@ -45,8 +60,10 @@ async def test_each_photo_is_processed_once_and_positions_are_grouped() -> None:
             self.calls.append(image.data)
             return await super().extract(image, categories=categories)
 
-    extractor = RecordingExtractor("discount")
-    preview = await recognize_preview(job(Decimal("9.12"), photos=3), extractor)
+    data, storage = job(Decimal("9.12"), photos=3)
+    extractor = RecordingExtractor()
+    preview = await recognize_preview(data, extractor, storage)
+    assert storage.get_calls == ["ws/photo_0.png", "ws/photo_1.png", "ws/photo_2.png"]
     assert extractor.calls == [b"\0", b"\1", b"\2"]
     assert preview is not None
     block = preview.blocks[0]
@@ -63,7 +80,8 @@ async def test_one_category_is_assigned_without_classification_and_date_may_be_m
             assert categories == ()
             return await super().extract(image, categories=categories)
 
-    preview = await recognize_preview(job(Decimal("3.34"), categories=(FOOD,)), AssureNoClassification("missing_date"))
+    data, storage = job(Decimal("3.34"), categories=(FOOD,))
+    preview = await recognize_preview(data, AssureNoClassification("missing_date"), storage)
     assert preview is not None
     block = preview.blocks[0]
     assert block.occurred_at is None
@@ -72,7 +90,8 @@ async def test_one_category_is_assigned_without_classification_and_date_may_be_m
 
 
 async def test_mixed_currencies_on_one_photo_need_manual_amounts() -> None:
-    preview = await recognize_preview(job(Decimal("10.01")), MockReceiptExtractor("mixed"))
+    data, storage = job(Decimal("10.01"))
+    preview = await recognize_preview(data, MockReceiptExtractor("mixed"), storage)
     assert preview is not None
     assert [(block.currency, block.receipt_total) for block in preview.blocks] == [
         ("VND", Decimal(100000)),
@@ -103,19 +122,22 @@ async def test_rounding_remainder_is_distributed_across_blocks_and_preserves_tot
                 ]
             )
 
-    preview = await recognize_preview(job(Decimal("0.07")), TwoReceipts())
+    data, storage = job(Decimal("0.07"))
+    preview = await recognize_preview(data, TwoReceipts(), storage)
     assert preview is not None
     amounts = [item.amount for block in preview.blocks for item in block.items]
     assert amounts == [Decimal("0.02"), Decimal("0.02"), Decimal("0.02"), Decimal("0.01")]
 
 
 async def test_mock_provider_failure_is_exposed_to_worker() -> None:
+    data, storage = job(None)
     with pytest.raises(ExpensePreviewUnavailableError):
-        await recognize_preview(job(None), MockReceiptExtractor("failure"))
+        await recognize_preview(data, MockReceiptExtractor("failure"), storage)
 
 
 async def test_different_wallet_currency_requires_input_without_disclosed_charge() -> None:
-    preview = await recognize_preview(job(None), MockReceiptExtractor())
+    data, storage = job(None)
+    preview = await recognize_preview(data, MockReceiptExtractor(), storage)
     assert preview is not None
     assert preview.wallet_amount is None
     assert preview.blocks[0].needs_wallet_amount
@@ -131,28 +153,32 @@ async def test_matching_wallet_currency_keeps_source_amounts_and_warns_about_mis
             extraction.receipts[0].total += Decimal(1000)
             return extraction
 
-    original = job(None)
+    original, storage = job(None)
     currency = original.context.currency.model_copy(update={"code": "VND", "decimal_places": 0})
     data = original.model_copy(update={"context": ExpensePreviewContext(currency, None, (FOOD, DRINK))})
-    preview = await recognize_preview(data, WrongTotal())
+    preview = await recognize_preview(data, WrongTotal(), storage)
     assert preview is not None
     assert [item.amount for item in preview.blocks[0].items] == [70000, 30000]
     assert not preview.blocks[0].needs_wallet_amount
     assert preview.warnings
 
 
-def job_with_topup(wallet_amount: str, auto_topup_amount: str) -> ExpensePreviewJobInput:
-    data = job(Decimal(wallet_amount))
+def job_with_topup(wallet_amount: str, auto_topup_amount: str) -> tuple[ExpensePreviewJobInput, InMemoryObjectStorage]:
+    data, storage = job(Decimal(wallet_amount))
     data.request.auto_topup_amount = Decimal(auto_topup_amount)
     category_id = UUID(int=5)
     base_currency = Currency(id=UUID(int=6), name="Рубль", code="RUB", decimal_places=2)
-    return data.model_copy(
-        update={"context": ExpensePreviewContext(data.context.currency, base_currency, (FOOD, DRINK), category_id)}
+    return (
+        data.model_copy(
+            update={"context": ExpensePreviewContext(data.context.currency, base_currency, (FOOD, DRINK), category_id)}
+        ),
+        storage,
     )
 
 
 async def test_base_currency_equivalent_is_allocated_with_its_own_rounding() -> None:
-    preview = await recognize_preview(job_with_topup("10", "30.01"), MockReceiptExtractor())
+    data, storage = job_with_topup("10", "30.01")
+    preview = await recognize_preview(data, MockReceiptExtractor(), storage)
     assert preview is not None
     assert preview.auto_topup_amount == Decimal("30.01")
     assert preview.auto_topup_currency == "RUB"
@@ -160,14 +186,16 @@ async def test_base_currency_equivalent_is_allocated_with_its_own_rounding() -> 
 
 
 async def test_zero_wallet_share_does_not_receive_topup() -> None:
-    preview = await recognize_preview(job_with_topup("0.01", "1.23"), MockReceiptExtractor())
+    data, storage = job_with_topup("0.01", "1.23")
+    preview = await recognize_preview(data, MockReceiptExtractor(), storage)
     assert preview is not None
     assert [item.amount for item in preview.blocks[0].items] == [Decimal("0.01"), Decimal("0")]
     assert [item.auto_topup_amount for item in preview.blocks[0].items] == [Decimal("1.23"), None]
 
 
 async def test_mixed_currencies_keep_total_equivalent_for_manual_distribution() -> None:
-    preview = await recognize_preview(job_with_topup("10", "30.01"), MockReceiptExtractor("mixed"))
+    data, storage = job_with_topup("10", "30.01")
+    preview = await recognize_preview(data, MockReceiptExtractor("mixed"), storage)
     assert preview is not None
     assert preview.auto_topup_amount == Decimal("30.01")
     assert preview.auto_topup_currency == "RUB"

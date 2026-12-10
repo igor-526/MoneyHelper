@@ -2,14 +2,16 @@ import { Button, Flex, Form, Select } from "antd";
 import { useEffect, useState } from "react";
 import type { Category } from "@/features/categories/Category";
 import { categoryOptions } from "@/features/categories/categoryTree";
+import { useUploadFile } from "@/features/files/useUploadFile";
 import type { Wallet } from "@/features/wallets/Wallet";
 import { WalletSelect } from "@/features/wallets/WalletSelect";
+import { resolveErrorMessage, toApiError } from "@/shared/errors";
 import { type Currency, MoneyInput, useToast } from "@/shared/ui";
 import { isDefinitiveSubmissionError, useCreateExpenseJob } from "./aiExpenseApi";
 import { ExpenseDialog } from "./ExpenseDialog";
 import { emptyDraft, type ExpenseDraftState, useExpenseDraft } from "./ExpenseDraftProvider";
 import { isPositiveAmount } from "./expenseAmounts";
-import { readPhoto, ReceiptPhotos } from "./ReceiptPhotos";
+import { ReceiptPhotos } from "./ReceiptPhotos";
 
 interface AiExpenseImportProps {
   wallets: Wallet[];
@@ -26,11 +28,12 @@ export function AiExpenseImport({
   workspaceCurrencyId,
   onClose,
 }: AiExpenseImportProps) {
-  const { draft, update, replace } = useExpenseDraft();
+  const { draft, get, update, replace } = useExpenseDraft();
   const {
     walletId,
     categoryIds,
     photos,
+    pendingPhotos = [],
     walletAmount,
     autoTopupAmount,
     upload,
@@ -38,9 +41,11 @@ export function AiExpenseImport({
     completed,
   } = draft;
   const [initialCompletion] = useState(completed);
+  const uploadingPhotos = pendingPhotos.length > 0;
+  const uploadFile = useUploadFile();
+  const toast = useToast();
   const actionLabel = upload ? "Повторить отправку" : "Распознать";
   const createJob = useCreateExpenseJob();
-  const toast = useToast();
   const chosenWallet = wallets.find(({ id }) => id === walletId);
   const currency = currencies.find(({ id }) => id === chosenWallet?.currency_id);
   const workspaceCurrency = chosenWallet?.auto_topup_category_id
@@ -62,32 +67,66 @@ export function AiExpenseImport({
   }, [completed, initialCompletion, onClose]);
 
   function changeInput(input: Partial<ExpenseDraftState>) {
-    update({ ...draft, ...input, upload: undefined, completed: undefined });
+    const current = get();
+    const base = current ?? emptyDraft();
+    replace(current, { ...base, ...input, upload: undefined, completed: undefined });
+  }
+
+  function uploadPhotos(files: File[]) {
+    const entries = files.map((file) => ({
+      file,
+      pending: { key: crypto.randomUUID(), name: file.name },
+    }));
+    const current = get();
+    const base = current ?? emptyDraft();
+    if (
+      !replace(current, {
+        ...base,
+        pendingPhotos: [...(base.pendingPhotos ?? []), ...entries.map(({ pending }) => pending)],
+        upload: undefined,
+        completed: undefined,
+      })
+    )
+      return;
+    for (const { file, pending } of entries) {
+      void uploadFile
+        .mutateAsync(file)
+        .then((uploaded) => {
+          const latest = get();
+          if (!latest?.pendingPhotos?.some(({ key }) => key === pending.key)) return;
+          replace(latest, { ...latest, photos: [...latest.photos, uploaded] });
+        })
+        .catch((error) => {
+          toast.error(resolveErrorMessage(toApiError(error)));
+        })
+        .finally(() => {
+          const latest = get();
+          if (!latest) return;
+          replace(latest, {
+            ...latest,
+            pendingPhotos: latest.pendingPhotos?.filter(({ key }) => key !== pending.key),
+          });
+        });
+    }
   }
 
   async function recognize() {
-    if (!walletId || !photos.length || uploading || !validAmount || !validTopup) return;
+    if (!walletId || !photos.length || uploading || uploadingPhotos || !validAmount || !validTopup)
+      return;
     let pending = { ...draft, uploading: true, completed: undefined } satisfies ExpenseDraftState;
     if (!update(pending)) return;
     let snapshot = upload;
     if (!snapshot) {
-      try {
-        snapshot = {
-          key: crypto.randomUUID(),
-          body: {
-            wallet_id: walletId,
-            category_ids: categoryIds,
-            images: await Promise.all(photos.map(({ file }) => readPhoto(file))),
-            wallet_amount: walletAmount || undefined,
-            ...(autoTopupAmount ? { auto_topup_amount: autoTopupAmount } : {}),
-          },
-        };
-      } catch {
-        if (replace(pending, { ...pending, uploading: false })) {
-          toast.error("Не удалось прочитать изображение");
-        }
-        return;
-      }
+      snapshot = {
+        key: crypto.randomUUID(),
+        body: {
+          wallet_id: walletId,
+          category_ids: categoryIds,
+          file_ids: photos.map((photo) => photo.id),
+          wallet_amount: walletAmount || undefined,
+          ...(autoTopupAmount ? { auto_topup_amount: autoTopupAmount } : {}),
+        },
+      };
       const prepared = { ...pending, upload: snapshot };
       if (!replace(pending, prepared)) return;
       pending = prepared;
@@ -169,8 +208,10 @@ export function AiExpenseImport({
           </Form.Item>
           <ReceiptPhotos
             photos={photos}
+            pendingUploads={pendingPhotos}
             disabled={Boolean(uploading)}
             onChange={(photos) => changeInput({ photos })}
+            onSelectFiles={uploadPhotos}
           />
         </Form>
         <Button
@@ -178,12 +219,12 @@ export function AiExpenseImport({
           type="primary"
           loading={uploading}
           aria-label={actionLabel}
-          disabled={!currency || !photos.length || !validAmount || !validTopup}
+          disabled={!currency || !photos.length || uploadingPhotos || !validAmount || !validTopup}
           onClick={() => void recognize()}
         >
           {actionLabel}
         </Button>
-        <Button block onClick={() => update(undefined)} disabled={uploading}>
+        <Button block onClick={() => update(undefined)} disabled={uploading || uploadingPhotos}>
           Сбросить черновик
         </Button>
       </Flex>

@@ -2,6 +2,16 @@ from .analytics_dimension import AnalyticsDimension
 from .clock import Clock
 from .currency_lookup import CurrencyLookup
 from .exchange_rate_history_reader import ExchangeRateHistoryReader
+from .file import (
+    FileLookup,
+    FileNameReader,
+    FileUrlBuilder,
+    FileWriter,
+    ObjectStorage,
+    TransactionFileReader,
+    TransactionFileRepository,
+    TransactionFileWriter,
+)
 from .id_generator import IdGenerator
 from .operation_clock import OperationClock
 from .password_hasher import PasswordHasher
@@ -26,13 +36,21 @@ __all__ = [
     "Clock",
     "CurrencyLookup",
     "CurrencyRepository",
-    "IdGenerator",
     "ExchangeRateHistoryReader",
+    "FileLookup",
+    "FileNameReader",
+    "FileUrlBuilder",
+    "FileWriter",
+    "IdGenerator",
+    "ObjectStorage",
     "OperationClock",
     "PasswordHasher",
     "TokenIssuer",
     "TokenVerifier",
     "TopupLegsRule",
+    "TransactionFileReader",
+    "TransactionFileRepository",
+    "TransactionFileWriter",
     "TransactionRepository",
     "UserRepository",
     "WalletCounter",

@@ -7,9 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.exceptions import ConflictError, NotFoundError
 from core.protocols.expense_preview_job import LockedWalletSettings
-from core.protocols.expense_recognizer import RecognitionImage
 from core.schemas.expense_preview_job import (
     ExpensePreviewJobError,
+    ExpensePreviewJobFile,
     ExpensePreviewJobInput,
     ExpensePreviewJobResult,
     ExpensePreviewJobState,
@@ -17,9 +17,11 @@ from core.schemas.expense_preview_job import (
     ExpensePreviewOut,
 )
 from models.currency import currencies
+from models.expense_preview_job import expense_preview_job_files as job_files
 from models.expense_preview_job import expense_preview_job_inputs as inputs
 from models.expense_preview_job import expense_preview_jobs as jobs
 from models.expense_preview_job import expense_preview_outbox as outbox
+from models.file import files
 from models.wallet import wallets
 from models.workspace import workspaces
 from models.workspace_wallet import workspace_wallets
@@ -64,11 +66,17 @@ class ExpensePreviewJobRepository:
         await self._session.execute(
             insert(inputs).values(
                 job_id=job_id,
-                snapshot=data.model_dump(mode="json", exclude={"images"}),
-                images=[image.data for image in data.images],
-                media_types=[image.media_type for image in data.images],
+                snapshot=data.model_dump(mode="json", exclude={"files"}),
             )
         )
+        if data.files:
+            await self._session.execute(
+                insert(job_files),
+                [
+                    {"job_id": job_id, "file_id": file_ref.file_id, "position": index}
+                    for index, file_ref in enumerate(data.files)
+                ],
+            )
         await self._session.execute(insert(outbox).values(job_id=job_id, next_attempt_at=now))
         return job_id
 
@@ -207,6 +215,10 @@ class ExpensePreviewJobRepository:
         row = (await self._session.execute(statement)).one_or_none()
         return LockedWalletSettings(*row) if row is not None else None
 
+    async def list_file_ids(self, job_id: UUID) -> list[UUID]:
+        statement = select(job_files.c.file_id).where(job_files.c.job_id == job_id).order_by(job_files.c.position)
+        return list((await self._session.scalars(statement)).all())
+
     async def mark_confirmed(
         self, job_id: UUID, key: UUID, fingerprint: str, expense_ids: list[UUID], confirmed_at: datetime
     ) -> None:
@@ -221,6 +233,7 @@ class ExpensePreviewJobRepository:
                 confirmed_expense_ids=expense_ids,
             )
         )
+        await self._session.execute(delete(job_files).where(job_files.c.job_id == job_id))
 
     async def remove(self, workspace_id: UUID, user_id: UUID, job_id: UUID) -> None:
         # Блокировка общая с подтверждением, чтобы оба действия не завершились успешно.
@@ -255,16 +268,27 @@ class ExpensePreviewJobRepository:
         )
         if claimed is None:
             return None
-        row = (
+        snapshot = await self._session.scalar(select(inputs.c.snapshot).where(inputs.c.job_id == job_id))
+        file_rows = (
             await self._session.execute(
-                select(inputs.c.snapshot, inputs.c.images, inputs.c.media_types).where(inputs.c.job_id == job_id)
+                select(job_files.c.file_id, files.c.storage_key, files.c.content_type)
+                .select_from(job_files.join(files, job_files.c.file_id == files.c.id))
+                .where(job_files.c.job_id == job_id)
+                .order_by(job_files.c.position)
             )
-        ).one()
-        images = tuple(
-            RecognitionImage(media_type, image_data)
-            for media_type, image_data in zip(row.media_types, row.images, strict=True)
+        ).all()
+        job_file_refs = tuple(
+            ExpensePreviewJobFile(
+                file_id=row.file_id,
+                storage_key=row.storage_key,
+                content_type=row.content_type,
+            )
+            for row in file_rows
         )
-        return ExpensePreviewJobInput.model_validate({**row.snapshot, "images": images})
+        if snapshot is None or not job_file_refs:
+            await self.finish(job_id, result=None, error=ExpensePreviewJobError.INTERRUPTED)
+            return None
+        return ExpensePreviewJobInput.model_validate({**dict(snapshot), "files": job_file_refs})
 
     async def finish(
         self,
@@ -286,12 +310,18 @@ class ExpensePreviewJobRepository:
         if finished is not None:
             await self._session.execute(delete(outbox).where(outbox.c.job_id == job_id))
             await self._session.execute(delete(inputs).where(inputs.c.job_id == job_id))
+            if result is None:
+                await self._session.execute(delete(job_files).where(job_files.c.job_id == job_id))
 
     async def recover(self, stale_before: datetime, queued_before: datetime) -> None:
         interrupted = (
             update(jobs)
             .where(
                 or_(
+                    and_(
+                        jobs.c.status.in_([ExpensePreviewJobStatus.QUEUED, ExpensePreviewJobStatus.RUNNING]),
+                        ~select(job_files.c.job_id).where(job_files.c.job_id == jobs.c.id).exists(),
+                    ),
                     and_(jobs.c.status == ExpensePreviewJobStatus.RUNNING, jobs.c.started_at <= stale_before),
                     and_(jobs.c.status == ExpensePreviewJobStatus.QUEUED, jobs.c.created_at <= queued_before),
                     and_(jobs.c.wallet_id.is_(None), jobs.c.status != ExpensePreviewJobStatus.FAILED),
@@ -304,6 +334,7 @@ class ExpensePreviewJobRepository:
         if ids:
             await self._session.execute(delete(outbox).where(outbox.c.job_id.in_(ids)))
             await self._session.execute(delete(inputs).where(inputs.c.job_id.in_(ids)))
+            await self._session.execute(delete(job_files).where(job_files.c.job_id.in_(ids)))
 
     async def lease_publications(self, now: datetime, until: datetime, token: UUID, limit: int) -> list[UUID]:
         selected = (

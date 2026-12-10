@@ -1,8 +1,10 @@
 import { Button, Checkbox, Drawer, Form, Input, Modal } from "antd";
 import { WalletSelect } from "@/features/wallets/WalletSelect";
 import dayjs, { type Dayjs } from "dayjs";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { CategorySelect } from "@/features/categories/CategorySelect";
+import type { FileAttachment } from "@/features/files/FileAttachment";
+import { FileAttachmentsField } from "@/features/files/FileAttachmentsField";
 import { useCategories } from "@/features/categories/useCategories";
 import { useCurrentWorkspace } from "@/features/workspaces/useCurrentWorkspace";
 import { useWallets } from "@/features/wallets/useWallets";
@@ -40,6 +42,7 @@ interface TransactionFormFields {
   occurred_at?: Dayjs;
   comment?: string;
   exclude_from_analytics?: boolean;
+  files?: FileAttachment[];
 }
 
 const KNOWN_FIELDS = [
@@ -55,6 +58,8 @@ const KNOWN_FIELDS = [
 /** Один компонент для создания и редактирования расхода: валюта — валюта кошелька, не выбирается. */
 export function TransactionForm({ open, onClose, transaction }: TransactionFormProps) {
   const [form] = Form.useForm<TransactionFormFields>();
+  const [isUploadingFiles, setIsUploadingFiles] = useState(false);
+  const [attachmentsResetCount, setAttachmentsResetCount] = useState(0);
   const isMobile = useIsMobile();
   const toast = useToast();
 
@@ -86,11 +91,12 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
       occurred_at: dayjs(transaction?.occurred_at),
       comment: transaction?.comment ?? undefined,
       exclude_from_analytics: transaction?.exclude_from_analytics ?? false,
+      files: transaction?.files ?? [],
     });
   }, [open, transaction, form]);
 
   const handleSubmit = (fields: TransactionFormFields) => {
-    if (editingWithoutWallet) return;
+    if (editingWithoutWallet || isUploadingFiles) return;
 
     const payload: TransactionFormValues = {
       wallet_id: fields.wallet_id,
@@ -107,6 +113,7 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
       occurred_at: fields.occurred_at && toOccurredAt(fields.occurred_at, transaction?.occurred_at),
       comment: fields.comment,
       exclude_from_analytics: fields.exclude_from_analytics ?? false,
+      file_ids: (fields.files ?? []).map((file) => file.id),
     };
 
     const onError = (submitError: unknown) => {
@@ -126,7 +133,9 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
     const onSuccess = () => {
       toast.success(transaction ? "Расход обновлён" : "Расход создан");
       if (!transaction && fields.add_another) {
-        form.setFieldsValue({ amount: "", auto_topup_amount: "", comment: undefined });
+        form.setFieldsValue({ amount: "", auto_topup_amount: "", comment: undefined, files: [] });
+        setIsUploadingFiles(false);
+        setAttachmentsResetCount((count) => count + 1);
         return;
       }
       onClose();
@@ -202,6 +211,13 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
       >
         <Input.TextArea rows={2} maxLength={1000} showCount />
       </Form.Item>
+      <Form.Item name="files" label="Вложения" valuePropName="files">
+        <FileAttachmentsField
+          key={`${open ? "open" : "closed"}-${transaction?.id ?? "new"}-${attachmentsResetCount}`}
+          onUploadingChange={setIsUploadingFiles}
+          disabled={mutation.isPending}
+        />
+      </Form.Item>
       <Form.Item name="exclude_from_analytics" valuePropName="checked">
         <Checkbox style={{ minHeight: 44, alignItems: "center" }}>
           Не участвует в аналитике
@@ -213,7 +229,7 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
           type="primary"
           htmlType="submit"
           block
-          disabled={editingWithoutWallet}
+          disabled={editingWithoutWallet || isUploadingFiles}
           loading={mutation.isPending}
         >
           {transaction ? "Сохранить" : "Создать"}

@@ -37,6 +37,7 @@ async def create_transaction(
         occurred_at=body.occurred_at,
         comment=body.comment,
         exclude_from_analytics=body.exclude_from_analytics,
+        file_ids=body.file_ids,
     )
     return TransactionOut.model_validate(transaction)
 
@@ -123,6 +124,7 @@ async def update_transaction(
         occurred_at=body.occurred_at,
         comment=body.comment,
         exclude_from_analytics=body.exclude_from_analytics,
+        file_ids=body.file_ids,
     )
     return TransactionOut.model_validate(transaction)
 

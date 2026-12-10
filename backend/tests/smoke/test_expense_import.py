@@ -1,8 +1,6 @@
-from base64 import b64encode
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
-from io import BytesIO
 from typing import cast
 from uuid import UUID, uuid4
 
@@ -10,10 +8,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from PIL import Image
 from pydantic import SecretStr
 
-from core.entities import CategoryType, Currency, Workspace
+from core.entities import CategoryType, Currency, StoredFile, Workspace
 from core.exceptions import ConflictError, NotFoundError
 from core.protocols.expense_preview_job import LockedWalletSettings
 from core.schemas.expense_preview import ExpensePreviewItem
@@ -41,8 +38,11 @@ from depends.expense_preview import (
 from settings import settings
 from tests.api.test_transactions import make_category, make_client, make_environment, transactions_url
 from tests.fakes import (
+    FakeFileUrlBuilder,
     FixedClock,
     FixedOperationClock,
+    InMemoryFileRepository,
+    InMemoryTransactionFileRepository,
     InMemoryTransactionRepository,
     InMemoryWorkspaceRepository,
     SequentialIdGenerator,
@@ -57,6 +57,7 @@ class PreviewJobs:
         self.keys: dict[tuple[UUID, UUID, UUID], tuple[UUID, str]] = {}
         self.owners: dict[UUID, tuple[UUID, UUID]] = {}
         self.records: dict[UUID, ExpensePreviewJobInput] = {}
+        self.job_files: dict[UUID, list[UUID]] = {}
         self.results: dict[UUID, ExpensePreviewJobResult] = {}
         self.confirmed: dict[UUID, tuple[UUID, str, list[UUID]]] = {}
 
@@ -83,6 +84,7 @@ class PreviewJobs:
         self.keys[(workspace_id, user_id, key)] = (job_id, fingerprint)
         self.owners[job_id] = (workspace_id, user_id)
         self.records[job_id] = data
+        self.job_files[job_id] = [file_ref.file_id for file_ref in data.files]
         return job_id
 
     def check_owner(self, workspace_id: UUID, user_id: UUID, job_id: UUID) -> None:
@@ -123,6 +125,7 @@ class PreviewJobs:
             raise ConflictError("Задание уже подтверждено")
         self.owners.pop(job_id)
         self.records.pop(job_id)
+        self.job_files.pop(job_id, None)
         self.results.pop(job_id, None)
         self.keys = {k: v for k, v in self.keys.items() if v[0] != job_id}
 
@@ -140,20 +143,58 @@ class PreviewJobs:
             return self.results.get(job_id), None, None, None
         return self.results.get(job_id), *previous
 
+    async def list_file_ids(self, job_id: UUID) -> list[UUID]:
+        return list(self.job_files.get(job_id, ()))
+
     async def mark_confirmed(
         self, job_id: UUID, key: UUID, fingerprint: str, expense_ids: list[UUID], confirmed_at: datetime
     ) -> None:
         self.confirmed[job_id] = key, fingerprint, expense_ids
+        self.job_files.pop(job_id, None)
 
 
 @dataclass
 class Scenario:
     client: TestClient
     path: str
+    workspace_id: UUID
     wallet_id: UUID
     category: UUID
     income_category: UUID
     jobs: PreviewJobs
+    files: InMemoryFileRepository
+    transaction_files: InMemoryTransactionFileRepository
+
+    def seed_file(
+        self,
+        *,
+        workspace_id: UUID | None = None,
+        filename: str = "receipt.png",
+        content_type: str = "image/png",
+        size_bytes: int = 128,
+        image_width: int | None = 10,
+        image_height: int | None = 10,
+        is_animated: bool | None = False,
+    ) -> UUID:
+        ws = workspace_id if workspace_id is not None else self.workspace_id
+        file_id = uuid4()
+        unique_name = f"{file_id.hex[:8]}_{filename}"
+        self.files.seed(
+            StoredFile(
+                id=file_id,
+                workspace_id=ws,
+                original_filename=filename,
+                stored_filename=unique_name,
+                storage_key=f"{ws}/{unique_name}",
+                content_type=content_type,
+                size_bytes=size_bytes,
+                image_width=image_width,
+                image_height=image_height,
+                is_animated=is_animated,
+                created_at=FixedClock().now(),
+            )
+        )
+        return file_id
 
     def submit(self, body: dict | None = None, key: UUID | None = None) -> Response:
         return self.client.post(
@@ -166,12 +207,10 @@ class Scenario:
     def app(self) -> FastAPI:
         return cast(FastAPI, self.client.app)
 
-    def preview_input(self) -> dict:
-        buffer = BytesIO()
-        Image.new("RGB", (1, 1)).save(buffer, format="PNG")
+    def preview_input(self, count: int = 1) -> dict:
         return {
             "wallet_id": str(self.wallet_id),
-            "images": [b64encode(buffer.getvalue()).decode()],
+            "file_ids": [str(self.seed_file(filename=f"receipt_{idx}.png")) for idx in range(count)],
             "wallet_amount": "12",
         }
 
@@ -207,12 +246,18 @@ async def scenario() -> Scenario:
             id=workspace_id, user_id=user_id, name="Тест", currency_id=currency.id, created_at=FixedClock().now()
         )
     )
+    files = InMemoryFileRepository()
+    transaction_files = InMemoryTransactionFileRepository(files)
+    url_builder = FakeFileUrlBuilder()
     client, _ = make_client(
         wallets=wallets,
         categories=categories,
         currencies=currencies,
         workspaces=workspaces,
         transactions=transactions,
+        files=files,
+        transaction_files=transaction_files,
+        url_builder=url_builder,
         user_id=user_id,
         workspace_id=workspace_id,
         workspace_currency_id=currency.id,
@@ -226,6 +271,9 @@ async def scenario() -> Scenario:
         FixedOperationClock(),
         SequentialIdGenerator(),
         workspaces,
+        file_reader=files,
+        transaction_files=transaction_files,
+        url_builder=url_builder,
     )
     jobs = PreviewJobs(currency.code)
     reader = ExpensePreviewContextReader(workspaces, wallets, categories, currencies)
@@ -241,14 +289,23 @@ async def scenario() -> Scenario:
             get_expense_preview_context_loader: lambda: reader.read,
         }
     )
-    return Scenario(client, transactions_url(workspace_id), wallet.id, category.id, income.id, jobs)
+    return Scenario(
+        client,
+        transactions_url(workspace_id),
+        workspace_id,
+        wallet.id,
+        category.id,
+        income.id,
+        jobs,
+        files,
+        transaction_files,
+    )
 
 
 def test_queue_reads_result_and_confirms_atomically(scenario: Scenario) -> None:
     client, path = scenario.client, scenario.path
     assert client.get(f"{path}/ai/capability").json() == {"enabled": True}
-    request = scenario.preview_input()
-    request["images"] *= 3
+    request = scenario.preview_input(count=3)
     key = uuid4()
     response = scenario.submit(request, key)
     assert response.status_code == 202
@@ -281,7 +338,10 @@ def test_queue_reads_result_and_confirms_atomically(scenario: Scenario) -> None:
     retry = client.post(f"{status_url}/confirm", json=body, headers=headers)
     assert saved.status_code == retry.status_code == 201
     assert saved.json() == retry.json()
-    assert client.get(path).json()["total"] == 1
+    listed = client.get(path).json()
+    assert listed["total"] == 1
+    assert [f["id"] for f in listed["items"][0]["files"]] == request["file_ids"]
+    assert scenario.jobs.job_files.get(job_id) is None
     assert client.get(f"{path}/ai/jobs").json()["total"] == 0
     assert client.post(f"{status_url}/confirm", json=invalid, headers=headers).status_code == 409
 
@@ -302,29 +362,50 @@ def test_delete_and_isolation(scenario: Scenario) -> None:
     assert scenario.client.get(f"{scenario.path}/ai/jobs").json()["total"] == 0
 
 
-def test_preview_rejects_invalid_input_without_leaking_it(scenario: Scenario) -> None:
+def test_preview_rejects_invalid_input(scenario: Scenario) -> None:
     request = scenario.preview_input()
-    secret = "личная подсказка"
-    too_many = scenario.submit({**request, "images": request["images"] * 4, "prompt": secret})
-    assert too_many.status_code == 400
-    assert request["images"][0] not in too_many.text
-    assert secret not in too_many.text
+    four_files = [str(scenario.seed_file(filename=f"extra_{i}.png")) for i in range(4)]
+    assert scenario.submit({**request, "file_ids": []}).status_code == 400
+    assert scenario.submit({**request, "file_ids": four_files}).status_code == 400
+    assert scenario.submit({**request, "prompt": "лишнее поле"}).status_code == 400
+    assert scenario.submit({**request, "file_ids": request["file_ids"] * 2}).status_code == 400
+    assert scenario.submit({**request, "file_ids": [str(uuid4())]}).status_code == 404
+    foreign_file = scenario.seed_file(workspace_id=uuid4(), filename="foreign.png")
+    assert scenario.submit({**request, "file_ids": [str(foreign_file)]}).status_code == 404
+    pdf_file = scenario.seed_file(
+        filename="invoice.pdf", content_type="application/pdf", image_width=None, image_height=None, is_animated=None
+    )
+    assert scenario.submit({**request, "file_ids": [str(pdf_file)]}).status_code == 400
+    animated = scenario.seed_file(filename="anim.webp", content_type="image/webp", is_animated=True)
+    assert scenario.submit({**request, "file_ids": [str(animated)]}).status_code == 400
     assert scenario.submit({**request, "wallet_amount": "1.2345"}).status_code == 400
-    assert scenario.submit({**request, "images": ["AAAA"]}).status_code == 400
     assert scenario.submit({**request, "category_ids": [str(uuid4())]}).status_code == 404
     assert scenario.submit({**request, "category_ids": [str(scenario.income_category)]}).status_code == 400
-    scenario.app.dependency_overrides[get_expense_preview_limits] = lambda: ExpensePreviewLimits(1000, 40, 100)
-    assert scenario.submit(request).status_code == 413
-    assert scenario.submit({**request, "images": ["A" * 1200]}).status_code == 413
+
+    scenario.app.dependency_overrides[get_expense_preview_limits] = lambda: ExpensePreviewLimits(1000, 100, 50)
+    oversized_bytes = scenario.seed_file(filename="big.png", size_bytes=200, image_width=5, image_height=5)
+    assert scenario.submit({**request, "file_ids": [str(oversized_bytes)]}).status_code == 413
+    oversized_pixels = scenario.seed_file(filename="hd.png", size_bytes=50, image_width=10, image_height=10)
+    assert scenario.submit({**request, "file_ids": [str(oversized_pixels)]}).status_code == 413
 
 
-def test_preview_capability_requires_provider_key(scenario: Scenario, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_preview_capability_requires_provider_key_and_s3(scenario: Scenario, monkeypatch: pytest.MonkeyPatch) -> None:
     del scenario.app.dependency_overrides[is_expense_preview_enabled]
     monkeypatch.setattr(settings, "ai_expense_api_key", SecretStr(" "))
+    monkeypatch.setattr(settings, "s3_endpoint_url", "http://minio:9000")
+    monkeypatch.setattr(settings, "s3_bucket", "moneyhelper")
+    monkeypatch.setattr(settings, "s3_access_key_id", SecretStr("minioadmin"))
+    monkeypatch.setattr(settings, "s3_secret_access_key", SecretStr("minioadmin"))
+    monkeypatch.setattr(settings, "s3_public_base_url", "http://localhost:9000/moneyhelper")
     assert scenario.client.get(f"{scenario.path}/ai/capability").json() == {"enabled": False}
     assert scenario.submit().status_code == 404
+
     monkeypatch.setattr(settings, "ai_expense_api_key", SecretStr("fixture-key"))
     assert scenario.client.get(f"{scenario.path}/ai/capability").json() == {"enabled": True}
+
+    monkeypatch.setattr(settings, "s3_bucket", "")
+    assert scenario.client.get(f"{scenario.path}/ai/capability").json() == {"enabled": False}
+    assert scenario.submit().status_code == 404
 
 
 def test_topup_request_requires_charge_and_configured_wallet(scenario: Scenario) -> None:

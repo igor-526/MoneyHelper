@@ -3,9 +3,16 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from api.schemas.file import FileAttachmentOut
 from api.schemas.local_datetime import validate_local_datetime
 from api.schemas.operation_filter import OperationIds
-from api.schemas.transaction import COMMENT_MAX_LENGTH, TransactionLegOut, WorkspaceAmount, normalize_comment_text
+from api.schemas.transaction import (
+    COMMENT_MAX_LENGTH,
+    MAX_ATTACHED_FILES,
+    TransactionLegOut,
+    WorkspaceAmount,
+    normalize_comment_text,
+)
 from core.schemas import Money, PageParams
 
 
@@ -21,6 +28,7 @@ class TopupCreate(BaseModel):
     occurred_at: datetime | None = None
     exclude_from_analytics: bool = False
     comment: str | None = Field(default=None, max_length=COMMENT_MAX_LENGTH)
+    file_ids: list[UUID] = Field(default_factory=list, max_length=MAX_ATTACHED_FILES)
 
     @field_validator("comment")
     @classmethod
@@ -50,6 +58,7 @@ class TopupOut(BaseModel):
     updated_at: datetime | None
     linked_expense_id: UUID | None = None
     workspace_amount: WorkspaceAmount | None = None
+    files: list[FileAttachmentOut] = Field(default_factory=list)
 
 
 class TopupListParams(PageParams):

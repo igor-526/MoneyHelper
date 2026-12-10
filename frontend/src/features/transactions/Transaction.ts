@@ -1,3 +1,5 @@
+import type { FileAttachment } from "@/features/files/FileAttachment";
+
 /** Форма элемента `legs` ответа backend (`TransactionLegOut`). */
 export interface TransactionLeg {
   currency_id: string;
@@ -21,6 +23,7 @@ export interface Transaction {
   workspace_amount?: string | null;
   auto_topup_amount?: string | null;
   linked_expense_id?: string | null;
+  files?: FileAttachment[];
 }
 
 /** Тело запроса расхода `TransactionCreate`/`TransactionUpdate`: валюта — валюта кошелька, не передаётся. */
@@ -32,6 +35,7 @@ export interface TransactionFormValues {
   occurred_at?: string;
   exclude_from_analytics?: boolean;
   comment?: string;
+  file_ids?: string[];
 }
 
 /** Тело запроса `TopupCreate`/`TopupUpdate`: ноги — валюта воркспейса и валюта кошелька (одна, если совпадают). */
@@ -42,4 +46,5 @@ export interface TopupFormValues {
   occurred_at?: string;
   exclude_from_analytics?: boolean;
   comment?: string;
+  file_ids?: string[];
 }

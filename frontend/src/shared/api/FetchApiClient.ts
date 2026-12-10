@@ -64,15 +64,24 @@ export class FetchApiClient extends BaseApiClient {
     request.signal?.addEventListener("abort", forwardAbort);
     if (request.signal?.aborted) controller.abort();
 
+    const isFormData = request.body instanceof FormData;
+    const headers =
+      request.body === undefined || isFormData
+        ? request.headers
+        : { "Content-Type": "application/json", ...request.headers };
+    const body: BodyInit | undefined =
+      request.body === undefined
+        ? undefined
+        : request.body instanceof FormData
+          ? request.body
+          : JSON.stringify(request.body);
+
     try {
       return await this.fetchImpl(this.buildUrl(request), {
         method: request.method,
         credentials: "include",
-        headers:
-          request.body === undefined
-            ? request.headers
-            : { "Content-Type": "application/json", ...request.headers },
-        body: request.body === undefined ? undefined : JSON.stringify(request.body),
+        headers,
+        body,
         signal: controller.signal,
       });
     } catch (error) {

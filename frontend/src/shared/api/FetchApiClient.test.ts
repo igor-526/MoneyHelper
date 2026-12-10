@@ -49,6 +49,22 @@ describe("FetchApiClient", () => {
     });
   });
 
+  it("отправляет FormData напрямую с cookies и без Content-Type: application/json", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(201, { id: "file-1" }));
+    const formData = new FormData();
+    formData.append("file", new File(["hello"], "receipt.jpg", { type: "image/jpeg" }));
+
+    const result = await createClient(fetchImpl).post("/api/workspaces/w1/files", formData);
+
+    expect(result).toEqual({ id: "file-1" });
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://api.test/api/workspaces/w1/files");
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("include");
+    expect(init.body).toBe(formData);
+    expect(init.headers).toBeUndefined();
+  });
+
   it("возвращает undefined для пустого ответа (204)", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     await expect(createClient(fetchImpl).delete("/items/1")).resolves.toBeUndefined();
@@ -60,6 +76,7 @@ describe("FetchApiClient", () => {
     [403, "forbidden"],
     [404, "not_found"],
     [409, "conflict"],
+    [413, "validation"],
     [500, "server"],
   ] as const)("ответ %s превращается в ApiError(%s)", async (status, kind) => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(status, { detail: "причина" }));

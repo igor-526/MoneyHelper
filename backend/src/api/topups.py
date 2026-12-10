@@ -28,6 +28,7 @@ async def create_topup(
         occurred_at=body.occurred_at,
         comment=body.comment,
         exclude_from_analytics=body.exclude_from_analytics,
+        file_ids=body.file_ids,
     )
     return TopupOut.model_validate(topup)
 
@@ -102,6 +103,7 @@ async def update_topup(
         occurred_at=body.occurred_at,
         comment=body.comment,
         exclude_from_analytics=body.exclude_from_analytics,
+        file_ids=body.file_ids,
     )
     return TopupOut.model_validate(topup)
 

@@ -13,6 +13,8 @@ import {
   CupSoda,
   Download,
   Ellipsis,
+  ExternalLink,
+  FileText,
   Film,
   FolderInput,
   Funnel,
@@ -28,6 +30,7 @@ import {
   type LucideIcon,
   MapPin,
   Moon,
+  Paperclip,
   PartyPopper,
   Pencil,
   PiggyBank,
@@ -44,6 +47,7 @@ import {
   Trash2,
   TrendingDown,
   TrendingUp,
+  Upload,
   Utensils,
   Wallet,
   WifiOff,
@@ -110,6 +114,10 @@ const UI_ICONS: Record<string, LucideIcon> = {
   "list-checks": ListChecks,
   plus: Plus,
   x: X,
+  paperclip: Paperclip,
+  "file-text": FileText,
+  "external-link": ExternalLink,
+  upload: Upload,
 };
 
 /**

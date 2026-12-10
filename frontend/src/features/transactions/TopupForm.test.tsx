@@ -437,3 +437,69 @@ describe("TopupForm", () => {
     expect(document.querySelector(".ant-drawer")).not.toBeInTheDocument();
   });
 });
+
+describe("TopupForm: вложения", () => {
+  const UPLOADED = {
+    id: "file-topup-1",
+    filename: "statement.pdf",
+    content_type: "application/pdf",
+    size_bytes: 2048,
+    url: "https://cdn.test/statement.pdf",
+    is_image: false,
+  };
+
+  it("блокирует сохранение во время загрузки и отправляет file_ids при создании пополнения", async () => {
+    let resolveUpload: (value: unknown) => void = () => {};
+    const { api, wrapper } = setup((request) => {
+      if (request.path === `/api/workspaces/${TEST_WORKSPACE_ID}/files`) {
+        return new Promise((resolve) => {
+          resolveUpload = resolve;
+        });
+      }
+      return TOPUP;
+    });
+    const onClose = vi.fn();
+    render(<TopupForm open onClose={onClose} />, { wrapper });
+
+    await selectOption("Кошелёк", "Основной");
+    await userEvent.type(await screen.findByLabelText("Сумма (USD)"), "10");
+    await selectOption("Категория", "Зарплата");
+
+    await userEvent.upload(
+      screen.getByLabelText("Прикрепить файл"),
+      new File(["pdf"], "statement.pdf", { type: "application/pdf" }),
+    );
+
+    const submit = screen.getByRole("button", { name: "Создать" });
+    expect(submit).toBeDisabled();
+
+    resolveUpload(UPLOADED);
+    await waitFor(() => expect(submit).toBeEnabled());
+
+    await userEvent.click(submit);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+
+    const postRequest = api.requests.find(
+      (r) => r.method === "POST" && r.path === `/api/workspaces/${TEST_WORKSPACE_ID}/topups`,
+    );
+    expect(postRequest?.body).toMatchObject({ file_ids: ["file-topup-1"] });
+  });
+
+  it("открепляет существующий файл в редактировании пополнения без DELETE", async () => {
+    const { api, wrapper } = setup(() => TOPUP);
+    const onClose = vi.fn();
+    render(<TopupForm open onClose={onClose} transaction={{ ...TOPUP, files: [UPLOADED] }} />, {
+      wrapper,
+    });
+
+    expect(await screen.findByText("statement.pdf")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Открепить файл statement.pdf" }));
+    expect(api.requests.filter((r) => r.method === "DELETE")).toHaveLength(0);
+
+    await userEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+
+    const putRequest = api.requests.find((r) => r.method === "PUT");
+    expect(putRequest?.body).toMatchObject({ file_ids: [] });
+  });
+});

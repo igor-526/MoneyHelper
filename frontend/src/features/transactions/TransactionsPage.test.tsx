@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import dayjs from "dayjs";
 import { type ReactNode, useState } from "react";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { WorkspaceContext } from "@/features/workspaces/WorkspaceContext";
 import { ApiError, ApiClientProvider } from "@/shared/api";
 import { createQueryClient } from "@/shared/errors";
@@ -127,7 +127,22 @@ function page(
 function defaultHandler(
   overrides: Partial<{ topups: unknown[]; expenses: unknown[]; total: number }> = {},
 ): FakeHandler {
+  let uploadedIndex = 0;
   return (request) => {
+    if (request.method === "POST" && request.path.endsWith("/files")) {
+      const formData = request.body as FormData | undefined;
+      const uploaded = formData?.get("file");
+      const filename = uploaded instanceof File ? uploaded.name : "receipt.png";
+      uploadedIndex += 1;
+      return {
+        id: `file-${uploadedIndex}`,
+        filename,
+        content_type: uploaded instanceof File ? uploaded.type : "image/png",
+        size_bytes: uploaded instanceof File ? uploaded.size : 6,
+        url: `https://cdn.test/${filename}`,
+        is_image: true,
+      };
+    }
     if (request.path === TOPUPS_PATH) return page(overrides.topups ?? TOPUPS, overrides);
     if (request.path === EXPENSES_PATH) return page(overrides.expenses ?? EXPENSES, overrides);
     return page([]);
@@ -937,16 +952,10 @@ function photo(name = "receipt.png") {
 async function fillAiForm(form: ReturnType<typeof within>) {
   await chooseFromDropdown(form.getByRole("combobox", { name: "Кошелёк" }), "Наличные (USD)");
   await userEvent.upload(form.getByLabelText("Фотографии чеков"), photo());
+  await form.findByRole("button", { name: "Удалить фото 1" });
 }
 
 describe("Распознавание расходов", () => {
-  beforeEach(() => {
-    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:receipt");
-    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-  });
-
-  afterEach(() => vi.restoreAllMocks());
-
   it("показывает запуск только на расходах и принимает необязательную сумму вместо даты и подсказки", async () => {
     const { api, wrapper } = setup((request) =>
       request.path === AI_CAPABILITY
@@ -992,6 +1001,7 @@ describe("Распознавание расходов", () => {
     const form = await openAiForm();
     await chooseFromDropdown(form.getByRole("combobox", { name: "Кошелёк" }), "РСХБ (RUB)");
     await userEvent.upload(form.getByLabelText("Фотографии чеков"), photo());
+    await form.findByRole("button", { name: "Удалить фото 1" });
     const main = form.getByLabelText("Сумма списания (RUB)");
     const equivalent = form.getByLabelText("Эквивалент (USD)");
     const submit = form.getByRole("button", { name: "Распознать" });
@@ -1008,6 +1018,7 @@ describe("Распознавание расходов", () => {
     await waitFor(() =>
       expect(api.requests.find(({ path }) => path === AI_PREVIEW)?.body).toMatchObject({
         wallet_id: "w3",
+        file_ids: ["file-1"],
         wallet_amount: "950",
         auto_topup_amount: "12",
       }),
@@ -1015,13 +1026,15 @@ describe("Распознавание расходов", () => {
   });
 
   it("применяет ограничения размера и количества и позволяет удалить фото", async () => {
-    const { wrapper } = setup(
-      (request) => (request.path === AI_CAPABILITY ? { enabled: true } : defaultHandler()(request)),
+    const fallback = defaultHandler();
+    const { api, wrapper } = setup(
+      (request) => (request.path === AI_CAPABILITY ? { enabled: true } : fallback(request)),
       "/transactions?tab=expense",
     );
     render(<TransactionsPage />, { wrapper });
     const form = await openAiForm();
     const input = form.getByLabelText("Фотографии чеков");
+    expect(input).toHaveStyle({ display: "none" });
     const oversized = photo();
     Object.defineProperty(oversized, "size", { value: 10_000_001 });
     await userEvent.upload(input, oversized);
@@ -1029,13 +1042,105 @@ describe("Распознавание расходов", () => {
     await userEvent.upload(input, [photo("1.png"), photo("2.png"), photo("3.png"), photo("4.png")]);
     expect(form.queryByRole("button", { name: "Удалить фото 1" })).not.toBeInTheDocument();
     await userEvent.upload(input, [photo("1.png"), photo("2.png"), photo("3.png")]);
+    await form.findByRole("button", { name: "Удалить фото 3" });
     expect(form.getByRole("button", { name: "Добавить фото" })).toBeDisabled();
     await userEvent.click(form.getByRole("button", { name: "Удалить фото 1" }));
     expect(form.getByRole("button", { name: "Добавить фото" })).toBeEnabled();
+    expect(api.requests.filter((r) => r.method === "DELETE")).toHaveLength(0);
+  });
+
+  it("блокирует кнопку «Распознать» во время загрузки фото и отправляет file_ids", async () => {
+    let resolveUpload: (value: unknown) => void = () => {};
+    const fallback = defaultHandler();
+    const { api, wrapper } = setup((request) => {
+      if (request.path === AI_CAPABILITY) return { enabled: true };
+      if (request.method === "POST" && request.path.endsWith("/files")) {
+        return new Promise((resolve) => {
+          resolveUpload = resolve;
+        });
+      }
+      if (request.path === AI_PREVIEW) return { job_id: "job-1" };
+      return fallback(request);
+    }, "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    const form = await openAiForm();
+    await chooseFromDropdown(form.getByRole("combobox", { name: "Кошелёк" }), "Наличные (USD)");
+    await userEvent.upload(form.getByLabelText("Фотографии чеков"), photo("check.png"));
+
+    const submit = form.getByRole("button", { name: "Распознать" });
+    expect(submit).toBeDisabled();
+
+    resolveUpload({
+      id: "uploaded-photo-1",
+      filename: "check.png",
+      content_type: "image/png",
+      size_bytes: 6,
+      url: "https://cdn.test/check.png",
+      is_image: true,
+    });
+    await waitFor(() => expect(submit).toBeEnabled());
+
+    const img = form.getByRole("img", { name: "Фото 1: check.png" });
+    expect(img).toHaveAttribute("src", "https://cdn.test/check.png");
+
+    await userEvent.click(submit);
+    await waitFor(() => expect(api.requests.some(({ path }) => path === AI_PREVIEW)).toBe(true));
+    const previewBody = api.requests.find(({ path }) => path === AI_PREVIEW)?.body;
+    expect(previewBody).toMatchObject({ wallet_id: "w1", file_ids: ["uploaded-photo-1"] });
+    expect(previewBody).not.toHaveProperty("images");
+  });
+
+  it("сохраняет загрузку фото в черновике после закрытия формы и смены воркспейса", async () => {
+    let resolveUpload: (value: unknown) => void = () => {};
+    const fallback = defaultHandler();
+    const { wrapper } = setup(
+      (request) => {
+        if (request.path.endsWith("/ai/capability")) return { enabled: true };
+        if (request.method === "POST" && request.path.endsWith("/files")) {
+          return new Promise((resolve) => {
+            resolveUpload = resolve;
+          });
+        }
+        return fallback(request);
+      },
+      "/transactions?tab=expense",
+      true,
+    );
+    render(<TransactionsPage />, { wrapper });
+    let form = await openAiForm();
+    await chooseFromDropdown(form.getByRole("combobox", { name: "Кошелёк" }), "Наличные (USD)");
+    await userEvent.upload(form.getByLabelText("Фотографии чеков"), photo("pending.png"));
+    await userEvent.click(form.getByRole("button", { name: /Close|Закрыть/ }));
+    form = await openAiForm();
+    expect(form.getByText("pending.png")).toBeInTheDocument();
+    expect(form.getByRole("button", { name: "Распознать" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("link", { name: "Другой раздел" }));
+    await userEvent.click(screen.getByRole("button", { name: "Второй воркспейс" }));
+    await act(async () => {
+      resolveUpload({
+        id: "late-photo",
+        filename: "pending.png",
+        content_type: "image/png",
+        size_bytes: 6,
+        url: "https://cdn.test/pending.png",
+        is_image: true,
+      });
+    });
+    await userEvent.click(screen.getByRole("link", { name: "Открыть расходы" }));
+    form = await openAiForm();
+    expect(form.queryByRole("button", { name: "Удалить фото 1" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Первый воркспейс" }));
+    form = await openAiForm();
+    expect(form.getByRole("img", { name: "Фото 1: pending.png" })).toHaveAttribute(
+      "src",
+      "https://cdn.test/pending.png",
+    );
+    expect(form.getByRole("button", { name: "Распознать" })).toBeEnabled();
   });
 
   it("хранит черновик при смене маршрута, восстанавливает снимок POST и закрывает форму после 202", async () => {
     let posts = 0;
+    const fallback = defaultHandler();
     const { api, wrapper } = setup(
       (request) => {
         if (request.path.endsWith("/ai/capability")) return { enabled: true };
@@ -1044,7 +1149,7 @@ describe("Распознавание расходов", () => {
           return { job_id: "job-1" };
         }
         if (request.path === AI_JOBS) return page(posts === 2 ? [aiJob("queued")] : []);
-        return defaultHandler()(request);
+        return fallback(request);
       },
       "/transactions?tab=expense",
       true,
@@ -1076,7 +1181,7 @@ describe("Распознавание расходов", () => {
     expect(uploads[0]).toEqual(uploads[1]);
     expect(uploads[0]).toMatchObject({
       headers: { "Idempotency-Key": expect.any(String) },
-      body: { wallet_id: "w1", images: ["c2FtcGxl"], category_ids: [], wallet_amount: "12.00" },
+      body: { wallet_id: "w1", file_ids: ["file-1"], category_ids: [], wallet_amount: "12.00" },
     });
     expect(requestsTo(api, AI_RESULT_PATH)).toHaveLength(0);
   });

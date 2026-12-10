@@ -1,19 +1,22 @@
 import hashlib
+from collections.abc import Sequence
 from datetime import datetime, time
 from decimal import Decimal
 from uuid import UUID
 
-from core.exceptions import ClientError, ConflictError, NotFoundError
+from core.entities.file import AI_PREVIEW_IMAGE_CONTENT_TYPES
+from core.exceptions import ClientError, ConflictError, ExpensePreviewTooLargeError, NotFoundError
 from core.protocols.clock import Clock
 from core.protocols.expense_preview_job import (
     ExpensePreviewConfirmationRepository,
     ExpensePreviewJobRepository,
     ExpenseWriter,
 )
-from core.protocols.expense_recognizer import RecognitionImage
+from core.protocols.file import FileLookup
 from core.protocols.id_generator import IdGenerator
 from core.schemas.expense_preview_job import (
     ExpensePreviewConfirm,
+    ExpensePreviewJobFile,
     ExpensePreviewJobInput,
     ExpensePreviewJobRequest,
     ExpensePreviewJobState,
@@ -21,11 +24,49 @@ from core.schemas.expense_preview_job import (
 )
 
 
-def fingerprint(request: ExpensePreviewJobRequest, images: tuple[RecognitionImage, ...]) -> str:
+def fingerprint(request: ExpensePreviewJobRequest, file_ids: Sequence[UUID]) -> str:
     digest = hashlib.sha256(request.model_dump_json().encode())
-    for image in images:
-        digest.update(hashlib.sha256(image.data).digest())
+    for file_id in file_ids:
+        digest.update(file_id.bytes)
     return digest.hexdigest()
+
+
+async def validate_preview_files(
+    files_reader: FileLookup,
+    workspace_id: UUID,
+    file_ids: Sequence[UUID],
+    *,
+    max_image_bytes: int,
+    max_image_pixels: int,
+) -> tuple[ExpensePreviewJobFile, ...]:
+    if len(set(file_ids)) != len(file_ids):
+        raise ClientError("Файлы не должны повторяться")
+    found = await files_reader.get_by_ids(workspace_id, file_ids)
+    by_id = {stored.id: stored for stored in found}
+    if len(by_id) != len(file_ids):
+        raise NotFoundError("Файл не найден")
+
+    job_files: list[ExpensePreviewJobFile] = []
+    for file_id in file_ids:
+        stored = by_id[file_id]
+        if stored.content_type not in AI_PREVIEW_IMAGE_CONTENT_TYPES:
+            raise ClientError("Загрузите корректное изображение JPEG, PNG или WebP")
+        if stored.image_width is None or stored.image_height is None:
+            raise ClientError("Загрузите корректное изображение JPEG, PNG или WebP")
+        if stored.is_animated is True:
+            raise ClientError("Загрузите статичное изображение")
+        if stored.size_bytes > max_image_bytes:
+            raise ExpensePreviewTooLargeError("Превышен размер изображения")
+        if stored.image_width * stored.image_height > max_image_pixels:
+            raise ExpensePreviewTooLargeError("Превышено разрешение изображения")
+        job_files.append(
+            ExpensePreviewJobFile(
+                file_id=stored.id,
+                storage_key=stored.storage_key,
+                content_type=stored.content_type,
+            )
+        )
+    return tuple(job_files)
 
 
 class ExpensePreviewJobService:
@@ -109,6 +150,7 @@ class ExpensePreviewConfirmationService:
             actual = (wallet.auto_topup_category_id, wallet.workspace_currency)
             if None in expected or actual != expected or wallet.workspace_currency == wallet.currency:
                 raise ConflictError("Настройки автопополнения изменились. Запустите распознавание заново")
+        job_file_ids = await self._jobs.list_file_ids(job_id)
         created = []
         for block in body.blocks:
             occurred_at = datetime.combine(block.occurred_at, time.min)
@@ -121,6 +163,7 @@ class ExpensePreviewConfirmationService:
                     occurred_at=occurred_at,
                     comment=(item.comment or "").strip() or None,
                     auto_topup_amount=item.auto_topup_amount,
+                    file_ids=job_file_ids,
                 )
                 created.append(expense.id)
         await self._jobs.mark_confirmed(job_id, key, digest, created, self._clock.now())

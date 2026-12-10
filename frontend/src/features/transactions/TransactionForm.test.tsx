@@ -468,3 +468,83 @@ it("в настольной модалке восстанавливает сум
   );
   expect(await screen.findByLabelText("Сумма списания (USD)")).toHaveValue("36.00");
 });
+
+describe("TransactionForm: вложения", () => {
+  const UPLOADED = {
+    id: "file-1",
+    filename: "receipt.jpg",
+    content_type: "image/jpeg",
+    size_bytes: 1200,
+    url: "https://cdn.test/receipt.jpg",
+    is_image: true,
+  };
+
+  it("блокирует сохранение во время загрузки файла и передаёт file_ids при создании", async () => {
+    let resolveUpload: (value: unknown) => void = () => {};
+    const { api, wrapper } = setup((request) => {
+      if (request.path === `/api/workspaces/${TEST_WORKSPACE_ID}/files`) {
+        return new Promise((resolve) => {
+          resolveUpload = resolve;
+        });
+      }
+      return TRANSACTION;
+    });
+    const onClose = vi.fn();
+    render(<TransactionForm open onClose={onClose} />, { wrapper });
+
+    await fillMinimalForm();
+    await userEvent.upload(
+      screen.getByLabelText("Прикрепить файл"),
+      new File(["img"], "receipt.jpg", { type: "image/jpeg" }),
+    );
+
+    const submit = screen.getByRole("button", { name: "Создать" });
+    expect(submit).toBeDisabled();
+
+    resolveUpload(UPLOADED);
+    await waitFor(() => expect(submit).toBeEnabled());
+
+    await userEvent.click(submit);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+
+    const postRequest = api.requests.find(
+      (r) => r.method === "POST" && r.path === `/api/workspaces/${TEST_WORKSPACE_ID}/transactions`,
+    );
+    expect(postRequest?.body).toMatchObject({ file_ids: ["file-1"] });
+  });
+
+  it("показывает существующие файлы при редактировании и открепляет без DELETE", async () => {
+    const existingFiles = [
+      UPLOADED,
+      {
+        id: "file-2",
+        filename: "invoice.pdf",
+        content_type: "application/pdf",
+        size_bytes: 5000,
+        url: "https://cdn.test/invoice.pdf",
+        is_image: false,
+      },
+    ];
+    const { api, wrapper } = setup(() => TRANSACTION);
+    const onClose = vi.fn();
+    render(
+      <TransactionForm
+        open
+        onClose={onClose}
+        transaction={{ ...TRANSACTION, files: existingFiles }}
+      />,
+      { wrapper },
+    );
+
+    expect(await screen.findByText("invoice.pdf")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Открепить файл invoice.pdf" }));
+    expect(screen.queryByText("invoice.pdf")).not.toBeInTheDocument();
+    expect(api.requests.filter((r) => r.method === "DELETE")).toHaveLength(0);
+
+    await userEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+
+    const putRequest = api.requests.find((r) => r.method === "PUT");
+    expect(putRequest?.body).toMatchObject({ file_ids: ["file-1"] });
+  });
+});

@@ -2,15 +2,18 @@ from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 
-from core.entities import Category, CategoryType, Transaction, TransactionLeg, Wallet
+from core.entities import Category, CategoryType, StoredFile, Transaction, TransactionLeg, Wallet
 from core.exceptions import ClientError, ConflictError, NotFoundError
 from core.protocols import (
     CategoryRepository,
     Clock,
     CurrencyRepository,
+    FileLookup,
+    FileUrlBuilder,
     IdGenerator,
     OperationClock,
     TopupLegsRule,
+    TransactionFileRepository,
     TransactionRepository,
     WalletRepository,
     WorkspaceCurrencyReader,
@@ -18,6 +21,11 @@ from core.protocols import (
 from core.services.money_validation import validate_leg_amount
 from core.services.operation_batch import OperationBatch
 from core.services.operation_equivalent import amount_in_currency
+from core.services.transaction_files import (
+    attach_files_to_transactions,
+    to_attachments,
+    validate_workspace_files,
+)
 from core.services.transaction_kind import get_of_type
 
 NOT_FOUND_MESSAGE = "Пополнение не найдено"
@@ -38,6 +46,10 @@ class TopupService:
         clock: Clock,
         operation_clock: OperationClock,
         ids: IdGenerator,
+        *,
+        file_reader: FileLookup | None = None,
+        transaction_files: TransactionFileRepository | None = None,
+        url_builder: FileUrlBuilder | None = None,
     ) -> None:
         self._transactions = transactions
         self._wallets = wallets
@@ -49,6 +61,9 @@ class TopupService:
         self._clock = clock
         self._operation_clock = operation_clock
         self._ids = ids
+        self._file_reader = file_reader
+        self._transaction_files = transaction_files
+        self._url_builder = url_builder
 
     async def create_topup(
         self,
@@ -60,8 +75,10 @@ class TopupService:
         occurred_at: datetime | None,
         comment: str | None = None,
         exclude_from_analytics: bool = False,
+        file_ids: Sequence[UUID] = (),
     ) -> Transaction:
         await self._validate_topup_input(workspace_id, wallet_id=wallet_id, category_id=category_id, legs=legs)
+        validated_files = await self._validate_files(workspace_id, file_ids)
         now = self._clock.now()
         topup = Transaction(
             id=self._ids.new(),
@@ -74,9 +91,16 @@ class TopupService:
             exclude_from_analytics=exclude_from_analytics,
             created_at=now,
         )
-        return await self._transactions.add(topup)
+        stored = await self._transactions.add(topup)
+        if validated_files and self._transaction_files is not None:
+            await self._transaction_files.replace_for_transaction(stored.id, [f.id for f in validated_files])
+        return self._with_direct_files(stored, validated_files)
 
     async def get_topup(self, topup_id: UUID, workspace_id: UUID) -> Transaction:
+        topup = await self._get_income(topup_id, workspace_id)
+        return (await self._with_files([topup]))[0]
+
+    async def _get_income(self, topup_id: UUID, workspace_id: UUID) -> Transaction:
         topup = await get_of_type(self._transactions, self._categories, topup_id, workspace_id, CategoryType.INCOME)
         if topup is None:
             raise NotFoundError(NOT_FOUND_MESSAGE)
@@ -128,7 +152,7 @@ class TopupService:
                 topup.model_copy(update={"workspace_amount": amount_in_currency(topup, currency_id)})
                 for topup in items
             ]
-        return items, total
+        return await self._with_files(items), total
 
     async def update_topup(
         self,
@@ -141,11 +165,13 @@ class TopupService:
         occurred_at: datetime | None,
         comment: str | None = None,
         exclude_from_analytics: bool = False,
+        file_ids: Sequence[UUID] = (),
     ) -> Transaction:
-        current = await self.get_topup(topup_id, workspace_id)
+        current = await self._get_income(topup_id, workspace_id)
         if current.linked_expense_id is not None:
             raise ConflictError("Автопополнение изменяется через связанный расход")
         await self._validate_topup_input(workspace_id, wallet_id=wallet_id, category_id=category_id, legs=legs)
+        validated_files = await self._validate_files(workspace_id, file_ids)
         now = self._clock.now()
         topup = await self._transactions.update(
             topup_id,
@@ -160,15 +186,34 @@ class TopupService:
         )
         if topup is None:
             raise NotFoundError(NOT_FOUND_MESSAGE)
-        return topup
+        if self._transaction_files is not None:
+            await self._transaction_files.replace_for_transaction(topup.id, [f.id for f in validated_files])
+        return self._with_direct_files(topup, validated_files)
 
     async def delete_topup(self, topup_id: UUID, workspace_id: UUID) -> None:
-        current = await self.get_topup(topup_id, workspace_id)
+        current = await self._get_income(topup_id, workspace_id)
         if current.linked_expense_id is not None:
             raise ConflictError("Автопополнение изменяется через связанный расход")
         deleted = await self._transactions.delete(topup_id, workspace_id)
         if not deleted:
             raise NotFoundError(NOT_FOUND_MESSAGE)
+
+    async def _validate_files(self, workspace_id: UUID, file_ids: Sequence[UUID]) -> list[StoredFile]:
+        if not file_ids:
+            return []
+        if self._file_reader is None:
+            raise NotFoundError("Файл не найден")
+        return await validate_workspace_files(self._file_reader, workspace_id, file_ids)
+
+    def _with_direct_files(self, topup: Transaction, files: Sequence[StoredFile]) -> Transaction:
+        if not files or self._url_builder is None:
+            return topup.model_copy(update={"files": ()})
+        return topup.model_copy(update={"files": to_attachments(files, self._url_builder)})
+
+    async def _with_files(self, topups: list[Transaction]) -> list[Transaction]:
+        if not topups or self._transaction_files is None or self._url_builder is None:
+            return topups
+        return await attach_files_to_transactions(self._transaction_files, self._url_builder, topups)
 
     async def _validate_topup_input(
         self, workspace_id: UUID, *, wallet_id: UUID, category_id: UUID, legs: Sequence[TransactionLeg]

@@ -9,6 +9,7 @@ from api.currencies import router as currencies_router
 from api.errors import register_error_handlers
 from api.exchange_rates import router as exchange_rates_router
 from api.expense_preview import router as expense_preview_router
+from api.files import router as files_router
 from api.fixed_rates import router as fixed_rates_router
 from api.icons import router as icons_router
 from api.topups import router as topups_router
@@ -21,6 +22,7 @@ from settings import settings
 from utils.configure_cors import configure_cors
 from utils.configure_sentry import configure_sentry
 from utils.database import close_database, engine
+from utils.file_upload_limit_middleware import FileUploadLimitMiddleware
 from utils.origin_check_middleware import OriginCheckMiddleware
 from utils.seeding import run_seeding
 from utils.unhandled_error_middleware import UnhandledErrorMiddleware
@@ -49,6 +51,7 @@ def create_app() -> FastAPI:
     application.include_router(currencies_router)
     application.include_router(exchange_rates_router)
     application.include_router(expense_preview_router)
+    application.include_router(files_router)
     application.include_router(fixed_rates_router)
     application.include_router(icons_router)
     application.include_router(topups_router)
@@ -60,6 +63,7 @@ def create_app() -> FastAPI:
     register_error_handlers(application)
     # Порядок важен: последний добавленный middleware — самый внешний. Обработчик 500 и проверка Origin
     # должны быть внутри CORS, иначе их ответы не получат CORS-заголовков.
+    application.add_middleware(FileUploadLimitMiddleware, max_file_bytes=settings.file_max_bytes)
     application.add_middleware(UnhandledErrorMiddleware)
     application.add_middleware(OriginCheckMiddleware, allowed_origins=settings.cors_origins)
     configure_cors(application, settings.cors_origins)

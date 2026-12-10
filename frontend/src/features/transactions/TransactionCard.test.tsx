@@ -194,3 +194,88 @@ it("показывает целое число для валюты без дро
   );
   expect(screen.getAllByText("150 VND")).toHaveLength(1);
 });
+
+describe("TransactionCard: вложения", () => {
+  const FILES = [
+    {
+      id: "f1",
+      filename: "receipt.jpg",
+      content_type: "image/jpeg",
+      size_bytes: 1024,
+      url: "https://cdn.test/receipt.jpg",
+      is_image: true,
+    },
+    {
+      id: "f2",
+      filename: "check.pdf",
+      content_type: "application/pdf",
+      size_bytes: 4096,
+      url: "https://cdn.test/check.pdf",
+      is_image: false,
+    },
+  ];
+
+  it("показывает индикатор вложений и открывает просмотрщик без вызова onEdit", async () => {
+    const onEdit = vi.fn();
+    render(
+      <TransactionCard
+        transaction={{ ...TRANSACTION, files: FILES }}
+        walletName="Наличные"
+        category={{ name: "Зарплата", icon: "banknote" }}
+        currencyCodeById={CURRENCY_CODE_BY_ID}
+        onEdit={onEdit}
+      />,
+    );
+
+    const indicator = screen.getByRole("button", { name: "Вложений: 2" });
+    expect(indicator).toHaveTextContent("2");
+
+    await userEvent.click(indicator);
+
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(await screen.findByText("Вложения")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "receipt.jpg" })).toHaveAttribute("src", FILES[0]?.url);
+    expect(screen.getByRole("link", { name: "Открыть файл check.pdf" })).toHaveAttribute(
+      "target",
+      "_blank",
+    );
+  });
+
+  it("в режиме выбора клик по карточке с вложениями вызывает onSelect и не открывает просмотрщик", async () => {
+    const onSelect = vi.fn();
+    const onEdit = vi.fn();
+    render(
+      <TransactionCard
+        transaction={{ ...TRANSACTION, files: FILES }}
+        walletName="Наличные"
+        category={{ name: "Зарплата", icon: "banknote" }}
+        currencyCodeById={CURRENCY_CODE_BY_ID}
+        selectionMode
+        selected={false}
+        onSelect={onSelect}
+        onEdit={onEdit}
+      />,
+    );
+
+    expect(screen.getByLabelText("Вложений: 2")).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText("Вложений: 2"));
+
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(screen.queryByText("Вложения")).not.toBeInTheDocument();
+  });
+
+  it("не показывает индикатор вложений, если файлов нет", () => {
+    render(
+      <TransactionCard
+        transaction={{ ...TRANSACTION, files: [] }}
+        walletName="Наличные"
+        category={{ name: "Зарплата", icon: "banknote" }}
+        currencyCodeById={CURRENCY_CODE_BY_ID}
+        onEdit={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByLabelText(/Вложений:/)).not.toBeInTheDocument();
+  });
+});

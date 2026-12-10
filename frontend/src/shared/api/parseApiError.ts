@@ -6,6 +6,7 @@ const KIND_BY_STATUS: Record<number, ApiErrorKind> = {
   403: "forbidden",
   404: "not_found",
   409: "conflict",
+  413: "validation",
 };
 
 export function kindFromStatus(status: number): ApiErrorKind {

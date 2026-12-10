@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -55,6 +56,8 @@ class ExpensePreviewConfirmationRepository(Protocol):
         self, workspace_id: UUID, user_id: UUID, job_id: UUID
     ) -> tuple[ExpensePreviewJobResult | None, UUID | None, str | None, list[UUID] | None]: ...
 
+    async def list_file_ids(self, job_id: UUID) -> list[UUID]: ...
+
     async def mark_confirmed(
         self, job_id: UUID, key: UUID, fingerprint: str, expense_ids: list[UUID], confirmed_at: datetime
     ) -> None: ...
@@ -71,4 +74,5 @@ class ExpenseWriter(Protocol):
         occurred_at: datetime,
         comment: str | None,
         auto_topup_amount: Decimal | None,
+        file_ids: Sequence[UUID] = (),
     ) -> Transaction: ...

@@ -8,7 +8,9 @@ describe("parseApiError", () => {
     [403, "forbidden"],
     [404, "not_found"],
     [409, "conflict"],
+    [413, "validation"],
     [500, "server"],
+    [502, "server"],
     [503, "server"],
     [418, "unknown"],
   ] as const)("статус %s -> %s", (status, kind) => {

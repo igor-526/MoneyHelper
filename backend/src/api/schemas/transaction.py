@@ -5,10 +5,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
 
+from api.schemas.file import FileAttachmentOut
 from api.schemas.operation_filter import OperationIds
 from core.schemas import Money, PageParams
 
 COMMENT_MAX_LENGTH = 1000
+MAX_ATTACHED_FILES = 20
 
 
 def normalize_comment_text(value: str | None) -> str | None:
@@ -28,6 +30,7 @@ class TransactionCreate(BaseModel):
     occurred_at: datetime | None = None
     exclude_from_analytics: bool = False
     comment: str | None = Field(default=None, max_length=COMMENT_MAX_LENGTH)
+    file_ids: list[UUID] = Field(default_factory=list, max_length=MAX_ATTACHED_FILES)
 
     @field_validator("comment")
     @classmethod
@@ -69,6 +72,7 @@ class TransactionOut(BaseModel):
     updated_at: datetime | None
     auto_topup_amount: Money | None = None
     workspace_amount: WorkspaceAmount | None = None
+    files: list[FileAttachmentOut] = Field(default_factory=list)
 
 
 class TransactionListParams(PageParams):

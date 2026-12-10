@@ -12,6 +12,7 @@ from core.services.expense_preview_context import ExpensePreviewContextReader
 from core.services.expense_preview_job import ExpensePreviewConfirmationService, ExpensePreviewJobService
 from depends.category import get_category_repository
 from depends.currency import get_currency_repository
+from depends.file import get_file_repository, get_file_url_builder, get_transaction_file_repository
 from depends.providers import get_clock, get_id_generator, get_operation_clock
 from depends.transaction import get_transaction_repository, get_transaction_service
 from depends.wallet import get_wallet_repository
@@ -34,7 +35,7 @@ class ExpensePreviewLimits:
 
 
 def is_expense_preview_enabled() -> bool:
-    return bool(settings.ai_expense_api_key.get_secret_value().strip())
+    return bool(settings.ai_expense_api_key.get_secret_value().strip()) and settings.s3_configured
 
 
 def get_expense_recognizer() -> ReceiptExtractor:
@@ -79,6 +80,7 @@ def get_expense_preview_confirmation_service(
     session: Annotated[AsyncSession, Depends(get_session, scope="function")],
 ) -> ExpensePreviewConfirmationService:
     clock = get_clock()
+    file_repo = get_file_repository(session)
     expenses = get_transaction_service(
         get_transaction_repository(session),
         get_wallet_repository(session),
@@ -88,6 +90,9 @@ def get_expense_preview_confirmation_service(
         get_operation_clock(),
         get_id_generator(),
         get_workspace_repository(session),
+        file_repo,
+        get_transaction_file_repository(session),
+        get_file_url_builder(),
     )
     return ExpensePreviewConfirmationService(ExpensePreviewJobRepository(session), expenses, clock)
 

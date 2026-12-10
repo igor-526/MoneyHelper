@@ -6,11 +6,14 @@ from celery import Celery
 from celery.exceptions import SoftTimeLimitExceeded
 
 from core.exceptions.expense_preview import ExpensePreviewTimeoutError
+from core.protocols.expense_recognizer import RecognitionImage
+from core.protocols.file import ObjectStorage
 from core.protocols.receipt_extractor import ReceiptExtractor
 from core.schemas.expense_preview_job import ExpensePreviewJobError, ExpensePreviewJobInput, ExpensePreviewOut
 from core.schemas.receipt_extraction import PhotoExtraction
 from core.services.receipt_extraction import build_receipt_preview
 from depends.expense_preview import get_expense_recognizer
+from depends.file import get_object_storage
 from depends.providers import get_clock
 from repositories.expense_preview_job import ExpensePreviewJobRepository
 from settings import settings
@@ -39,23 +42,34 @@ app.conf.update(
 async def recognize_preview(
     data: ExpensePreviewJobInput,
     recognizer: ReceiptExtractor,
+    storage: ObjectStorage,
     *,
     job_id: UUID | None = None,
 ) -> ExpensePreviewOut | None:
     categories = data.context.categories if len(data.context.categories) > 1 else ()
     receipts = []
-    for image in data.images:
+    for file_ref in data.files:
         if job_id is not None:
             async with SessionFactory() as session:
                 if not await ExpensePreviewJobRepository(session).is_running(job_id):
                     return None
-        async with asyncio.timeout(settings.ai_expense_timeout):
-            response = await recognizer.extract(image, categories=categories)
+        raw = await storage.get_object(file_ref.storage_key)
+        image = RecognitionImage(file_ref.content_type, raw)
+        try:
+            async with asyncio.timeout(settings.ai_expense_timeout):
+                response = await recognizer.extract(image, categories=categories)
+        finally:
+            del raw
+            del image
         receipts.extend(PhotoExtraction.model_validate(response).receipts)
     return build_receipt_preview(data, receipts)
 
 
-async def run_expense_preview(job_id: UUID, recognizer: ReceiptExtractor) -> None:
+async def run_expense_preview(
+    job_id: UUID,
+    recognizer: ReceiptExtractor,
+    storage: ObjectStorage,
+) -> None:
     clock = get_clock()
     async with SessionFactory.begin() as session:
         data = await ExpensePreviewJobRepository(session).start(job_id, clock.now())
@@ -65,7 +79,7 @@ async def run_expense_preview(job_id: UUID, recognizer: ReceiptExtractor) -> Non
     result = None
     error = None
     try:
-        result = await recognize_preview(data, recognizer, job_id=job_id)
+        result = await recognize_preview(data, recognizer, storage, job_id=job_id)
         if result is None:
             return
     except TimeoutError, ExpensePreviewTimeoutError, SoftTimeLimitExceeded:
@@ -84,7 +98,7 @@ async def run_expense_preview(job_id: UUID, recognizer: ReceiptExtractor) -> Non
 
 async def _run_worker_task(job_id: UUID) -> None:
     try:
-        await run_expense_preview(job_id, get_expense_recognizer())
+        await run_expense_preview(job_id, get_expense_recognizer(), get_object_storage())
     finally:
         await close_database()
 

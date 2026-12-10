@@ -2,7 +2,9 @@
 
 ## Purpose
 Интерфейс HTTP-клиента frontend: cookies, таймаут, нормализация любых ответов и сбоев в ApiError, точка расширения для 401.
+
 ## Requirements
+
 ### Requirement: Интерфейс API-клиента
 Frontend SHALL общаться с backend только через интерфейс `ApiClient` из `shared/api`. Компоненты и hooks MUST зависеть от этого интерфейса, а не от `fetch` напрямую; реализация подставляется провайдером верхнего уровня.
 
@@ -59,3 +61,9 @@ Frontend SHALL общаться с backend только через интерф�
 - **WHEN** повторный запрос после успешного обновления снова вернул 401
 - **THEN** клиент бросает `ApiError` с `kind = "unauthorized"` и не повторяет запрос ещё раз
 
+### Requirement: Отправка multipart FormData через API-клиент
+`FetchApiClient` SHALL поддерживать передачу экземпляра `FormData` в `body` без сериализации через `JSON.stringify` и без принудительной установки заголовка `Content-Type: application/json`, чтобы браузер автоматически сформировал `multipart/form-data` с корректным `boundary`. `FakeApiClient` MUST поддерживать `FormData` в тестах.
+
+#### Scenario: Загрузка файла через FormData
+- **WHEN** клиент вызывает `api.post("/api/workspaces/{id}/files", formData)`
+- **THEN** `FetchApiClient` отправляет `formData` напрямую в `fetch`, включает `credentials: "include"` и не добавляет заголовок `Content-Type: application/json`

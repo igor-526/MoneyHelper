@@ -4,7 +4,8 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
-    LargeBinary,
+    Integer,
+    PrimaryKeyConstraint,
     String,
     Table,
     UniqueConstraint,
@@ -43,8 +44,18 @@ expense_preview_job_inputs = Table(
     metadata,
     Column("job_id", UUID(as_uuid=True), ForeignKey("expense_preview_jobs.id", ondelete="CASCADE"), primary_key=True),
     Column("snapshot", JSONB, nullable=False),
-    Column("images", ARRAY(LargeBinary), nullable=False),
-    Column("media_types", ARRAY(String), nullable=False),
+)
+
+expense_preview_job_files = Table(
+    "expense_preview_job_files",
+    metadata,
+    Column("job_id", UUID(as_uuid=True), ForeignKey("expense_preview_jobs.id", ondelete="CASCADE"), nullable=False),
+    Column("file_id", UUID(as_uuid=True), ForeignKey("files.id", ondelete="RESTRICT"), nullable=False),
+    Column("position", Integer, nullable=False),
+    PrimaryKeyConstraint("job_id", "file_id", name="pk_expense_preview_job_files"),
+    UniqueConstraint("job_id", "position", name="uq_expense_preview_job_files_position"),
+    CheckConstraint("position >= 0", name="ck_expense_preview_job_files_position_non_negative"),
+    Index("ix_expense_preview_job_files_file_id", "file_id"),
 )
 
 expense_preview_outbox = Table(

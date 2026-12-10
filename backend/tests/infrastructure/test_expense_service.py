@@ -17,12 +17,14 @@ from models import transaction_legs as transaction_legs_table
 from models import users as users_table
 from repositories.category import CategoryRepository
 from repositories.currency import CurrencyRepository
+from repositories.file import FileRepository, TransactionFileRepository
 from repositories.transaction import TransactionRepository
 from repositories.user import UserRepository
 from repositories.wallet import WalletRepository
 from repositories.workspace import WorkspaceRepository
 from tests.fakes import FixedClock, FixedOperationClock, SequentialIdGenerator
 from utils.id_generator import UuidGenerator
+from utils.s3_storage import PublicFileUrlBuilder
 
 pytestmark = pytest.mark.infrastructure
 
@@ -38,6 +40,9 @@ class Environment:
         self.categories = CategoryRepository(session)
         self.wallets = WalletRepository(session)
         self.workspaces = WorkspaceRepository(session)
+        self.files = FileRepository(session)
+        self.transaction_files = TransactionFileRepository(session)
+        self.url_builder = PublicFileUrlBuilder("http://localhost:9000/moneyhelper")
         self.service = TransactionService(
             self.transactions,
             self.wallets,
@@ -47,6 +52,9 @@ class Environment:
             FixedOperationClock(),
             ids if ids is not None else SequentialIdGenerator(),
             self.workspaces,
+            file_reader=self.files,
+            transaction_files=self.transaction_files,
+            url_builder=self.url_builder,
         )
 
     async def setup(self) -> None:

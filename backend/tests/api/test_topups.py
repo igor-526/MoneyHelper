@@ -7,13 +7,17 @@ from core.entities import Category, CategoryType, Currency, Wallet, Workspace
 from depends.auth import get_current_user
 from depends.category import get_category_repository
 from depends.currency import get_currency_repository
+from depends.file import get_file_reader, get_file_url_builder, get_transaction_file_repository
 from depends.transaction import get_transaction_repository
 from depends.wallet import get_wallet_repository
 from depends.workspace import get_workspace_repository
 from main import create_app
 from tests.fakes import (
+    FakeFileUrlBuilder,
     InMemoryCategoryRepository,
     InMemoryCurrencyRepository,
+    InMemoryFileRepository,
+    InMemoryTransactionFileRepository,
     InMemoryTransactionRepository,
     InMemoryWalletRepository,
     InMemoryWorkspaceRepository,
@@ -29,6 +33,9 @@ class Environment:
         self.currencies = InMemoryCurrencyRepository()
         self.transactions = InMemoryTransactionRepository(self.categories)
         self.workspaces = InMemoryWorkspaceRepository()
+        self.files = InMemoryFileRepository()
+        self.transaction_files = InMemoryTransactionFileRepository(self.files)
+        self.url_builder = FakeFileUrlBuilder()
         self.user_id = uuid4()
         self.workspace_id = uuid4()
 
@@ -56,6 +63,9 @@ class Environment:
         app.dependency_overrides[get_currency_repository] = lambda: self.currencies
         app.dependency_overrides[get_transaction_repository] = lambda: self.transactions
         app.dependency_overrides[get_workspace_repository] = lambda: self.workspaces
+        app.dependency_overrides[get_file_reader] = lambda: self.files
+        app.dependency_overrides[get_transaction_file_repository] = lambda: self.transaction_files
+        app.dependency_overrides[get_file_url_builder] = lambda: self.url_builder
         if authenticated:
             current_user_id = user_id if user_id is not None else self.user_id
             app.dependency_overrides[get_current_user] = lambda: current_user_id

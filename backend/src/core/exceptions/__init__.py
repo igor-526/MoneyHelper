@@ -12,16 +12,24 @@ from .expense_preview import (
     ExpensePreviewTooLargeError,
     ExpensePreviewUnavailableError,
 )
+from .file import (
+    FileTooLargeError,
+    StorageOperationError,
+    StorageUnavailableError,
+)
 
 __all__ = [
-    "ExpensePreviewTimeoutError",
-    "ExpensePreviewTooLargeError",
-    "ExpensePreviewUnavailableError",
     "AlreadyExistsError",
     "AppError",
     "AuthenticationError",
     "ClientError",
     "ConflictError",
+    "ExpensePreviewTimeoutError",
+    "ExpensePreviewTooLargeError",
+    "ExpensePreviewUnavailableError",
+    "FileTooLargeError",
     "NotFoundError",
     "PermissionDeniedError",
+    "StorageOperationError",
+    "StorageUnavailableError",
 ]

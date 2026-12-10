@@ -31,7 +31,7 @@ export interface ExpensePreview {
 
 export interface ExpensePreviewRequest {
   wallet_id: string;
-  images: string[];
+  file_ids: string[];
   category_ids: string[];
   wallet_amount?: string;
   auto_topup_amount?: string;
@@ -129,7 +129,7 @@ export function useCreateExpenseJob() {
           throw new ApiError({
             kind: "validation",
             status: 413,
-            detail: "Изображения превышают допустимый размер",
+            detail: error.detail ?? "Изображения превышают допустимый размер",
           });
         }
         throw error;

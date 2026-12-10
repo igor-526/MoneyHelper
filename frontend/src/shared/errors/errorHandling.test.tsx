@@ -48,7 +48,37 @@ const CASES: Case[] = [
     error: parseApiError(409, { detail: "Кошелёк уже существует" }),
     text: "Кошелёк уже существует",
   },
+  {
+    name: "413 с detail",
+    error: parseApiError(413, { detail: "Размер файла превышает 10 МБ" }),
+    text: "Размер файла превышает 10 МБ",
+  },
+  {
+    name: "413 без detail",
+    error: parseApiError(413, undefined),
+    text: "Превышен допустимый размер файла",
+  },
   { name: "500", error: parseApiError(500, undefined), text: "Ошибка сервера, попробуйте позже" },
+  {
+    name: "502 с detail",
+    error: parseApiError(502, { detail: "Ошибка загрузки файла в хранилище" }),
+    text: "Ошибка загрузки файла в хранилище",
+  },
+  {
+    name: "502 без detail",
+    error: parseApiError(502, undefined),
+    text: "Ошибка внешнего сервиса, попробуйте позже",
+  },
+  {
+    name: "503 с detail",
+    error: parseApiError(503, { detail: "Хранилище файлов не настроено" }),
+    text: "Хранилище файлов не настроено",
+  },
+  {
+    name: "503 без detail",
+    error: parseApiError(503, undefined),
+    text: "Сервис временно недоступен, попробуйте позже",
+  },
   {
     name: "сеть",
     error: new ApiError({ kind: "network", status: null }),

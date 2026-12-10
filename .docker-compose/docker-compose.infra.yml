@@ -1,5 +1,11 @@
 name: moneyhelper
 
+x-minio-image: &minio-image
+  image: moneyhelper-minio:local
+  build:
+    context: .
+    dockerfile: minio.Dockerfile
+
 services:
   db:
     image: postgres:18
@@ -40,6 +46,47 @@ services:
     networks:
       - moneyhelper_network
 
+  minio:
+    <<: *minio-image
+    container_name: moneyhelper-minio
+    restart: always
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "${EXPOSE_MINIO_PORT:-9000}:9000"
+      - "${EXPOSE_MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - moneyhelper_minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - moneyhelper_network
+
+  minio-init:
+    <<: *minio-image
+    container_name: moneyhelper-minio-init
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_BUCKET: ${MINIO_BUCKET:-moneyhelper}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
+        mc mb --ignore-existing "local/$$MINIO_BUCKET" &&
+        mc anonymous set download "local/$$MINIO_BUCKET"
+    networks:
+      - moneyhelper_network
+
 networks:
   moneyhelper_network:
     external: true
@@ -49,3 +96,5 @@ volumes:
     name: moneyhelper_db_data_18
   moneyhelper_redis_data:
     name: moneyhelper_redis_data
+  moneyhelper_minio_data:
+    name: moneyhelper_minio_data

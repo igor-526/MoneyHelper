@@ -1,11 +1,11 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response
-from starlette.concurrency import run_in_threadpool
+from fastapi import APIRouter, Depends, Header, Query, Response
 
-from api.expense_preview_input import parse_preview_body, prepare_images, read_preview_body
 from api.schemas.expense_batch_create import ExpenseBatchCreated
+from api.schemas.expense_preview import ExpensePreviewInput
+from core.protocols.file import FileLookup
 from core.schemas import Page, PageParams
 from core.schemas.expense_preview_job import (
     ExpensePreviewConfirm,
@@ -15,7 +15,12 @@ from core.schemas.expense_preview_job import (
     ExpensePreviewJobState,
     ExpensePreviewOut,
 )
-from core.services.expense_preview_job import ExpensePreviewConfirmationService, ExpensePreviewJobService, fingerprint
+from core.services.expense_preview_job import (
+    ExpensePreviewConfirmationService,
+    ExpensePreviewJobService,
+    fingerprint,
+    validate_preview_files,
+)
 from depends.auth import get_current_user
 from depends.expense_preview import (
     ExpensePreviewContextLoader,
@@ -27,6 +32,7 @@ from depends.expense_preview import (
     is_expense_preview_enabled,
     require_expense_preview_enabled,
 )
+from depends.file import get_file_reader
 from depends.workspace import require_workspace
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}/transactions/ai", tags=["Transactions"])
@@ -44,26 +50,34 @@ async def expense_preview_capability(
 
 @router.post("/preview", status_code=202, dependencies=[Depends(require_expense_preview_enabled)])
 async def preview_expenses(
-    workspace_id: UUID,
-    request: Request,
+    workspace_id: Annotated[UUID, Depends(require_workspace)],
+    body: ExpensePreviewInput,
     user_id: UserId,
     key: Annotated[UUID, Header(alias="Idempotency-Key")],
     jobs: JobService,
+    files_reader: Annotated[FileLookup, Depends(get_file_reader)],
     load_context: Annotated[ExpensePreviewContextLoader, Depends(get_expense_preview_context_loader)],
     limits: Annotated[ExpensePreviewLimits, Depends(get_expense_preview_limits)],
 ) -> ExpensePreviewJobCreated:
-    raw = await read_preview_body(request, limits.body_bytes)
-    body = await run_in_threadpool(parse_preview_body, raw)
-    del raw
-    images = await run_in_threadpool(prepare_images, body.images, limits.image_bytes, limits.image_pixels)
-    job_request = ExpensePreviewJobRequest.model_validate(body.model_dump(exclude={"images"}))
-    digest = await run_in_threadpool(fingerprint, job_request, images)
+    job_files = await validate_preview_files(
+        files_reader,
+        workspace_id,
+        body.file_ids,
+        max_image_bytes=limits.image_bytes,
+        max_image_pixels=limits.image_pixels,
+    )
+    job_request = ExpensePreviewJobRequest.model_validate(body.model_dump(exclude={"file_ids"}))
+    digest = fingerprint(job_request, body.file_ids)
     existing = await jobs.find_existing(workspace_id, user_id, key, digest)
     if existing is not None:
         return ExpensePreviewJobCreated(job_id=existing)
     context = await load_context(workspace_id, user_id, body.wallet_id, body.category_ids)
     job_id = await jobs.enqueue(
-        workspace_id, user_id, key, digest, ExpensePreviewJobInput(request=job_request, context=context, images=images)
+        workspace_id,
+        user_id,
+        key,
+        digest,
+        ExpensePreviewJobInput(request=job_request, context=context, files=job_files),
     )
     return ExpensePreviewJobCreated(job_id=job_id)
 

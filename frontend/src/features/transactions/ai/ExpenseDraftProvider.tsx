@@ -6,6 +6,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import type { FileAttachment } from "@/features/files/FileAttachment";
 import { useCurrentWorkspaceId } from "@/features/workspaces/WorkspaceContext";
 import type {
   ExpensePreview,
@@ -13,12 +14,12 @@ import type {
   ExpensePreviewRequest,
   ExpenseSubmission,
 } from "./aiExpenseApi";
-import type { ReceiptPhoto } from "./ReceiptPhotos";
 
 export interface ExpenseDraftState {
   walletId?: string;
   categoryIds: string[];
-  photos: ReceiptPhoto[];
+  photos: FileAttachment[];
+  pendingPhotos?: { key: string; name: string }[];
   walletAmount: string;
   autoTopupAmount: string;
   upload?: { key: string; body: ExpensePreviewRequest };
@@ -47,9 +48,7 @@ function emptyReview(): ExpenseReviewState {
   return { blocks: [] };
 }
 
-function createStore<T>(
-  dispose: (previous: T | undefined, next: T | undefined) => void = () => {},
-) {
+function createStore<T>() {
   let records = new Map<string, T>();
   const listeners = new Set<() => void>();
   let active = true;
@@ -63,7 +62,6 @@ function createStore<T>(
     records = new Map(records);
     if (next === undefined) records.delete(key);
     else records.set(key, next);
-    dispose(previous, next);
     for (const listener of listeners) listener();
     return true;
   }
@@ -81,7 +79,6 @@ function createStore<T>(
       active = true;
       return () => {
         active = false;
-        for (const value of records.values()) dispose(value, undefined);
         records = new Map();
       };
     },
@@ -90,11 +87,7 @@ function createStore<T>(
 
 function createDraftStores() {
   return {
-    drafts: createStore<ExpenseDraftState>((previous, next) => {
-      for (const photo of previous?.photos ?? []) {
-        if (photo.url && !next?.photos.includes(photo)) URL.revokeObjectURL(photo.url);
-      }
-    }),
+    drafts: createStore<ExpenseDraftState>(),
     reviews: createStore<ExpenseReviewState>(),
   };
 }

@@ -3,14 +3,17 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from core.entities import CategoryType, Currency, Transaction, TransactionLeg, Wallet
+from core.entities import CategoryType, Currency, StoredFile, Transaction, TransactionLeg, Wallet
 from core.exceptions import ClientError, NotFoundError
 from core.protocols import (
     CategoryRepository,
     Clock,
     CurrencyRepository,
+    FileLookup,
+    FileUrlBuilder,
     IdGenerator,
     OperationClock,
+    TransactionFileRepository,
     TransactionRepository,
     WalletRepository,
     WorkspaceCurrencyReader,
@@ -18,6 +21,11 @@ from core.protocols import (
 from core.services.money_validation import validate_leg_amount
 from core.services.operation_batch import OperationBatch
 from core.services.operation_equivalent import ExpenseEquivalent
+from core.services.transaction_files import (
+    attach_files_to_transactions,
+    to_attachments,
+    validate_workspace_files,
+)
 from core.services.transaction_kind import get_of_type
 
 NOT_FOUND_MESSAGE = "Операция не найдена"
@@ -37,6 +45,10 @@ class TransactionService:
         operation_clock: OperationClock,
         ids: IdGenerator,
         workspaces: WorkspaceCurrencyReader,
+        *,
+        file_reader: FileLookup | None = None,
+        transaction_files: TransactionFileRepository | None = None,
+        url_builder: FileUrlBuilder | None = None,
     ) -> None:
         self._transactions = transactions
         self._wallets = wallets
@@ -48,6 +60,9 @@ class TransactionService:
         self._ids = ids
         self._workspaces = workspaces
         self._equivalent = ExpenseEquivalent(transactions)
+        self._file_reader = file_reader
+        self._transaction_files = transaction_files
+        self._url_builder = url_builder
 
     async def create_transaction(
         self,
@@ -60,12 +75,14 @@ class TransactionService:
         comment: str | None = None,
         exclude_from_analytics: bool = False,
         auto_topup_amount: Decimal | None = None,
+        file_ids: Sequence[UUID] = (),
     ) -> Transaction:
         if auto_topup_amount is not None:
             await self._categories.lock_tree(workspace_id)
         wallet = await self._validate_transaction_input(
             workspace_id, wallet_id=wallet_id, category_id=category_id, amount=amount
         )
+        validated_files = await self._validate_files(workspace_id, file_ids)
         topup_legs = await self._auto_topup_legs(wallet, amount, auto_topup_amount)
         now = self._clock.now()
         transaction = Transaction(
@@ -80,11 +97,16 @@ class TransactionService:
             created_at=now,
         )
         stored = await self._transactions.add(transaction)
-        return await self._sync_topup(stored, wallet.auto_topup_category_id, topup_legs, auto_topup_amount, now)
+        synced = await self._sync_topup(stored, wallet.auto_topup_category_id, topup_legs, auto_topup_amount, now)
+        if validated_files and self._transaction_files is not None:
+            await self._transaction_files.replace_for_transaction(synced.id, [f.id for f in validated_files])
+        return self._with_direct_files(synced, validated_files)
 
     async def get_transaction(self, transaction_id: UUID, workspace_id: UUID) -> Transaction:
         transaction = await self._get_expense(transaction_id, workspace_id)
-        return (await self._with_equivalent(workspace_id, [transaction]))[0]
+        resolved = await self._with_equivalent(workspace_id, [transaction])
+        enriched = await self._with_files(resolved)
+        return enriched[0]
 
     async def _get_expense(self, transaction_id: UUID, workspace_id: UUID) -> Transaction:
         transaction = await get_of_type(
@@ -134,7 +156,8 @@ class TransactionService:
             comment_query=comment_query,
             date_to=date_to,
         )
-        return await self._with_equivalent(workspace_id, items), total
+        resolved = await self._with_equivalent(workspace_id, items)
+        return await self._with_files(resolved), total
 
     async def update_transaction(
         self,
@@ -148,6 +171,7 @@ class TransactionService:
         comment: str | None = None,
         exclude_from_analytics: bool = False,
         auto_topup_amount: Decimal | None = None,
+        file_ids: Sequence[UUID] = (),
     ) -> Transaction:
         if auto_topup_amount is not None:
             await self._categories.lock_tree(workspace_id)
@@ -155,6 +179,7 @@ class TransactionService:
         wallet = await self._validate_transaction_input(
             workspace_id, wallet_id=wallet_id, category_id=category_id, amount=amount
         )
+        validated_files = await self._validate_files(workspace_id, file_ids)
         topup_legs = await self._auto_topup_legs(wallet, amount, auto_topup_amount)
         now = self._clock.now()
         transaction = await self._transactions.update(
@@ -170,13 +195,33 @@ class TransactionService:
         )
         if transaction is None:
             raise NotFoundError(NOT_FOUND_MESSAGE)
-        return await self._sync_topup(transaction, wallet.auto_topup_category_id, topup_legs, auto_topup_amount, now)
+        synced = await self._sync_topup(transaction, wallet.auto_topup_category_id, topup_legs, auto_topup_amount, now)
+        if self._transaction_files is not None:
+            await self._transaction_files.replace_for_transaction(synced.id, [f.id for f in validated_files])
+        return self._with_direct_files(synced, validated_files)
 
     async def delete_transaction(self, transaction_id: UUID, workspace_id: UUID) -> None:
         await self._get_expense(transaction_id, workspace_id)
         deleted = await self._transactions.delete(transaction_id, workspace_id)
         if not deleted:
             raise NotFoundError(NOT_FOUND_MESSAGE)
+
+    async def _validate_files(self, workspace_id: UUID, file_ids: Sequence[UUID]) -> list[StoredFile]:
+        if not file_ids:
+            return []
+        if self._file_reader is None:
+            raise NotFoundError("Файл не найден")
+        return await validate_workspace_files(self._file_reader, workspace_id, file_ids)
+
+    def _with_direct_files(self, transaction: Transaction, files: Sequence[StoredFile]) -> Transaction:
+        if not files or self._url_builder is None:
+            return transaction.model_copy(update={"files": ()})
+        return transaction.model_copy(update={"files": to_attachments(files, self._url_builder)})
+
+    async def _with_files(self, transactions: list[Transaction]) -> list[Transaction]:
+        if not transactions or self._transaction_files is None or self._url_builder is None:
+            return transactions
+        return await attach_files_to_transactions(self._transaction_files, self._url_builder, transactions)
 
     async def _with_equivalent(self, workspace_id: UUID, transactions: list[Transaction]) -> list[Transaction]:
         if not transactions:

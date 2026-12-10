@@ -8,6 +8,7 @@ from core.entities import Category, CategoryType, Currency, Transaction, Transac
 from depends.auth import get_current_user
 from depends.category import get_category_repository
 from depends.currency import get_currency_repository
+from depends.file import get_file_reader, get_file_url_builder, get_transaction_file_repository
 from depends.fixed_rate import get_fixed_rate_repository
 from depends.transaction import get_transaction_repository
 from depends.wallet import get_wallet_repository
@@ -15,8 +16,11 @@ from depends.workspace import get_workspace_repository
 from main import create_app
 from seeds.currencies import CURRENCY_SEED_SOURCE
 from tests.fakes import (
+    FakeFileUrlBuilder,
     InMemoryCategoryRepository,
     InMemoryCurrencyRepository,
+    InMemoryFileRepository,
+    InMemoryTransactionFileRepository,
     InMemoryTransactionRepository,
     InMemoryWalletRepository,
     InMemoryWorkspaceRepository,
@@ -32,6 +36,9 @@ def make_client(
     currencies: InMemoryCurrencyRepository | None = None,
     transactions: InMemoryTransactionRepository | None = None,
     workspaces: InMemoryWorkspaceRepository | None = None,
+    files: InMemoryFileRepository | None = None,
+    transaction_files: InMemoryTransactionFileRepository | None = None,
+    url_builder: FakeFileUrlBuilder | None = None,
     user_id: UUID | None = None,
     workspace_id: UUID | None = None,
     authenticated: bool = True,
@@ -42,6 +49,11 @@ def make_client(
     currencies = currencies if currencies is not None else InMemoryCurrencyRepository()
     transactions = transactions if transactions is not None else InMemoryTransactionRepository(categories)
     workspaces = workspaces if workspaces is not None else InMemoryWorkspaceRepository()
+    files = files if files is not None else InMemoryFileRepository()
+    transaction_files = (
+        transaction_files if transaction_files is not None else InMemoryTransactionFileRepository(files)
+    )
+    url_builder = url_builder if url_builder is not None else FakeFileUrlBuilder()
     user_id = user_id if user_id is not None else uuid4()
     workspace_id = workspace_id if workspace_id is not None else uuid4()
     workspaces.seed(
@@ -60,6 +72,9 @@ def make_client(
     app.dependency_overrides[get_currency_repository] = lambda: currencies
     app.dependency_overrides[get_transaction_repository] = lambda: transactions
     app.dependency_overrides[get_workspace_repository] = lambda: workspaces
+    app.dependency_overrides[get_file_reader] = lambda: files
+    app.dependency_overrides[get_transaction_file_repository] = lambda: transaction_files
+    app.dependency_overrides[get_file_url_builder] = lambda: url_builder
     if authenticated:
         app.dependency_overrides[get_current_user] = lambda: user_id
     return TestClient(app), workspace_id

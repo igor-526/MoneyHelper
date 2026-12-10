@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from core.entities.base import Entity, TimestampMixin
+from core.entities.file import FileAttachment
 
 
 class TransactionLeg(BaseModel):
@@ -23,3 +24,4 @@ class Transaction(Entity, TimestampMixin):
     linked_expense_id: UUID | None = None
     auto_topup_amount: Decimal | None = None
     workspace_amount: Decimal | None = None
+    files: tuple[FileAttachment, ...] = ()

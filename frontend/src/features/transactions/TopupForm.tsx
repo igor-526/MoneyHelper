@@ -1,8 +1,10 @@
 import { Button, Checkbox, Drawer, Form, Input, Modal } from "antd";
 import { WalletSelect } from "@/features/wallets/WalletSelect";
 import dayjs, { type Dayjs } from "dayjs";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { CategorySelect } from "@/features/categories/CategorySelect";
+import type { FileAttachment } from "@/features/files/FileAttachment";
+import { FileAttachmentsField } from "@/features/files/FileAttachmentsField";
 import { useCategories } from "@/features/categories/useCategories";
 import { useWallets } from "@/features/wallets/useWallets";
 import { useCurrentWorkspace } from "@/features/workspaces/useCurrentWorkspace";
@@ -39,6 +41,7 @@ interface TopupFormFields {
   occurred_at?: Dayjs;
   comment?: string;
   exclude_from_analytics?: boolean;
+  files?: FileAttachment[];
 }
 
 /** Ошибки по конкретным ногам и текстовые бизнес-правила (набор валют, категория не дохода) попадают в toast. */
@@ -56,6 +59,8 @@ const KNOWN_FIELDS = [
  */
 export function TopupForm({ open, onClose, transaction }: TopupFormProps) {
   const [form] = Form.useForm<TopupFormFields>();
+  const [isUploadingFiles, setIsUploadingFiles] = useState(false);
+  const [attachmentsResetCount, setAttachmentsResetCount] = useState(0);
   const isMobile = useIsMobile();
   const toast = useToast();
 
@@ -87,6 +92,7 @@ export function TopupForm({ open, onClose, transaction }: TopupFormProps) {
       occurred_at: dayjs(transaction?.occurred_at),
       comment: transaction?.comment ?? undefined,
       exclude_from_analytics: transaction?.exclude_from_analytics ?? false,
+      files: transaction?.files ?? [],
     });
     form.setFieldValue(
       "amounts",
@@ -103,6 +109,8 @@ export function TopupForm({ open, onClose, transaction }: TopupFormProps) {
   };
 
   const handleSubmit = (fields: TopupFormFields) => {
+    if (isUploadingFiles) return;
+
     const payload: TopupFormValues = {
       wallet_id: fields.wallet_id,
       category_id: fields.category_id,
@@ -117,6 +125,7 @@ export function TopupForm({ open, onClose, transaction }: TopupFormProps) {
       occurred_at: fields.occurred_at && toOccurredAt(fields.occurred_at, transaction?.occurred_at),
       comment: fields.comment,
       exclude_from_analytics: fields.exclude_from_analytics ?? false,
+      file_ids: (fields.files ?? []).map((file) => file.id),
     };
 
     const onError = (submitError: unknown) => {
@@ -136,8 +145,10 @@ export function TopupForm({ open, onClose, transaction }: TopupFormProps) {
     const onSuccess = () => {
       toast.success(transaction ? "Пополнение обновлено" : "Пополнение создано");
       if (!transaction && fields.add_another) {
-        form.setFieldsValue({ comment: undefined });
+        form.setFieldsValue({ comment: undefined, files: [] });
         form.setFieldValue("amounts", {});
+        setIsUploadingFiles(false);
+        setAttachmentsResetCount((count) => count + 1);
         return;
       }
       onClose();
@@ -197,6 +208,13 @@ export function TopupForm({ open, onClose, transaction }: TopupFormProps) {
       >
         <Input.TextArea rows={2} maxLength={1000} showCount />
       </Form.Item>
+      <Form.Item name="files" label="Вложения" valuePropName="files">
+        <FileAttachmentsField
+          key={`${open ? "open" : "closed"}-${transaction?.id ?? "new"}-${attachmentsResetCount}`}
+          onUploadingChange={setIsUploadingFiles}
+          disabled={mutation.isPending}
+        />
+      </Form.Item>
       <Form.Item name="exclude_from_analytics" valuePropName="checked">
         <Checkbox style={{ minHeight: 44, alignItems: "center" }}>
           Не участвует в аналитике
@@ -204,7 +222,13 @@ export function TopupForm({ open, onClose, transaction }: TopupFormProps) {
       </Form.Item>
       {transaction ? null : <AddAnotherCheckbox />}
       <Form.Item style={{ marginBottom: 0 }}>
-        <Button type="primary" htmlType="submit" block loading={mutation.isPending}>
+        <Button
+          type="primary"
+          htmlType="submit"
+          block
+          disabled={isUploadingFiles}
+          loading={mutation.isPending}
+        >
           {transaction ? "Сохранить" : "Создать"}
         </Button>
       </Form.Item>

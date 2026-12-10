@@ -7,14 +7,16 @@ import pytest
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from core.entities import StoredFile
 from core.exceptions import ClientError, ConflictError, NotFoundError
-from core.protocols.expense_recognizer import RecognitionCategory, RecognitionImage
+from core.protocols.expense_recognizer import RecognitionCategory
 from core.schemas.expense_preview import ExpensePreviewItem
 from core.schemas.expense_preview_job import (
     ExpensePreviewBlock,
     ExpensePreviewConfirm,
     ExpensePreviewConfirmBlock,
     ExpensePreviewConfirmItem,
+    ExpensePreviewJobFile,
     ExpensePreviewJobInput,
     ExpensePreviewJobRequest,
     ExpensePreviewJobResult,
@@ -22,21 +24,58 @@ from core.schemas.expense_preview_job import (
 )
 from core.services.expense_preview import ExpensePreviewContext
 from core.services.expense_preview_job import ExpensePreviewConfirmationService
-from models import currencies, expense_preview_job_inputs, expense_preview_outbox, users, workspace_wallets
+from models import (
+    currencies,
+    expense_preview_job_files,
+    expense_preview_job_inputs,
+    expense_preview_outbox,
+    files,
+    users,
+    workspace_wallets,
+)
 from repositories.expense_preview_job import ExpensePreviewJobRepository
 from tests.fakes import FixedClock
 from tests.infrastructure.test_expense_service import Environment
 from utils.id_generator import UuidGenerator
 
 
+async def seed_file(env: Environment, name: str = "receipt.png") -> StoredFile:
+    file_id = uuid4()
+    stored_name = f"{file_id.hex[:8]}_{name}"
+    stored = StoredFile(
+        id=file_id,
+        workspace_id=env.workspace.id,
+        original_filename=name,
+        stored_filename=stored_name,
+        storage_key=f"{env.workspace.id}/{stored_name}",
+        content_type="image/png",
+        size_bytes=128,
+        image_width=10,
+        image_height=10,
+        is_animated=False,
+        created_at=datetime.now(UTC),
+    )
+    assert await env.files.try_create(stored)
+    return stored
+
+
 async def seed_job(
-    repository: ExpensePreviewJobRepository, env: Environment, *, auto_topup: Decimal | None = None
-) -> tuple[UUID, ExpensePreviewOut]:
+    repository: ExpensePreviewJobRepository,
+    env: Environment,
+    *,
+    auto_topup: Decimal | None = None,
+    file_count: int = 1,
+) -> tuple[UUID, ExpensePreviewOut, list[StoredFile]]:
     amount = Decimal(12)
     wallet = env.rub_wallet if auto_topup is not None else env.cny_wallet
     currency = env.rub if auto_topup is not None else env.cny
     base_currency = env.cny if auto_topup is not None else None
     now = datetime.now(UTC)
+    seeded_files = [await seed_file(env, f"receipt_{idx}.png") for idx in range(file_count)]
+    job_files = tuple(
+        ExpensePreviewJobFile(file_id=item.id, storage_key=item.storage_key, content_type=item.content_type)
+        for item in seeded_files
+    )
     job_id = await repository.enqueue(
         job_id=uuid4(),
         workspace_id=env.workspace.id,
@@ -51,7 +90,7 @@ async def seed_job(
                 (RecognitionCategory(env.expense.id, env.expense.name),),
                 wallet.auto_topup_category_id,
             ),
-            images=(RecognitionImage("image/png", b"fixture"),),
+            files=job_files,
         ),
         now=now,
     )
@@ -75,7 +114,7 @@ async def seed_job(
         ],
         warnings=[],
     )
-    return job_id, result
+    return job_id, result, seeded_files
 
 
 def confirmation_body(category_id: UUID, auto_topup: Decimal | None = None) -> ExpensePreviewConfirm:
@@ -95,10 +134,14 @@ def confirmation_body(category_id: UUID, auto_topup: Decimal | None = None) -> E
     )
 
 
-async def cleanup(sessions: async_sessionmaker[AsyncSession], env: Environment) -> None:
+async def cleanup(
+    sessions: async_sessionmaker[AsyncSession], env: Environment, seeded_file_ids: list[UUID] | None = None
+) -> None:
     async with sessions.begin() as session:
         await session.execute(delete(users).where(users.c.id == env.user.id))
         await session.execute(delete(currencies).where(currencies.c.id.in_([env.cny.id, env.rub.id])))
+        if seeded_file_ids:
+            await session.execute(delete(files).where(files.c.id.in_(seeded_file_ids)))
 
 
 @pytest.mark.parametrize("first_action", ["delete", "confirm"])
@@ -108,7 +151,7 @@ async def test_confirmation_and_delete_are_mutually_exclusive(engine: AsyncEngin
         env = Environment(session, UuidGenerator())
         await env.setup()
         repository = ExpensePreviewJobRepository(session)
-        job_id, result = await seed_job(repository, env)
+        job_id, result, seeded_files = await seed_job(repository, env, file_count=2)
         await repository.finish(job_id, result=result, error=None)
 
     args = env.workspace.id, env.user.id, job_id
@@ -146,7 +189,7 @@ async def test_confirmation_and_delete_are_mutually_exclusive(engine: AsyncEngin
         async with sessions.begin() as session:
             jobs, count = await ExpensePreviewJobRepository(session).list_jobs(env.workspace.id, env.user.id, 20, 0)
             assert (jobs, count) == ([], 0)
-            _, total = await Environment(session).service.list_transactions(
+            txs, total = await Environment(session).service.list_transactions(
                 env.workspace.id,
                 wallet_id=None,
                 category_id=None,
@@ -159,20 +202,27 @@ async def test_confirmation_and_delete_are_mutually_exclusive(engine: AsyncEngin
                 assert total == 0
             else:
                 assert total == 1
+                assert [item.id for item in txs[0].files] == [f.id for f in seeded_files]
+                remaining_job_files = await session.scalar(
+                    select(func.count())
+                    .select_from(expense_preview_job_files)
+                    .where(expense_preview_job_files.c.job_id == job_id)
+                )
+                assert remaining_job_files == 0
                 with pytest.raises(ConflictError):
                     await ExpensePreviewJobRepository(session).read_result(*args)
                 assert await confirm_service(session).confirm(*args, key, body) == ids
                 with pytest.raises(ConflictError):
                     await confirm_service(session).confirm(*args, key, changed)
     finally:
-        await cleanup(sessions, env)
+        await cleanup(sessions, env, [f.id for f in seeded_files])
 
 
 async def test_deleted_running_job_cannot_be_restored(db_session: AsyncSession) -> None:
     env = Environment(db_session)
     await env.setup()
     repository = ExpensePreviewJobRepository(db_session)
-    job_id, result = await seed_job(repository, env)
+    job_id, result, _ = await seed_job(repository, env)
 
     assert await repository.is_running(job_id)
     await repository.remove(env.workspace.id, env.user.id, job_id)
@@ -180,7 +230,7 @@ async def test_deleted_running_job_cannot_be_restored(db_session: AsyncSession) 
     await repository.finish(job_id, result=result, error=None)
     with pytest.raises(NotFoundError):
         await repository.read_result(env.workspace.id, env.user.id, job_id)
-    for table in (expense_preview_job_inputs, expense_preview_outbox):
+    for table in (expense_preview_job_inputs, expense_preview_outbox, expense_preview_job_files):
         statement = select(func.count()).select_from(table).where(table.c.job_id == job_id)
         assert await db_session.scalar(statement) == 0
 
@@ -189,7 +239,7 @@ async def test_confirmation_rejects_wallet_currency_changed_since_preview(db_ses
     env = Environment(db_session)
     await env.setup()
     repository = ExpensePreviewJobRepository(db_session)
-    job_id, result = await seed_job(repository, env)
+    job_id, result, _ = await seed_job(repository, env)
     await repository.finish(job_id, result=result, error=None)
     await env.wallets.update(
         env.cny_wallet.id,
@@ -208,6 +258,7 @@ async def test_confirmation_rejects_wallet_currency_changed_since_preview(db_ses
 async def test_concurrent_confirmations_create_linked_topups(engine: AsyncEngine) -> None:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     total = Decimal("36.15")
+    seeded_ids: list[UUID] = []
     async with sessions.begin() as session:
         env = Environment(session, UuidGenerator())
         await env.setup()
@@ -215,8 +266,9 @@ async def test_concurrent_confirmations_create_linked_topups(engine: AsyncEngine
             env.rub_wallet.model_copy(update={"id": uuid4(), "auto_topup_category_id": env.income.id})
         )
         repository = ExpensePreviewJobRepository(session)
-        first, result = await seed_job(repository, env, auto_topup=total)
-        second, another = await seed_job(repository, env, auto_topup=total)
+        first, result, first_files = await seed_job(repository, env, auto_topup=total)
+        second, another, second_files = await seed_job(repository, env, auto_topup=total)
+        seeded_ids.extend(f.id for f in [*first_files, *second_files])
         await repository.finish(first, result=result, error=None)
         await repository.finish(second, result=another, error=None)
 
@@ -248,7 +300,7 @@ async def test_concurrent_confirmations_create_linked_topups(engine: AsyncEngine
                     (env.rub.id, Decimal(12)),
                 }
     finally:
-        await cleanup(sessions, env)
+        await cleanup(sessions, env, seeded_ids)
 
 
 async def test_confirmation_rejects_removed_auto_topup_configuration(db_session: AsyncSession) -> None:
@@ -259,7 +311,7 @@ async def test_confirmation_rejects_removed_auto_topup_configuration(db_session:
     )
     repository = ExpensePreviewJobRepository(db_session)
     auto_topup = Decimal(36)
-    job, result = await seed_job(repository, env, auto_topup=auto_topup)
+    job, result, _ = await seed_job(repository, env, auto_topup=auto_topup)
     await repository.finish(job, result=result, error=None)
     await db_session.execute(
         update(workspace_wallets)

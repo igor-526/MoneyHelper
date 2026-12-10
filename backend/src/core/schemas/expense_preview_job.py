@@ -4,7 +4,6 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field
 
-from core.protocols.expense_recognizer import RecognitionImage
 from core.schemas.base import Schema
 from core.schemas.expense_batch_create import PositiveMoney
 from core.schemas.expense_preview import ExpensePreviewItem
@@ -44,10 +43,16 @@ class ExpensePreviewJobRequest(Schema):
     auto_topup_amount: PositiveMoney | None = Field(default=None, exclude_if=lambda amount: amount is None)
 
 
+class ExpensePreviewJobFile(Schema):
+    file_id: UUID
+    storage_key: str
+    content_type: str
+
+
 class ExpensePreviewJobInput(Schema):
     request: ExpensePreviewJobRequest
     context: ExpensePreviewContext
-    images: tuple[RecognitionImage, ...]
+    files: tuple[ExpensePreviewJobFile, ...]
 
 
 class ExpensePreviewBlock(Schema):
