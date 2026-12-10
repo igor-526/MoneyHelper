@@ -7,8 +7,8 @@ from sqlalchemy import delete as sa_delete
 from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.entities import Workspace
-from models import workspaces
+from core.entities import CategoryType, Workspace
+from models import categories, transactions, wallets, workspace_wallets, workspaces
 
 
 def _map_row(row: Row[Any]) -> Workspace:
@@ -84,6 +84,68 @@ class WorkspaceRepository:
         return _map_row(row) if row is not None else None
 
     async def delete(self, workspace_id: UUID, user_id: UUID) -> bool:
+        locked_workspace = (
+            await self._session.execute(
+                select(workspaces.c.id)
+                .where(workspaces.c.id == workspace_id, workspaces.c.user_id == user_id)
+                .with_for_update()
+            )
+        ).first()
+        if locked_workspace is None:
+            return False
+
+        wallet_ids = list(
+            (
+                await self._session.execute(
+                    select(wallets.c.id)
+                    .select_from(workspace_wallets.join(wallets, wallets.c.id == workspace_wallets.c.wallet_id))
+                    .where(workspace_wallets.c.workspace_id == workspace_id)
+                    .order_by(wallets.c.id)
+                    .with_for_update(of=wallets)
+                )
+            ).scalars()
+        )
+        if wallet_ids:
+            shared_ids = set(
+                (
+                    await self._session.execute(
+                        select(workspace_wallets.c.wallet_id)
+                        .where(
+                            workspace_wallets.c.wallet_id.in_(wallet_ids),
+                            workspace_wallets.c.workspace_id != workspace_id,
+                        )
+                        .distinct()
+                    )
+                ).scalars()
+            )
+            solo_ids = [wallet_id for wallet_id in wallet_ids if wallet_id not in shared_ids]
+            if shared_ids:
+                income_category_ids = select(categories.c.id).where(
+                    categories.c.workspace_id == workspace_id,
+                    categories.c.type == CategoryType.INCOME,
+                )
+                await self._session.execute(
+                    sa_update(transactions)
+                    .where(
+                        transactions.c.workspace_id == workspace_id,
+                        transactions.c.wallet_id.in_(shared_ids),
+                        transactions.c.is_rate_only.is_(False),
+                        transactions.c.category_id.in_(income_category_ids),
+                    )
+                    .values(
+                        is_rate_only=True,
+                        workspace_id=None,
+                        category_id=None,
+                        linked_expense_id=None,
+                    )
+                )
+            await self._session.execute(sa_delete(transactions).where(transactions.c.workspace_id == workspace_id))
+            if solo_ids:
+                await self._session.execute(sa_delete(wallets).where(wallets.c.id.in_(solo_ids)))
+            await self._session.execute(
+                sa_delete(workspace_wallets).where(workspace_wallets.c.workspace_id == workspace_id)
+            )
+
         result = await self._session.execute(
             sa_delete(workspaces)
             .where(workspaces.c.id == workspace_id, workspaces.c.user_id == user_id)

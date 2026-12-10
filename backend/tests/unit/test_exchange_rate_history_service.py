@@ -66,6 +66,31 @@ class Environment:
                 )
             )
         ).id
+        self.expense_id = (
+            await self.categories.add(
+                Category(
+                    id=uuid4(),
+                    workspace_id=self.workspace_id,
+                    type=CategoryType.EXPENSE,
+                    name="Расход",
+                    icon="wallet",
+                    created_at=datetime(2026, 1, 1),
+                )
+            )
+        ).id
+
+    async def add_expense(self, occurred_at: datetime, *, wallet_id: UUID | None = None) -> None:
+        await self.transactions.add(
+            Transaction(
+                id=uuid4(),
+                workspace_id=self.workspace_id,
+                wallet_id=wallet_id or self.wallet_id,
+                category_id=self.expense_id,
+                legs=(TransactionLeg(currency_id=self.cny.id, amount=Decimal("1")),),
+                occurred_at=occurred_at,
+                created_at=occurred_at,
+            )
+        )
 
     async def add_topup(
         self,
@@ -105,6 +130,8 @@ class Environment:
 async def test_daily_rates_are_simple_averages_and_sorted() -> None:
     env = Environment()
     await env.setup()
+    await env.add_expense(datetime(2026, 1, 1, 10))
+    await env.add_expense(datetime(2026, 1, 2, 10))
     await env.add_topup("140", "10", datetime(2026, 1, 2, 18))
     await env.add_topup("120", "10", datetime(2026, 1, 1, 12))
     await env.add_topup("100", "10", datetime(2026, 1, 2, 9))
@@ -134,6 +161,7 @@ async def test_wallet_rates_do_not_change_the_weight_of_individual_topups() -> N
         )
     )
     occurred_at = datetime(2026, 1, 1)
+    await env.add_expense(occurred_at)
     await env.add_topup("100", "10", occurred_at)
     await env.add_topup("140", "10", occurred_at)
     await env.add_topup("180", "10", occurred_at, wallet_id=second_wallet_id)
@@ -151,6 +179,8 @@ async def test_wallet_rates_do_not_change_the_weight_of_individual_topups() -> N
 async def test_range_filters_samples_before_daily_aggregation() -> None:
     env = Environment()
     await env.setup()
+    await env.add_expense(datetime(2026, 1, 1, 10))
+    await env.add_expense(datetime(2026, 1, 2, 10))
     await env.add_topup("100", "10", datetime(2026, 1, 1, 12))
     await env.add_topup("140", "10", datetime(2026, 1, 2, 12))
 
@@ -216,6 +246,7 @@ async def test_other_workspace_topups_are_not_used() -> None:
 async def test_history_excludes_flagged_topups_unless_requested() -> None:
     env = Environment()
     await env.setup()
+    await env.add_expense(datetime(2026, 1, 1, 10))
     await env.add_topup("100", "10", datetime(2026, 1, 1), exclude_from_analytics=True)
     assert (await env.history()).points == ()
     history = await env.service.get_history(
@@ -232,6 +263,8 @@ async def test_history_excludes_flagged_topups_unless_requested() -> None:
 async def test_cross_rate_uses_prior_state_and_each_event_without_looking_ahead() -> None:
     env = Environment()
     await env.setup()
+    await env.add_expense(datetime(2026, 1, 2, 10))
+    await env.add_expense(datetime(2026, 1, 4, 10))
     target_id = uuid4()
     await env.add_topup("600", "10", datetime(2026, 1, 2, 12))
     await env.add_topup("800", "10", datetime(2026, 1, 4, 10))
@@ -277,6 +310,7 @@ async def test_cross_rate_chooses_last_uuids_at_same_timestamp_and_weights_it_on
     await env.setup()
     target_id = uuid4()
     same_time = datetime(2026, 1, 15, 9)
+    await env.add_expense(same_time)
     later = datetime(2026, 1, 15, 12)
     first_topup_id, last_topup_id = sorted((uuid4(), uuid4()))
     first_rate_id, last_rate_id = sorted((uuid4(), uuid4()))

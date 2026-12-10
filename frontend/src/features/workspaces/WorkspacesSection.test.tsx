@@ -129,6 +129,14 @@ describe("WorkspacesSection", () => {
     const row = await screen.findByRole("group", { name: "Поездка в Китай" });
     await userEvent.click(within(row).getByRole("button", { name: "Удалить" }));
     const popup = await screen.findByRole("tooltip");
+    expect(
+      within(popup).getByText(/Общие кошельки, их пополнения и ручные фиксации курса сохранятся/),
+    ).toBeInTheDocument();
+    expect(
+      within(popup).getByText(
+        /Кошельки с последним подключением и все их данные будут удалены навсегда/,
+      ),
+    ).toBeInTheDocument();
     await userEvent.click(within(popup).getByRole("button", { name: "Удалить" }));
 
     await waitFor(() =>

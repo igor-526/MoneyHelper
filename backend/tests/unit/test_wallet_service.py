@@ -212,7 +212,10 @@ async def test_delete_wallet_success() -> None:
     owner = uuid4()
     wallet = await service.create_wallet(owner, name="Кошелёк", icon="wallet", currency_id=currency.id)
 
-    await service.delete_wallet(wallet.id, owner)
+    with pytest.raises(ConflictError):
+        await service.delete_wallet(wallet.id, owner)
+
+    await service.delete_wallet(wallet.id, owner, confirm_delete=True)
 
     assert await wallets.get_by_id(wallet.id, owner) is None
 

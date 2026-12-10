@@ -111,7 +111,7 @@ async def test_source_wallet_is_protected_but_workspace_deletion_cascades_to_fix
         await wallet_service.update_wallet(
             env.rub_wallet.id, env.workspace.id, name="Кошелёк", icon="wallet", currency_id=target.id
         )
-    with pytest.raises(ConflictError, match="ручные курсы"):
+    with pytest.raises(ConflictError, match="Последнее подключение"):
         await wallet_service.delete_wallet(env.rub_wallet.id, env.workspace.id)
 
     assert await env.workspaces.delete(env.workspace.id, env.user.id) is True
@@ -165,6 +165,18 @@ async def test_cross_history_uses_latest_usable_topup_before_range(db_session: A
     history = ExchangeRateHistoryService(env.transactions, rates, env.wallets, env.workspaces)
     occurred_at = datetime(2026, 11, 28, 12)
     open_date = datetime(2026, 11, 30, 12)
+    for expense_at in (occurred_at, open_date):
+        await env.transactions.add(
+            Transaction(
+                id=uuid4(),
+                workspace_id=env.workspace.id,
+                wallet_id=env.rub_wallet.id,
+                category_id=env.expense.id,
+                legs=(leg(env.rub, "1"),),
+                occurred_at=expense_at,
+                created_at=CREATED_AT,
+            )
+        )
     low, high = sorted((uuid4(), uuid4()))
     for transaction_id, at, legs, excluded in (
         (high, occurred_at, (leg(env.cny, "120"), leg(env.rub, "6")), False),

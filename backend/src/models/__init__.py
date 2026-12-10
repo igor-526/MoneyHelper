@@ -7,6 +7,7 @@ from .transaction import transaction_legs, transactions
 from .user import users
 from .wallet import wallets
 from .workspace import workspaces
+from .workspace_wallet import workspace_wallets
 
 __all__ = [
     "categories",
@@ -21,4 +22,5 @@ __all__ = [
     "users",
     "wallets",
     "workspaces",
+    "workspace_wallets",
 ]

@@ -38,6 +38,8 @@ class TransactionRepository(ExpenseEquivalentReader, Protocol):
         workspace_id: UUID,
         *,
         wallet_id: UUID | None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
         include_excluded: bool = True,
     ) -> list[TopupLegRecord]: ...
 

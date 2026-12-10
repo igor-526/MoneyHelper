@@ -44,6 +44,29 @@ class Environment:
         )
         return await self.wallets.add(wallet)
 
+    async def expense(self, wallet: Wallet, amount: str = "1") -> None:
+        category = await self.categories.add(
+            Category(
+                id=uuid4(),
+                workspace_id=wallet.workspace_id,
+                type=CategoryType.EXPENSE,
+                name=f"Р {uuid4()}",
+                icon="wallet",
+                created_at=CREATED_AT,
+            )
+        )
+        await self.transactions.add(
+            Transaction(
+                id=uuid4(),
+                workspace_id=wallet.workspace_id,
+                wallet_id=wallet.id,
+                category_id=category.id,
+                legs=(TransactionLeg(currency_id=wallet.currency_id, amount=Decimal(amount)),),
+                occurred_at=CREATED_AT,
+                created_at=CREATED_AT,
+            )
+        )
+
     async def topup(self, wallet: Wallet, rub: str, cny: str, type: CategoryType = CategoryType.INCOME) -> None:
         category = await self.categories.add(
             Category(
@@ -74,6 +97,7 @@ class Environment:
 async def test_rate_is_simple_average_over_wallet_topups() -> None:
     env = Environment()
     wallet = await env.make_wallet(env.cny)
+    await env.expense(wallet)
     await env.topup(wallet, "100", "10")
     await env.topup(wallet, "300", "20")
 
@@ -87,6 +111,7 @@ async def test_rate_is_simple_average_over_wallet_topups() -> None:
 async def test_rate_is_rounded_to_rate_precision() -> None:
     env = Environment()
     wallet = await env.make_wallet(env.cny)
+    await env.expense(wallet)
     await env.topup(wallet, "10", "3")
 
     result = await env.service.get_wallet_rate(wallet.id, env.workspace_id)
@@ -98,6 +123,7 @@ async def test_rate_is_not_mixed_between_wallets() -> None:
     env = Environment()
     first = await env.make_wallet(env.cny)
     second = await env.make_wallet(env.cny)
+    await env.expense(second)
     await env.topup(second, "100", "10")
 
     assert (await env.service.get_wallet_rate(first.id, env.workspace_id)).rate is None

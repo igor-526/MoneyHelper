@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { Category } from "@/features/categories/Category";
 import { categoryOptions } from "@/features/categories/categoryTree";
 import type { Wallet } from "@/features/wallets/Wallet";
+import { WalletSelect } from "@/features/wallets/WalletSelect";
 import { type Currency, MoneyInput, useToast } from "@/shared/ui";
 import { isDefinitiveSubmissionError, useCreateExpenseJob } from "./aiExpenseApi";
 import { ExpenseDialog } from "./ExpenseDialog";
@@ -110,7 +111,7 @@ export function AiExpenseImport({
       <Flex vertical gap={16}>
         <Form layout="vertical" disabled={uploading}>
           <Form.Item label="Кошелёк">
-            <Select
+            <WalletSelect
               aria-label="Кошелёк"
               value={walletId}
               options={wallets.map(({ id, name, currency_id }) => {

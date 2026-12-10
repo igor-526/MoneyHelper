@@ -14,6 +14,17 @@ async def test_reads_latest_usable_topup_per_wallet_in_owned_workspace(db_sessio
     env = await make_env(db_session)
     wallet_without_rate = await env.wallet(env.workspace, env.rub)
     reader = ExchangeRateRepository(db_session)
+    await env.transactions.add(
+        Transaction(
+            id=uuid4(),
+            workspace_id=env.workspace.id,
+            wallet_id=env.rub_wallet.id,
+            category_id=env.expense.id,
+            legs=(leg(env.rub, "1"),),
+            occurred_at=datetime(2026, 1, 1),
+            created_at=CREATED_AT,
+        )
+    )
     expense = await env.transactions.add(
         Transaction(
             id=uuid4(),
@@ -21,7 +32,7 @@ async def test_reads_latest_usable_topup_per_wallet_in_owned_workspace(db_sessio
             wallet_id=env.rub_wallet.id,
             category_id=env.expense.id,
             legs=(leg(env.rub, "1"), leg(env.cny, "2")),
-            occurred_at=datetime(2026, 1, 3),
+            occurred_at=datetime(2026, 1, 4),
             created_at=CREATED_AT,
         )
     )

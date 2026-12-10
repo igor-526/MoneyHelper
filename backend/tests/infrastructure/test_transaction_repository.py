@@ -642,17 +642,19 @@ async def test_inserting_leg_with_unknown_currency_id_is_rejected(db_session: As
         await repo.add(transaction)
 
 
-async def test_deleting_referenced_wallet_is_restricted(db_session: AsyncSession) -> None:
+async def test_deleting_referenced_wallet_cascades_to_transactions(db_session: AsyncSession) -> None:
     user = await make_workspace(db_session)
     currency = await make_currency(db_session)
     wallet = await make_wallet(db_session, user.id, currency.id)
     category = await make_category(db_session, user.id)
     repo = TransactionRepository(db_session)
-    await repo.add(make_transaction(user.id, wallet.id, category.id, currency.id))
+    tx = await repo.add(make_transaction(user.id, wallet.id, category.id, currency.id))
     await db_session.flush()
 
-    with pytest.raises(IntegrityError):
-        await db_session.execute(wallets_table.delete().where(wallets_table.c.id == wallet.id))
+    await db_session.execute(wallets_table.delete().where(wallets_table.c.id == wallet.id))
+    await db_session.flush()
+
+    assert await repo.get_by_id(tx.id, user.id) is None
 
 
 async def test_deleting_referenced_category_is_restricted(db_session: AsyncSession) -> None:
@@ -893,9 +895,10 @@ async def test_list_topup_legs_for_rates_ignores_multi_leg_expense(db_session: A
 
 async def test_list_topup_legs_for_rates_uses_all_workspace_history(db_session: AsyncSession) -> None:
     workspace = await make_workspace(db_session)
-    rub, cny, wallet, income, _ = await make_topup_environment(db_session, workspace)
+    rub, cny, wallet, income, expense = await make_topup_environment(db_session, workspace)
     repo = TransactionRepository(db_session)
     june = datetime(2026, 6, 1)
+    await repo.add(make_transaction(workspace.id, wallet.id, expense.id, cny.id, occurred_at=june))
     await repo.add(make_cross_topup(workspace.id, wallet.id, income.id, rub, cny, occurred_at=june))
     await db_session.flush()
 
@@ -906,9 +909,10 @@ async def test_list_topup_legs_for_rates_uses_all_workspace_history(db_session: 
 
 async def test_list_topup_legs_for_rates_filters_by_wallet(db_session: AsyncSession) -> None:
     workspace = await make_workspace(db_session)
-    rub, cny, wallet, income, _ = await make_topup_environment(db_session, workspace)
+    rub, cny, wallet, income, expense = await make_topup_environment(db_session, workspace)
     other_wallet = await make_wallet(db_session, workspace.id, cny.id)
     repo = TransactionRepository(db_session)
+    await repo.add(make_transaction(workspace.id, wallet.id, expense.id, cny.id))
     await repo.add(make_cross_topup(workspace.id, wallet.id, income.id, rub, cny))
     await repo.add(make_cross_topup(workspace.id, other_wallet.id, income.id, rub, cny))
     await db_session.flush()
@@ -921,8 +925,9 @@ async def test_list_topup_legs_for_rates_filters_by_wallet(db_session: AsyncSess
 async def test_list_topup_legs_for_rates_isolated_by_workspace(db_session: AsyncSession) -> None:
     owner = await make_workspace(db_session)
     other = await make_workspace(db_session)
-    rub, cny, wallet_other, income_other, _ = await make_topup_environment(db_session, other)
+    rub, cny, wallet_other, income_other, expense_other = await make_topup_environment(db_session, other)
     repo = TransactionRepository(db_session)
+    await repo.add(make_transaction(other.id, wallet_other.id, expense_other.id, cny.id))
     await repo.add(make_cross_topup(other.id, wallet_other.id, income_other.id, rub, cny))
     await db_session.flush()
 

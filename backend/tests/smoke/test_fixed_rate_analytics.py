@@ -16,6 +16,7 @@ async def test_chart_mixes_direct_and_cross_rates_and_supports_wallet_filter() -
     query = {"currency_id": str(env.usd.id)}
     assert env.client.get(rates_url, params=query).status_code == 400
 
+    await env.add_operation(env.cny_wallet, env.expense, {env.cny.id: "1"})
     await env.topup_cny()
     created = env.client.post(
         fixed_url,
@@ -63,6 +64,7 @@ async def test_cross_rate_serializes_results_wider_than_rate_input() -> None:
     env = Environment()
     await env.setup()
     root = f"/api/workspaces/{env.workspace_id}"
+    await env.add_operation(env.cny_wallet, env.expense, {env.cny.id: "1"})
     await env.add_operation(env.cny_wallet, env.income, {env.rub.id: "1000000000000000", env.cny.id: "0.00000001"})
     created = env.client.post(
         f"{root}/fixed-rates",

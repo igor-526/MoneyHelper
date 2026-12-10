@@ -1,12 +1,25 @@
+from __future__ import annotations
+
 from datetime import datetime
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from core.entities import Workspace
 
+if TYPE_CHECKING:
+    from tests.fakes.wallet_repository import InMemoryWalletRepository
+
 
 class InMemoryWorkspaceRepository:
-    def __init__(self) -> None:
+    def __init__(self, wallets: InMemoryWalletRepository | None = None) -> None:
         self._workspaces: dict[UUID, Workspace] = {}
+        self._wallets = wallets
+
+    def bind_wallets(self, wallets: InMemoryWalletRepository) -> None:
+        self._wallets = wallets
+
+    def raw(self, workspace_id: UUID) -> Workspace | None:
+        return self._workspaces.get(workspace_id)
 
     async def add(self, workspace: Workspace) -> Workspace:
         self._workspaces[workspace.id] = workspace
@@ -48,5 +61,7 @@ class InMemoryWorkspaceRepository:
         workspace = self._workspaces.get(workspace_id)
         if workspace is None or workspace.user_id != user_id:
             return False
+        if self._wallets is not None:
+            await self._wallets.cleanup_for_deleted_workspace(workspace_id)
         del self._workspaces[workspace_id]
         return True

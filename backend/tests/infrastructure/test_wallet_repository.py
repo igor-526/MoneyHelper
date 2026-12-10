@@ -17,7 +17,6 @@ from core.entities import (
     Wallet,
     Workspace,
 )
-from core.exceptions import ConflictError
 from models import currencies as currencies_table
 from repositories.category import CategoryRepository
 from repositories.currency import CurrencyRepository
@@ -252,7 +251,7 @@ async def test_deleting_referenced_currency_is_restricted(db_session: AsyncSessi
         await db_session.execute(delete(currencies_table).where(currencies_table.c.id == rub.id))
 
 
-async def test_delete_wallet_with_transactions_raises_conflict_error(db_session: AsyncSession) -> None:
+async def test_delete_last_wallet_link_cascades_transactions(db_session: AsyncSession) -> None:
     user = await make_workspace(db_session)
     rub = await make_currency(db_session, "RUB")
     wallet_repo = WalletRepository(db_session)
@@ -281,8 +280,9 @@ async def test_delete_wallet_with_transactions_raises_conflict_error(db_session:
     )
     await db_session.flush()
 
-    with pytest.raises(ConflictError):
-        await wallet_repo.delete(wallet.id, user.id)
+    assert await wallet_repo.delete(wallet.id, user.id) is True
+    await db_session.flush()
+    assert await wallet_repo.get_by_id(wallet.id, user.id) is None
 
 
 async def test_references_wallet_is_used_by_transactions(db_session: AsyncSession) -> None:

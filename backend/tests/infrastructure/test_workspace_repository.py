@@ -21,6 +21,7 @@ from models import categories as categories_table
 from models import currencies as currencies_table
 from models import transactions as transactions_table
 from models import wallets as wallets_table
+from models import workspace_wallets
 from repositories.category import CategoryRepository
 from repositories.currency import CurrencyRepository
 from repositories.transaction import TransactionRepository
@@ -395,9 +396,10 @@ async def test_deleting_workspace_cascades_to_all_owned_data(
     await db_session.flush()
 
     assert deleted is True
-    for table in (wallets_table, categories_table, transactions_table):
+    for table in (workspace_wallets, categories_table, transactions_table):
         rows = (await db_session.execute(select(table).where(table.c.workspace_id == workspace.id))).all()
         assert rows == []
+    assert (await db_session.execute(select(wallets_table).where(wallets_table.c.id == wallet_a.id))).all() == []
 
 
 async def test_get_currency_id_returns_workspace_currency(

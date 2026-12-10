@@ -1,6 +1,6 @@
 from collections import defaultdict
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -11,7 +11,44 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.entities import CategoryType, DatedTopupLegRecord, LegRecord, TopupLegRecord, Transaction, TransactionLeg
 from core.protocols.exchange_rate_history_reader import TopupHistoryBaseline
-from models import categories, currencies, transaction_legs, transactions, wallets
+from models import categories, currencies, transaction_legs, transactions, wallets, workspace_wallets, workspaces
+
+
+def shared_topup_ids(workspace_id: UUID, *, range_start: datetime | None = None) -> Select[tuple[UUID]]:
+    expenses = transactions.alias("usage_expenses")
+    expense_categories = categories.alias("usage_categories")
+    usage = (
+        select(
+            func.date_trunc("day", func.min(expenses.c.occurred_at)).label("date_from"),
+            (func.date_trunc("day", func.max(expenses.c.occurred_at)) + timedelta(days=1)).label("date_until"),
+        )
+        .select_from(expenses.join(expense_categories, expense_categories.c.id == expenses.c.category_id))
+        .where(
+            expenses.c.workspace_id == workspace_id,
+            expenses.c.is_rate_only.is_(False),
+            expense_categories.c.type == CategoryType.EXPENSE,
+        )
+        .subquery("workspace_usage")
+    )
+    query = (
+        select(transactions.c.id)
+        .select_from(transactions)
+        .outerjoin(categories, categories.c.id == transactions.c.category_id)
+        .join(wallets, wallets.c.id == transactions.c.wallet_id)
+        .join(workspace_wallets, workspace_wallets.c.wallet_id == wallets.c.id)
+        .join(workspaces, workspaces.c.id == workspace_wallets.c.workspace_id)
+        .join(usage, transactions.c.occurred_at >= usage.c.date_from)
+        .where(
+            workspace_wallets.c.workspace_id == workspace_id,
+            wallets.c.user_id == workspaces.c.user_id,
+            wallets.c.base_currency_id == workspaces.c.currency_id,
+            transactions.c.occurred_at < usage.c.date_until,
+            or_(categories.c.type == CategoryType.INCOME, transactions.c.is_rate_only.is_(True)),
+        )
+    )
+    if range_start is not None:
+        query = query.where(usage.c.date_until > range_start)
+    return query
 
 
 def _map_row(row: Row[Any], legs: tuple[TransactionLeg, ...]) -> Transaction:
@@ -38,7 +75,6 @@ def _prior_topups(
     query = (
         select(transactions.c.id)
         .select_from(transactions)
-        .join(categories, categories.c.id == transactions.c.category_id)
         .join(wallets, wallets.c.id == transactions.c.wallet_id)
         .join(
             workspace_leg,
@@ -57,10 +93,9 @@ def _prior_topups(
             ),
         )
         .where(
-            transactions.c.workspace_id == workspace_id,
+            transactions.c.id.in_(shared_topup_ids(workspace_id, range_start=date_from)),
             transactions.c.wallet_id.in_(tuple(baseline.wallet_currencies)),
             transactions.c.occurred_at < date_from,
-            categories.c.type == CategoryType.INCOME,
         )
         .distinct(transactions.c.wallet_id)
         .order_by(transactions.c.wallet_id, transactions.c.occurred_at.desc(), transactions.c.id.desc())
@@ -96,7 +131,9 @@ class TransactionRepository:
         row = (
             await self._session.execute(
                 select(transactions).where(
-                    transactions.c.id == transaction_id, transactions.c.workspace_id == workspace_id
+                    transactions.c.id == transaction_id,
+                    transactions.c.workspace_id == workspace_id,
+                    transactions.c.is_rate_only.is_(False),
                 )
             )
         ).first()
@@ -113,6 +150,7 @@ class TransactionRepository:
                 select(transactions).where(
                     transactions.c.workspace_id == workspace_id,
                     transactions.c.linked_expense_id.in_(expense_ids),
+                    transactions.c.is_rate_only.is_(False),
                 )
             )
         ).all()
@@ -150,7 +188,11 @@ class TransactionRepository:
                     categories, categories.c.id == transactions.c.category_id
                 )
             )
-            .where(transactions.c.workspace_id == workspace_id, transactions.c.linked_expense_id.is_(None))
+            .where(
+                transactions.c.workspace_id == workspace_id,
+                transactions.c.linked_expense_id.is_(None),
+                transactions.c.is_rate_only.is_(False),
+            )
         )
         if date_from is not None:
             query = query.where(transactions.c.occurred_at >= date_from)
@@ -184,19 +226,17 @@ class TransactionRepository:
         workspace_id: UUID,
         *,
         wallet_id: UUID | None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
         include_excluded: bool = True,
     ) -> list[TopupLegRecord]:
         query = (
             select(transaction_legs.c.transaction_id, transaction_legs.c.currency_id, transaction_legs.c.amount)
-            .select_from(
-                transaction_legs.join(transactions, transactions.c.id == transaction_legs.c.transaction_id).join(
-                    categories, categories.c.id == transactions.c.category_id
-                )
-            )
-            .where(transactions.c.workspace_id == workspace_id, categories.c.type == CategoryType.INCOME)
+            .select_from(transaction_legs.join(transactions, transactions.c.id == transaction_legs.c.transaction_id))
+            .where(transactions.c.id.in_(shared_topup_ids(workspace_id)))
         )
         query = self._apply_filters(
-            query, wallet_id=wallet_id, category_id=None, type=None, date_from=None, date_to=None
+            query, wallet_id=wallet_id, category_id=None, type=None, date_from=date_from, date_to=date_to
         )
         if not include_excluded:
             query = query.where(transactions.c.exclude_from_analytics.is_(False))
@@ -224,12 +264,8 @@ class TransactionRepository:
                 transactions.c.occurred_at,
                 transactions.c.wallet_id,
             )
-            .select_from(
-                transaction_legs.join(transactions, transactions.c.id == transaction_legs.c.transaction_id).join(
-                    categories, categories.c.id == transactions.c.category_id
-                )
-            )
-            .where(transactions.c.workspace_id == workspace_id, categories.c.type == CategoryType.INCOME)
+            .select_from(transaction_legs.join(transactions, transactions.c.id == transaction_legs.c.transaction_id))
+            .where(transactions.c.id.in_(shared_topup_ids(workspace_id)))
         )
         if date_from is not None:
             start: ColumnElement[bool] = transactions.c.occurred_at >= date_from
@@ -307,7 +343,11 @@ class TransactionRepository:
         joined: Any = transactions
         if type is not None:
             joined = joined.join(categories, transactions.c.category_id == categories.c.id)
-        query = select(func.count()).select_from(joined).where(transactions.c.workspace_id == workspace_id)
+        query = (
+            select(func.count())
+            .select_from(joined)
+            .where(transactions.c.workspace_id == workspace_id, transactions.c.is_rate_only.is_(False))
+        )
         query = self._apply_filters(
             query,
             wallet_id=wallet_id,
@@ -336,7 +376,11 @@ class TransactionRepository:
     ) -> Transaction | None:
         result = await self._session.execute(
             sa_update(transactions)
-            .where(transactions.c.id == transaction_id, transactions.c.workspace_id == workspace_id)
+            .where(
+                transactions.c.id == transaction_id,
+                transactions.c.workspace_id == workspace_id,
+                transactions.c.is_rate_only.is_(False),
+            )
             .values(
                 wallet_id=wallet_id,
                 category_id=category_id,
@@ -358,7 +402,11 @@ class TransactionRepository:
     async def lock_operations(self, workspace_id: UUID, ids: Sequence[UUID]) -> None:
         await self._session.execute(
             select(transactions.c.id)
-            .where(transactions.c.workspace_id == workspace_id, transactions.c.id.in_(ids))
+            .where(
+                transactions.c.workspace_id == workspace_id,
+                transactions.c.id.in_(ids),
+                transactions.c.is_rate_only.is_(False),
+            )
             .order_by(transactions.c.id)
             .with_for_update()
         )
@@ -366,14 +414,22 @@ class TransactionRepository:
     async def move_operations(self, workspace_id: UUID, ids: Sequence[UUID], category_id: UUID, now: datetime) -> None:
         await self._session.execute(
             sa_update(transactions)
-            .where(transactions.c.workspace_id == workspace_id, transactions.c.id.in_(ids))
+            .where(
+                transactions.c.workspace_id == workspace_id,
+                transactions.c.id.in_(ids),
+                transactions.c.is_rate_only.is_(False),
+            )
             .values(category_id=category_id, updated_at=now)
         )
 
     async def delete(self, transaction_id: UUID, workspace_id: UUID) -> bool:
         result = await self._session.execute(
             sa_delete(transactions)
-            .where(transactions.c.id == transaction_id, transactions.c.workspace_id == workspace_id)
+            .where(
+                transactions.c.id == transaction_id,
+                transactions.c.workspace_id == workspace_id,
+                transactions.c.is_rate_only.is_(False),
+            )
             .returning(transactions.c.id)
         )
         return result.first() is not None
@@ -426,7 +482,11 @@ class TransactionRepository:
         joined: Any = transactions
         if type is not None:
             joined = joined.join(categories, transactions.c.category_id == categories.c.id)
-        query = select(transactions).select_from(joined).where(transactions.c.workspace_id == workspace_id)
+        query = (
+            select(transactions)
+            .select_from(joined)
+            .where(transactions.c.workspace_id == workspace_id, transactions.c.is_rate_only.is_(False))
+        )
         return self._apply_filters(
             query,
             wallet_id=wallet_id,

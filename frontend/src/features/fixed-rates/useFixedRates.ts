@@ -3,6 +3,7 @@ import { exchangeRateHistoryQueryKey } from "@/features/analytics/useExchangeRat
 import { exchangeRatesQueryKey } from "@/features/exchange-rates/useExchangeRates";
 import { useCurrentWorkspaceId } from "@/features/workspaces/WorkspaceContext";
 import { type Page, useApiClient } from "@/shared/api";
+import { invalidateSharedWalletCaches } from "@/features/wallets/invalidateSharedWalletCaches";
 
 export interface FixedRateValues {
   wallet_id: string;
@@ -60,6 +61,7 @@ function useInvalidateRates() {
   const queryClient = useQueryClient();
   return async () => {
     await Promise.all([
+      invalidateSharedWalletCaches(queryClient),
       queryClient.invalidateQueries({ queryKey: fixedRatesKey(workspaceId) }),
       queryClient.invalidateQueries({ queryKey: exchangeRatesQueryKey(workspaceId) }),
       queryClient.invalidateQueries({ queryKey: exchangeRateHistoryQueryKey(workspaceId) }),

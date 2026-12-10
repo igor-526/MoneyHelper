@@ -85,6 +85,7 @@ def test_upgrade_resets_wallets_and_replaces_wallet_currencies_with_currency_id(
 
 
 def test_downgrade_restores_wallet_currencies_from_currency_id(prepared_database: None) -> None:
+    command.downgrade(alembic_config(), "20261002_0011")
     user_id, workspace_id, wallet_id, currency_id = (uuid4() for _ in range(4))
     asyncio.run(
         run_sql(

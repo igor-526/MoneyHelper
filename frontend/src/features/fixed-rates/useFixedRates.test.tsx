@@ -18,7 +18,7 @@ const VALUES = {
 };
 
 describe("кеш аналитики ручных курсов", () => {
-  it("сбрасывает варианты пар и графики текущего воркспейса после каждого изменения", async () => {
+  it("сбрасывает варианты пар и графики во всех воркспейсах после каждого изменения", async () => {
     const api = new FakeApiClient(() => ({ ...VALUES, id: "fixed-rate" }));
     const client = new QueryClient();
     const wrapper = ({ children }: { children: ReactNode }) => (
@@ -56,7 +56,7 @@ describe("кеш аналитики ручных курсов", () => {
 
       expect(client.getQueryState(pairsKey)?.isInvalidated).toBe(true);
       expect(client.getQueryState(chartKey)?.isInvalidated).toBe(true);
-      expect(client.getQueryState(anotherChartKey)?.isInvalidated).toBe(false);
+      expect(client.getQueryState(anotherChartKey)?.isInvalidated).toBe(true);
     }
   });
 });

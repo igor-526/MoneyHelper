@@ -3,10 +3,10 @@ from uuid import UUID
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.entities import CategoryType
 from core.entities.exchange_rate import ExchangeCurrency, ExchangeRate, FixedExchangeRate, WalletExchangeRate
 from core.protocols.exchange_rate import WalletExchangeSource, WorkspaceExchangeSources
-from models import categories, currencies, fixed_rates, transaction_legs, transactions, wallets, workspaces
+from models import currencies, fixed_rates, transaction_legs, transactions, wallets, workspace_wallets, workspaces
+from repositories.transaction import shared_topup_ids
 
 
 class ExchangeRateRepository:
@@ -25,12 +25,15 @@ class ExchangeRateRepository:
             .cte("owned_workspace")
         )
         foreign_wallets = (
-            select(wallets.c.id, wallets.c.name, wallets.c.currency_id, wallets.c.workspace_id)
+            select(wallets.c.id, wallets.c.name, wallets.c.currency_id, workspace_wallets.c.workspace_id)
             .select_from(owned_workspace)
+            .join(workspace_wallets, workspace_wallets.c.workspace_id == owned_workspace.c.id)
             .join(
                 wallets,
                 and_(
-                    wallets.c.workspace_id == owned_workspace.c.id,
+                    wallets.c.id == workspace_wallets.c.wallet_id,
+                    wallets.c.user_id == user_id,
+                    wallets.c.base_currency_id == owned_workspace.c.currency_id,
                     wallets.c.currency_id != owned_workspace.c.currency_id,
                 ),
             )
@@ -43,12 +46,8 @@ class ExchangeRateRepository:
                 wallet_leg.c.amount.label("wallet_amount"),
             )
             .select_from(owned_workspace)
-            .join(transactions, transactions.c.workspace_id == owned_workspace.c.id)
+            .join(transactions, transactions.c.id.in_(shared_topup_ids(workspace_id)))
             .join(foreign_wallets, foreign_wallets.c.id == transactions.c.wallet_id)
-            .join(
-                categories,
-                and_(categories.c.id == transactions.c.category_id, categories.c.workspace_id == owned_workspace.c.id),
-            )
             .join(
                 workspace_leg,
                 and_(
@@ -64,7 +63,6 @@ class ExchangeRateRepository:
                 ),
             )
             .where(
-                categories.c.type == CategoryType.INCOME,
                 workspace_leg.c.amount > 0,
                 wallet_leg.c.amount > 0,
             )

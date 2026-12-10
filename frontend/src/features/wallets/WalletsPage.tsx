@@ -6,6 +6,7 @@ import type { Wallet } from "./Wallet";
 import { WalletCard } from "./WalletCard";
 import { WalletForm } from "./WalletForm";
 import { useWallets } from "./useWallets";
+import { AttachWalletForm } from "./AttachWalletForm";
 
 interface FormState {
   open: boolean;
@@ -17,6 +18,7 @@ export function WalletsPage() {
   const currenciesQuery = useCurrencies();
   const isMobile = useIsMobile();
   const [formState, setFormState] = useState<FormState>({ open: false });
+  const [attachOpen, setAttachOpen] = useState(false);
 
   const currencyById = useMemo(() => {
     const map = new Map<string, Currency>();
@@ -69,6 +71,10 @@ export function WalletsPage() {
           </Flex>
         </>
       )}
+      <Button block={isMobile} onClick={() => setAttachOpen(true)}>
+        Подключить существующий кошелёк
+      </Button>
+      {attachOpen ? <AttachWalletForm onClose={() => setAttachOpen(false)} /> : null}
       <WalletForm open={formState.open} wallet={formState.wallet} onClose={closeForm} />
     </Flex>
   );

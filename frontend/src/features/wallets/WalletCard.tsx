@@ -13,6 +13,8 @@ export interface WalletCardProps {
 /** Сама владеет удалением (по образцу `LogoutButton`) — не получает мутацию от родителя. */
 export function WalletCard({ wallet, currencyCode, onEdit }: WalletCardProps) {
   const deleteWallet = useDeleteWallet();
+  const shared = (wallet.workspace_count ?? 1) > 1;
+  const deleteLabel = shared ? "Отключить" : "Удалить";
 
   return (
     <Card size="small" styles={{ body: { paddingBlock: 4 } }}>
@@ -33,15 +35,24 @@ export function WalletCard({ wallet, currencyCode, onEdit }: WalletCardProps) {
           />
         </Tooltip>
         <Popconfirm
-          title={`Удалить кошелёк «${wallet.name}»?`}
-          okText="Удалить"
+          title={
+            shared
+              ? `Отключить кошелёк «${wallet.name}»?`
+              : `Удалить кошелёк «${wallet.name}» и все его данные?`
+          }
+          description={
+            shared
+              ? "Будут удалены только расходы этого кошелька в текущем воркспейсе. Общие пополнения и ручные фиксации курса сохранятся."
+              : "Это последнее подключение. Кошелёк, все его операции, пополнения и ручные фиксации курса будут удалены навсегда."
+          }
+          okText={deleteLabel}
           okType="danger"
           cancelText="Отмена"
-          onConfirm={() => deleteWallet.mutate(wallet.id)}
+          onConfirm={() => deleteWallet.mutate({ id: wallet.id, confirmDelete: !shared })}
         >
           <Button
-            aria-label="Удалить"
-            title="Удалить"
+            aria-label={deleteLabel}
+            title={deleteLabel}
             icon={<Icon name="trash-2" size={16} />}
             type="text"
             danger

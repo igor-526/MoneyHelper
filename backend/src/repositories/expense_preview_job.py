@@ -22,6 +22,7 @@ from models.expense_preview_job import expense_preview_jobs as jobs
 from models.expense_preview_job import expense_preview_outbox as outbox
 from models.wallet import wallets
 from models.workspace import workspaces
+from models.workspace_wallet import workspace_wallets
 
 
 class ExpensePreviewJobRepository:
@@ -189,13 +190,18 @@ class ExpensePreviewJobRepository:
             )
         base_currency = currencies.alias()
         statement = (
-            select(currencies.c.code, base_currency.c.code, wallets.c.auto_topup_category_id)
+            select(currencies.c.code, base_currency.c.code, workspace_wallets.c.auto_topup_category_id)
             .select_from(
-                wallets.join(currencies, wallets.c.currency_id == currencies.c.id)
-                .join(workspaces, wallets.c.workspace_id == workspaces.c.id)
+                workspace_wallets.join(wallets, workspace_wallets.c.wallet_id == wallets.c.id)
+                .join(currencies, wallets.c.currency_id == currencies.c.id)
+                .join(workspaces, workspace_wallets.c.workspace_id == workspaces.c.id)
                 .join(base_currency, workspaces.c.currency_id == base_currency.c.id)
             )
-            .where(wallets.c.id == wallet_id, wallets.c.workspace_id == workspace_id)
+            .where(
+                workspace_wallets.c.wallet_id == wallet_id,
+                workspace_wallets.c.workspace_id == workspace_id,
+                wallets.c.user_id == workspaces.c.user_id,
+            )
             .with_for_update(of=wallets, read=True)
         )
         row = (await self._session.execute(statement)).one_or_none()

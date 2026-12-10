@@ -14,7 +14,7 @@ from models import categories, transactions, workspaces
 
 DUPLICATE_NAME_MESSAGE = "Категория с таким названием уже существует среди категорий этого типа"
 DELETE_CONFLICT_MESSAGE = "Категорию нельзя удалить: есть операции"
-AUTO_TOPUP_CONSTRAINT = "fk_wallets_auto_topup_category_scope"
+AUTO_TOPUP_CONSTRAINT = "fk_workspace_wallets_auto_topup_category_scope"
 
 
 def _map_row(row: Row[Any]) -> Category:

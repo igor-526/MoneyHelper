@@ -71,7 +71,9 @@ class AnalyticsService:
         legs = [leg for leg in legs if currency_id_by_wallet.get(leg.wallet_id) == leg.currency_id]
         needed = {leg.currency_id for leg in legs} - {display_currency_id}
         rates = (
-            await self._average_rates(workspace_id, display_currency_id, needed, include_excluded) if needed else {}
+            await self._average_rates(workspace_id, display_currency_id, needed, include_excluded, date_from, date_to)
+            if needed
+            else {}
         )
 
         dimension = DIMENSIONS[group_by]
@@ -100,8 +102,10 @@ class AnalyticsService:
         target_id: UUID,
         source_ids: set[UUID],
         include_excluded: bool,
+        date_from: datetime | None,
+        date_to: datetime | None,
     ) -> dict[UUID, Decimal]:
         topup_legs = await self._transactions.list_topup_legs_for_rates(
-            workspace_id, wallet_id=None, include_excluded=include_excluded
+            workspace_id, wallet_id=None, include_excluded=include_excluded, date_from=date_from, date_to=date_to
         )
         return average_rates(topup_legs, target_id, source_ids)

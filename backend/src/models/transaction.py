@@ -19,11 +19,12 @@ transactions = Table(
     "transactions",
     metadata,
     Column("id", UUID(as_uuid=True), primary_key=True),
-    Column("workspace_id", UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False),
-    Column("wallet_id", UUID(as_uuid=True), ForeignKey("wallets.id", ondelete="RESTRICT"), nullable=False),
-    Column("category_id", UUID(as_uuid=True), ForeignKey("categories.id", ondelete="RESTRICT"), nullable=False),
+    Column("workspace_id", UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=True),
+    Column("wallet_id", UUID(as_uuid=True), ForeignKey("wallets.id", ondelete="CASCADE"), nullable=False),
+    Column("category_id", UUID(as_uuid=True), ForeignKey("categories.id", ondelete="RESTRICT"), nullable=True),
     Column("occurred_at", DateTime(timezone=False), nullable=False),
     Column("exclude_from_analytics", Boolean, nullable=False, server_default=false()),
+    Column("is_rate_only", Boolean, nullable=False, server_default=false()),
     Column("comment", String(1000), nullable=True),
     Column(
         "linked_expense_id",
@@ -33,6 +34,11 @@ transactions = Table(
     ),
     UniqueConstraint("linked_expense_id", name="uq_transactions_linked_expense"),
     CheckConstraint("linked_expense_id <> id", name="ck_transactions_linked_expense_not_self"),
+    CheckConstraint(
+        "(is_rate_only AND workspace_id IS NULL AND category_id IS NULL AND linked_expense_id IS NULL) "
+        "OR (NOT is_rate_only AND workspace_id IS NOT NULL AND category_id IS NOT NULL)",
+        name="ck_transactions_rate_only_scope",
+    ),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=True),
 )

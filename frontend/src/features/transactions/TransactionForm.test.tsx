@@ -301,7 +301,8 @@ describe("TransactionForm", () => {
     await userEvent.click(screen.getByRole("button", { name: "Сохранить" }));
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(api.requests.at(-1)).toMatchObject({
+    const putRequest = api.requests.find((r) => r.method === "PUT");
+    expect(putRequest).toMatchObject({
       method: "PUT",
       path: `/api/workspaces/${TEST_WORKSPACE_ID}/transactions/t1`,
       body: { wallet_id: "w2", category_id: "c2", amount: "30.00" },

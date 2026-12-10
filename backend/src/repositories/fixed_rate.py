@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.entities.fixed_rate import FixedRate, FixedRateObservation
 from core.protocols.fixed_rate import FixedRateFilters
-from models import fixed_rates, wallets
+from models import fixed_rates, wallets, workspace_wallets, workspaces
 
 
 def _map_row(row: Row[Any]) -> FixedRate:
@@ -18,7 +18,12 @@ def _map_row(row: Row[Any]) -> FixedRate:
 
 
 def _scope_wallets(workspace_id: UUID) -> Select[tuple[UUID]]:
-    return select(wallets.c.id).where(wallets.c.workspace_id == workspace_id)
+    return (
+        select(wallets.c.id)
+        .join(workspace_wallets, workspace_wallets.c.wallet_id == wallets.c.id)
+        .join(workspaces, workspaces.c.id == workspace_wallets.c.workspace_id)
+        .where(workspaces.c.id == workspace_id, wallets.c.user_id == workspaces.c.user_id)
+    )
 
 
 class FixedRateRepository:
@@ -45,7 +50,7 @@ class FixedRateRepository:
         query = (
             select(fixed_rates)
             .join(wallets, fixed_rates.c.wallet_id == wallets.c.id)
-            .where(wallets.c.workspace_id == workspace_id)
+            .where(fixed_rates.c.wallet_id.in_(_scope_wallets(workspace_id)))
         )
         if filters.wallet_id is not None:
             query = query.where(fixed_rates.c.wallet_id == filters.wallet_id)
@@ -77,7 +82,10 @@ class FixedRateRepository:
         target = (
             select(fixed_rates.c.id, fixed_rates.c.wallet_id, fixed_rates.c.rate, fixed_rates.c.occurred_at)
             .join(wallets, wallets.c.id == fixed_rates.c.wallet_id)
-            .where(wallets.c.workspace_id == workspace_id, fixed_rates.c.target_currency_id == target_currency_id)
+            .where(
+                fixed_rates.c.wallet_id.in_(_scope_wallets(workspace_id)),
+                fixed_rates.c.target_currency_id == target_currency_id,
+            )
         )
         exists = target.with_only_columns(fixed_rates.c.id, maintain_column_froms=True).limit(1).subquery()
         observations = target

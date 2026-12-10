@@ -106,4 +106,52 @@ describe("WalletCard", () => {
 
     expect(api.requests).toHaveLength(0);
   });
+
+  it("для последнего подключения (workspace_count=1) предупреждает об удалении всех данных и шлёт confirm_delete=true", async () => {
+    const { api, wrapper } = setup(() => undefined);
+    render(
+      <WalletCard wallet={{ ...WALLET, workspace_count: 1 }} currencyCode="USD" onEdit={vi.fn()} />,
+      { wrapper },
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Удалить" }));
+    const popup = await screen.findByRole("tooltip");
+    expect(
+      within(popup).getByText(/Удалить кошелёк «Наличные» и все его данные/),
+    ).toBeInTheDocument();
+    expect(within(popup).getByText(/Это последнее подключение/)).toBeInTheDocument();
+    await userEvent.click(within(popup).getByRole("button", { name: "Удалить" }));
+
+    await waitFor(() =>
+      expect(api.requests[0]).toMatchObject({
+        method: "DELETE",
+        path: `/api/workspaces/${TEST_WORKSPACE_ID}/wallets/5`,
+        query: { confirm_delete: true },
+      }),
+    );
+  });
+
+  it("для общего кошелька (workspace_count > 1) показывает «Отключить» и не передаёт confirm_delete", async () => {
+    const { api, wrapper } = setup(() => undefined);
+    render(
+      <WalletCard wallet={{ ...WALLET, workspace_count: 2 }} currencyCode="USD" onEdit={vi.fn()} />,
+      { wrapper },
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Отключить" }));
+    const popup = await screen.findByRole("tooltip");
+    expect(within(popup).getByText(/Отключить кошелёк «Наличные»/)).toBeInTheDocument();
+    expect(
+      within(popup).getByText(/Общие пополнения и ручные фиксации курса сохранятся/),
+    ).toBeInTheDocument();
+    await userEvent.click(within(popup).getByRole("button", { name: "Отключить" }));
+
+    await waitFor(() =>
+      expect(api.requests[0]).toMatchObject({
+        method: "DELETE",
+        path: `/api/workspaces/${TEST_WORKSPACE_ID}/wallets/5`,
+        query: { confirm_delete: undefined },
+      }),
+    );
+  });
 });

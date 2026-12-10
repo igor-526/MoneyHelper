@@ -84,6 +84,29 @@ class Environment:
             )
         )
 
+    async def expense(self, wallet: Wallet) -> None:
+        category = await self.categories.add(
+            Category(
+                id=uuid4(),
+                workspace_id=wallet.workspace_id,
+                type=CategoryType.EXPENSE,
+                name=f"Р {uuid4()}",
+                icon="wallet",
+                created_at=CREATED_AT,
+            )
+        )
+        await self.transactions.add(
+            Transaction(
+                id=uuid4(),
+                workspace_id=wallet.workspace_id,
+                wallet_id=wallet.id,
+                category_id=category.id,
+                legs=(TransactionLeg(currency_id=wallet.currency_id, amount=Decimal("1")),),
+                occurred_at=CREATED_AT,
+                created_at=CREATED_AT,
+            )
+        )
+
     def rates_url(self, wallet_id: UUID, workspace_id: UUID | None = None) -> str:
         return f"/api/workspaces/{workspace_id or self.workspace_id}/wallets/{wallet_id}/rates"
 
@@ -91,6 +114,7 @@ class Environment:
 async def test_rate_is_average_of_wallet_topups() -> None:
     env = Environment()
     wallet = await env.make_wallet(env.cny)
+    await env.expense(wallet)
     await env.topup(wallet, "100", "10")
     await env.topup(wallet, "300", "20")
 
@@ -132,6 +156,7 @@ async def test_rate_is_not_mixed_between_wallets() -> None:
     env = Environment()
     first = await env.make_wallet(env.cny)
     second = await env.make_wallet(env.cny)
+    await env.expense(second)
     await env.topup(second, "100", "10")
 
     assert env.client.get(env.rates_url(first.id)).json()["rate"] is None

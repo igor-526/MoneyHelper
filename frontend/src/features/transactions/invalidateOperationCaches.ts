@@ -5,9 +5,11 @@ import { exchangeRatesQueryKey } from "@/features/exchange-rates/useExchangeRate
 import { walletRatesQueryKey } from "@/features/wallets/useWalletRates";
 import { topupsQueryKey } from "./useTopups";
 import { transactionsQueryKey } from "./useTransactions";
+import { invalidateSharedWalletCaches } from "@/features/wallets/invalidateSharedWalletCaches";
 
 /** Всё, что зависит от пополнений и расходов: списки, курсы кошельков и аналитика воркспейса. */
 export function invalidateOperationCaches(queryClient: QueryClient, workspaceId: string) {
+  void invalidateSharedWalletCaches(queryClient);
   for (const queryKey of [
     transactionsQueryKey(workspaceId),
     topupsQueryKey(workspaceId),

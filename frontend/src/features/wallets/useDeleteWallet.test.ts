@@ -31,36 +31,76 @@ function setup(handler: FakeHandler) {
 }
 
 describe("useDeleteWallet", () => {
-  it("успех вызывает DELETE и инвалидирует список кошельков", async () => {
+  it("успех вызывает DELETE и инвалидирует список кошельков и общие кэши", async () => {
     const { api, invalidateSpy, wrapper } = setup(() => undefined);
 
     const { result } = renderHook(() => useDeleteWallet(), { wrapper });
     act(() => {
-      result.current.mutate("1");
+      result.current.mutate({ id: "1", confirmDelete: false });
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(api.requests[0]).toMatchObject({
       method: "DELETE",
       path: `/api/workspaces/${TEST_WORKSPACE_ID}/wallets/1`,
+      query: { confirm_delete: undefined },
     });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: walletsQueryKey(TEST_WORKSPACE_ID) });
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: exchangeRatesQueryKey(TEST_WORKSPACE_ID),
     });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["available-wallets"] });
   });
 
-  it("ошибка не обрабатывается локально — показывается общим глобальным обработчиком", async () => {
-    const { toast, wrapper } = setup(() => {
-      throw new ApiError({ kind: "conflict", status: 409, detail: "Есть операции" });
+  it("передаёт confirm_delete=true при подтверждённом последнем удалении", async () => {
+    const { api, wrapper } = setup(() => undefined);
+
+    const { result } = renderHook(() => useDeleteWallet(), { wrapper });
+    act(() => {
+      result.current.mutate({ id: "1", confirmDelete: true });
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.requests[0]).toMatchObject({
+      method: "DELETE",
+      path: `/api/workspaces/${TEST_WORKSPACE_ID}/wallets/1`,
+      query: { confirm_delete: true },
+    });
+  });
+
+  it("при 409 показывает сообщение об изменившихся подключениях и обновляет кэши", async () => {
+    const { toast, invalidateSpy, wrapper } = setup(() => {
+      throw new ApiError({
+        kind: "conflict",
+        status: 409,
+        detail: "Последнее подключение: подтвердите удаление кошелька и всех его данных",
+      });
     });
 
     const { result } = renderHook(() => useDeleteWallet(), { wrapper });
     act(() => {
-      result.current.mutate("1");
+      result.current.mutate({ id: "1", confirmDelete: false });
     });
 
     await waitFor(() => expect(result.current.isError).toBe(true));
-    expect(toast.error).toHaveBeenCalledWith("Есть операции");
+    expect(toast.error).toHaveBeenCalledWith(
+      "Подключения кошелька изменились. Список обновлён. Проверьте предупреждение и повторите действие.",
+    );
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["wallets"] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["available-wallets"] });
+  });
+
+  it("прочие ошибки показываются общим глобальным обработчиком", async () => {
+    const { toast, wrapper } = setup(() => {
+      throw new ApiError({ kind: "validation", status: 400, detail: "Некорректный запрос" });
+    });
+
+    const { result } = renderHook(() => useDeleteWallet(), { wrapper });
+    act(() => {
+      result.current.mutate({ id: "1", confirmDelete: true });
+    });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(toast.error).toHaveBeenCalledWith("Некорректный запрос");
   });
 });

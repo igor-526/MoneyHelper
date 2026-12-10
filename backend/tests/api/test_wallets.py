@@ -179,7 +179,10 @@ async def test_get_list_put_delete_full_cycle() -> None:
     assert updated.json()["currency_id"] == str(cny.id)
     assert updated.json()["updated_at"] is not None
 
-    deleted = client.delete(wallets_url(workspace_id, f"/{wallet_id}"))
+    unconfirmed = client.delete(wallets_url(workspace_id, f"/{wallet_id}"))
+    assert unconfirmed.status_code == 409
+
+    deleted = client.delete(wallets_url(workspace_id, f"/{wallet_id}"), params={"confirm_delete": "true"})
     assert deleted.status_code == 204
 
     after_delete = client.get(wallets_url(workspace_id, f"/{wallet_id}"))

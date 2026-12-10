@@ -12,6 +12,7 @@ import { useUpdateWallet } from "./useUpdateWallet";
 export interface WalletFormProps {
   open: boolean;
   onClose: () => void;
+  onSaved?: (wallet: Wallet) => void;
   /** `undefined` — форма создания; заданный `Wallet` — форма редактирования, поля предзаполняются его значениями. */
   wallet?: Wallet;
 }
@@ -23,7 +24,7 @@ interface WalletFormFields extends WalletFormValues {
 const KNOWN_FIELDS = ["name", "icon", "currency_id", "auto_topup_category_id"] as const;
 
 /** Один компонент для создания и редактирования кошелька (design.md, раздел «WalletForm»). */
-export function WalletForm({ open, onClose, wallet }: WalletFormProps) {
+export function WalletForm({ open, onClose, wallet, onSaved }: WalletFormProps) {
   const [form] = Form.useForm<WalletFormFields>();
   const isMobile = useIsMobile();
   const toast = useToast();
@@ -82,8 +83,9 @@ export function WalletForm({ open, onClose, wallet }: WalletFormProps) {
       toast.error(resolveErrorMessage(apiError));
     };
 
-    const onSuccess = () => {
+    const onSuccess = (saved: Wallet) => {
       toast.success(wallet ? "Кошелёк обновлён" : "Кошелёк создан");
+      onSaved?.(saved);
       onClose();
     };
 
@@ -100,6 +102,12 @@ export function WalletForm({ open, onClose, wallet }: WalletFormProps) {
   const title = wallet ? "Редактировать кошелёк" : "Создать кошелёк";
   const content = (
     <Form form={form} layout="vertical" onFinish={handleSubmit} disabled={mutation.isPending}>
+      {(wallet?.workspace_count ?? 1) > 1 ? (
+        <Typography.Paragraph>
+          Название, иконка и валюта общие: изменения будут видны во всех подключённых воркспейсах.
+          Категория автопополнения относится только к текущему воркспейсу.
+        </Typography.Paragraph>
+      ) : null}
       <Form.Item
         name="name"
         label="Название"

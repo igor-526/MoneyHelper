@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
 
-from api.schemas.wallet import WalletCreate, WalletOut, WalletUpdate
+from api.schemas.wallet import WalletAttach, WalletCreate, WalletOut, WalletUpdate
 from core.schemas import Page, PageParams
 from core.services.wallet import WalletService
 from depends.wallet_service import get_wallet_service
@@ -43,6 +43,33 @@ async def list_wallets(
     )
 
 
+@router.get("/available", response_model=Page[WalletOut])
+async def list_available_wallets(
+    params: Annotated[PageParams, Query()],
+    workspace_id: Annotated[UUID, Depends(require_workspace)],
+    wallet_service: Annotated[WalletService, Depends(get_wallet_service)],
+) -> Page[WalletOut]:
+    items, total = await wallet_service.list_available_wallets(workspace_id, limit=params.limit, offset=params.offset)
+    return Page[WalletOut](
+        items=[WalletOut.model_validate(item) for item in items],
+        total=total,
+        limit=params.limit,
+        offset=params.offset,
+    )
+
+
+@router.post("/attach", response_model=WalletOut, status_code=status.HTTP_201_CREATED)
+async def attach_wallet(
+    body: WalletAttach,
+    workspace_id: Annotated[UUID, Depends(require_workspace)],
+    wallet_service: Annotated[WalletService, Depends(get_wallet_service)],
+) -> WalletOut:
+    wallet = await wallet_service.attach_wallet(
+        body.wallet_id, workspace_id, auto_topup_category_id=body.auto_topup_category_id
+    )
+    return WalletOut.model_validate(wallet)
+
+
 @router.get("/{wallet_id}", response_model=WalletOut)
 async def get_wallet(
     wallet_id: UUID,
@@ -71,5 +98,6 @@ async def delete_wallet(
     wallet_id: UUID,
     workspace_id: Annotated[UUID, Depends(require_workspace)],
     wallet_service: Annotated[WalletService, Depends(get_wallet_service)],
+    confirm_delete: bool = False,
 ) -> None:
-    await wallet_service.delete_wallet(wallet_id, workspace_id)
+    await wallet_service.delete_wallet(wallet_id, workspace_id, confirm_delete=confirm_delete)

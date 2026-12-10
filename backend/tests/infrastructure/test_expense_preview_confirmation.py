@@ -22,7 +22,7 @@ from core.schemas.expense_preview_job import (
 )
 from core.services.expense_preview import ExpensePreviewContext
 from core.services.expense_preview_job import ExpensePreviewConfirmationService
-from models import currencies, expense_preview_job_inputs, expense_preview_outbox, users, wallets
+from models import currencies, expense_preview_job_inputs, expense_preview_outbox, users, workspace_wallets
 from repositories.expense_preview_job import ExpensePreviewJobRepository
 from tests.fakes import FixedClock
 from tests.infrastructure.test_expense_service import Environment
@@ -262,7 +262,12 @@ async def test_confirmation_rejects_removed_auto_topup_configuration(db_session:
     job, result = await seed_job(repository, env, auto_topup=auto_topup)
     await repository.finish(job, result=result, error=None)
     await db_session.execute(
-        update(wallets).where(wallets.c.id == env.rub_wallet.id).values(auto_topup_category_id=None)
+        update(workspace_wallets)
+        .where(
+            workspace_wallets.c.workspace_id == env.workspace.id,
+            workspace_wallets.c.wallet_id == env.rub_wallet.id,
+        )
+        .values(auto_topup_category_id=None)
     )
 
     service = ExpensePreviewConfirmationService(repository, env.service, FixedClock())

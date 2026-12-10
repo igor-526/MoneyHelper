@@ -26,6 +26,13 @@ class WalletCreate(WalletUpdate):
     auto_topup_category_id: UUID | None = None
 
 
+class WalletAttach(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    wallet_id: UUID
+    auto_topup_category_id: UUID | None = None
+
+
 class WalletOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -34,5 +41,6 @@ class WalletOut(BaseModel):
     icon: str
     currency_id: UUID
     auto_topup_category_id: UUID | None = None
+    workspace_count: int = Field(ge=1)
     created_at: datetime
     updated_at: datetime | None

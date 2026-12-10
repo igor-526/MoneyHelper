@@ -87,3 +87,7 @@ class InMemoryFixedRateRepository:
 
     async def references_wallet(self, wallet_id: UUID) -> bool:
         return any(rate.wallet_id == wallet_id for rate in self._rates.values())
+
+    def delete_for_wallets(self, wallet_ids: set[UUID]) -> None:
+        for rate_id in [rid for rid, rate in self._rates.items() if rate.wallet_id in wallet_ids]:
+            del self._rates[rate_id]

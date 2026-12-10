@@ -158,8 +158,9 @@ async def test_default_display_currency_is_workspace_currency() -> None:
 async def test_topup_counts_wallet_leg_once_converted_to_workspace_currency() -> None:
     s = await Scenario.create()
     await s.topup_cny("1000", "100")
+    await s.env.add_operation(s.workspace_id, s.rub_wallet, s.expense, {s.rub.id: "1"})
 
-    _, buckets, unconverted = await s.env.analytics(s.workspace_id)
+    _, buckets, unconverted = await s.env.analytics(s.workspace_id, type=CategoryType.INCOME)
 
     assert buckets == {s.cny_wallet: (Decimal("1000.00"), Decimal("0.00"))}
     assert unconverted == []
@@ -195,15 +196,15 @@ async def test_rate_is_simple_average_not_weighted() -> None:
     assert buckets[s.cny_wallet][1] == Decimal("550.00")
 
 
-async def test_topup_outside_range_provides_rate() -> None:
+async def test_topup_outside_range_does_not_provide_rate() -> None:
     s = await Scenario.create()
     await s.topup_cny("1000", "100", OUT_OF_RANGE)
     await s.spend_cny("30")
 
     _, buckets, unconverted = await s.env.analytics(s.workspace_id)
 
-    assert buckets == {s.cny_wallet: (Decimal("0.00"), Decimal("300.00"))}
-    assert unconverted == []
+    assert buckets == {}
+    assert unconverted == [s.cny.id]
 
 
 async def test_currency_without_topups_is_unconverted_and_does_not_fail_request() -> None:
@@ -313,10 +314,11 @@ async def test_groups_by_wallet_currency() -> None:
     s = await Scenario.create()
     await s.topup_cny("1000", "100")
     await s.env.add_operation(s.workspace_id, s.rub_wallet, s.income, {s.rub.id: "100"})
+    await s.env.add_operation(s.workspace_id, s.rub_wallet, s.expense, {s.rub.id: "5"})
 
     _, buckets, _ = await s.env.analytics(s.workspace_id, group_by="currency")
 
-    assert buckets == {s.rub.id: (Decimal("100"), Decimal("0")), s.cny.id: (Decimal("1000.00"), Decimal("0.00"))}
+    assert buckets == {s.rub.id: (Decimal("100"), Decimal("5")), s.cny.id: (Decimal("1000.00"), Decimal("0.00"))}
 
 
 async def test_currency_filter_means_wallet_currency() -> None:

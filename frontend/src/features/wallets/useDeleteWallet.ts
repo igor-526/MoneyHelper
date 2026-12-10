@@ -3,21 +3,33 @@ import { exchangeRatesQueryKey } from "@/features/exchange-rates/useExchangeRate
 import { useApiClient } from "@/shared/api";
 import { useCurrentWorkspaceId } from "@/features/workspaces/WorkspaceContext";
 import { walletsQueryKey } from "./useWallets";
+import { toApiError } from "@/shared/errors";
+import { invalidateSharedWalletCaches } from "./invalidateSharedWalletCaches";
 
-/**
- * Без `meta: { silent: true }` и без `onError`: единственная специфичная ошибка удаления — 409
- * «есть операции», её уже показывает `MESSAGE_BUILDERS.conflict` глобального обработчика (design.md).
- */
 export function useDeleteWallet() {
   const api = useApiClient();
   const queryClient = useQueryClient();
   const workspaceId = useCurrentWorkspaceId();
   return useMutation({
-    mutationFn: (id: string) =>
-      api.delete<undefined>(`/api/workspaces/${workspaceId}/wallets/${id}`),
+    mutationFn: ({ id, confirmDelete }: { id: string; confirmDelete: boolean }) =>
+      api.delete<undefined>(`/api/workspaces/${workspaceId}/wallets/${id}`, {
+        query: { confirm_delete: confirmDelete || undefined },
+      }),
+    meta: {
+      errorMessages: {
+        conflict:
+          "Подключения кошелька изменились. Список обновлён. Проверьте предупреждение и повторите действие.",
+      },
+    },
+    onError: (error) => {
+      if (toApiError(error).kind === "conflict") {
+        void invalidateSharedWalletCaches(queryClient);
+      }
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: walletsQueryKey(workspaceId) });
       queryClient.invalidateQueries({ queryKey: exchangeRatesQueryKey(workspaceId) });
+      void invalidateSharedWalletCaches(queryClient);
     },
   });
 }

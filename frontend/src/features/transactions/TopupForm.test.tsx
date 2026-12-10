@@ -246,7 +246,8 @@ describe("TopupForm", () => {
     await userEvent.click(screen.getByRole("button", { name: "Сохранить" }));
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(api.requests.at(-1)).toMatchObject({
+    const putRequest = api.requests.find((r) => r.method === "PUT");
+    expect(putRequest).toMatchObject({
       method: "PUT",
       path: `/api/workspaces/${TEST_WORKSPACE_ID}/topups/t1`,
       body: {

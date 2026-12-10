@@ -128,6 +128,7 @@ async def test_default_display_currency_is_workspace_currency() -> None:
 async def test_exchange_rate_history_returns_daily_points() -> None:
     env = Environment()
     await env.setup()
+    await env.add_operation(env.cny_wallet, env.expense, {env.cny.id: "1"}, datetime(2026, 1, 15, 10))
     await env.add_operation(
         env.cny_wallet,
         env.income,
