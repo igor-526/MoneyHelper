@@ -6,19 +6,47 @@ import { OperationFiltersPopup } from "./OperationFiltersPopup";
 import {
   countActiveFilters,
   EMPTY_OPERATION_FILTERS,
+  hasUrlFilterParams,
   type OperationFiltersState,
+  parseOperationFiltersFromUrl,
+  URL_FILTER_PARAMS,
 } from "./operationFilters";
 import { findOperationKind, OPERATION_KINDS } from "./operationKinds";
 
 const TAB_PARAM = "tab";
 
+function buildUrlFilterKey(tabKey: string, searchParams: URLSearchParams): string {
+  if (!hasUrlFilterParams(searchParams)) return "";
+  return [
+    tabKey,
+    ...URL_FILTER_PARAMS.map((param) => `${param}=${searchParams.get(param) ?? "\0"}`),
+  ].join("&");
+}
+
 export function TransactionsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const kind = findOperationKind(searchParams.get(TAB_PARAM));
+  const urlFilterKey = buildUrlFilterKey(kind.key, searchParams);
+  const [lastUrlFilterKey, setLastUrlFilterKey] = useState(urlFilterKey);
   // Фильтры и страница хранятся по вкладкам: при переключении состояние каждой вкладки сохраняется.
-  const [filtersByTab, setFiltersByTab] = useState<Record<string, OperationFiltersState>>({});
+  const [filtersByTab, setFiltersByTab] = useState<Record<string, OperationFiltersState>>(() =>
+    hasUrlFilterParams(searchParams)
+      ? { [kind.key]: parseOperationFiltersFromUrl(searchParams) }
+      : {},
+  );
   const [pageByTab, setPageByTab] = useState<Record<string, number>>({});
   const [filtersOpen, setFiltersOpen] = useState(false);
+
+  if (urlFilterKey !== lastUrlFilterKey) {
+    setLastUrlFilterKey(urlFilterKey);
+    if (urlFilterKey !== "") {
+      setFiltersByTab((prev) => ({
+        ...prev,
+        [kind.key]: parseOperationFiltersFromUrl(searchParams),
+      }));
+      setPageByTab((prev) => ({ ...prev, [kind.key]: 1 }));
+    }
+  }
 
   const filtersOf = (key: string) => filtersByTab[key] ?? EMPTY_OPERATION_FILTERS;
   const pageOf = (key: string) => pageByTab[key] ?? 1;
@@ -27,6 +55,13 @@ export function TransactionsPage() {
   const updateFilters = (key: string, next: OperationFiltersState) => {
     setFiltersByTab((prev) => ({ ...prev, [key]: next }));
     setPageByTab((prev) => ({ ...prev, [key]: 1 }));
+    if (hasUrlFilterParams(searchParams)) {
+      const nextParams = new URLSearchParams(searchParams);
+      for (const param of URL_FILTER_PARAMS) {
+        nextParams.delete(param);
+      }
+      setSearchParams(nextParams, { replace: true });
+    }
   };
 
   return (

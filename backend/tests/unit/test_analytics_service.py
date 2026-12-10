@@ -53,9 +53,15 @@ class Environment:
         )
         return (await self.wallets.add(wallet)).id
 
-    async def make_category(self, workspace_id: UUID, type: CategoryType) -> UUID:
+    async def make_category(self, workspace_id: UUID, type: CategoryType, *, parent_id: UUID | None = None) -> UUID:
         category = Category(
-            id=uuid4(), workspace_id=workspace_id, type=type, name=f"К {uuid4()}", icon="wallet", created_at=IN_RANGE
+            id=uuid4(),
+            workspace_id=workspace_id,
+            type=type,
+            name=f"К {uuid4()}",
+            icon="wallet",
+            parent_id=parent_id,
+            created_at=IN_RANGE,
         )
         return (await self.categories.add(category)).id
 
@@ -67,8 +73,9 @@ class Environment:
         legs: dict[UUID, str],
         occurred_at: datetime = IN_RANGE,
         exclude_from_analytics: bool = False,
-    ) -> None:
-        await self.transactions.add(
+        linked_expense_id: UUID | None = None,
+    ) -> UUID:
+        transaction = await self.transactions.add(
             Transaction(
                 id=uuid4(),
                 workspace_id=workspace_id,
@@ -77,9 +84,11 @@ class Environment:
                 legs=tuple(TransactionLeg(currency_id=c, amount=Decimal(a)) for c, a in legs.items()),
                 occurred_at=occurred_at,
                 exclude_from_analytics=exclude_from_analytics,
+                linked_expense_id=linked_expense_id,
                 created_at=occurred_at,
             )
         )
+        return transaction.id
 
     async def analytics(
         self,
@@ -89,6 +98,8 @@ class Environment:
         group_by: str = "wallet",
         wallet_id: UUID | None = None,
         category_id: UUID | None = None,
+        wallet_ids: list[UUID] | None = None,
+        category_ids: list[UUID] | None = None,
         currency_id: UUID | None = None,
         type: CategoryType | None = None,
         include_excluded: bool = False,
@@ -101,6 +112,8 @@ class Environment:
             group_by=group_by,
             wallet_id=wallet_id,
             category_id=category_id,
+            wallet_ids=wallet_ids,
+            category_ids=category_ids,
             currency_id=currency_id,
             type=type,
             include_excluded=include_excluded,
@@ -410,4 +423,89 @@ async def test_excluded_expenses_and_rate_sources() -> None:
     )
     assert buckets[scenario.cny_wallet][1] == Decimal("50.00")
     assert buckets[scenario.rub_wallet][1] == Decimal("7.00")
+    assert unconverted == []
+
+
+async def test_filters_by_wallet_ids_and_category_ids_strict_without_descendants() -> None:
+    s = await Scenario.create()
+    wallet_2 = await s.env.make_wallet(s.workspace_id, s.rub)
+    wallet_3 = await s.env.make_wallet(s.workspace_id, s.rub)
+    child_expense = await s.env.make_category(s.workspace_id, CategoryType.EXPENSE, parent_id=s.expense)
+    other_expense = await s.env.make_category(s.workspace_id, CategoryType.EXPENSE)
+
+    await s.env.add_operation(s.workspace_id, s.rub_wallet, s.expense, {s.rub.id: "10"})
+    await s.env.add_operation(s.workspace_id, wallet_2, other_expense, {s.rub.id: "20"})
+    await s.env.add_operation(s.workspace_id, s.rub_wallet, child_expense, {s.rub.id: "30"})
+    await s.env.add_operation(s.workspace_id, wallet_3, s.expense, {s.rub.id: "40"})
+
+    _, buckets, unconverted = await s.env.analytics(
+        s.workspace_id,
+        group_by="category",
+        wallet_ids=[s.rub_wallet, wallet_2],
+        category_ids=[s.expense, other_expense],
+    )
+
+    assert buckets == {
+        s.expense: (Decimal("0.00"), Decimal("10.00")),
+        other_expense: (Decimal("0.00"), Decimal("20.00")),
+    }
+    assert unconverted == []
+
+
+async def test_empty_wallet_ids_or_category_ids_returns_empty_result() -> None:
+    s = await Scenario.create()
+    await s.spend_cny("30")
+    await s.env.add_operation(s.workspace_id, s.rub_wallet, s.expense, {s.rub.id: "10"})
+
+    _, buckets_w, unconverted_w = await s.env.analytics(s.workspace_id, wallet_ids=[])
+    _, buckets_c, unconverted_c = await s.env.analytics(s.workspace_id, category_ids=[])
+
+    assert buckets_w == {}
+    assert unconverted_w == []
+    assert buckets_c == {}
+    assert unconverted_c == []
+
+
+async def test_multi_filters_do_not_narrow_rate_topups() -> None:
+    s = await Scenario.create()
+    other_cny_wallet = await s.env.make_wallet(s.workspace_id, s.cny)
+    other_expense = await s.env.make_category(s.workspace_id, CategoryType.EXPENSE)
+    await s.topup_cny("1000", "100")
+    await s.env.add_operation(s.workspace_id, other_cny_wallet, other_expense, {s.cny.id: "15"})
+
+    _, buckets, unconverted = await s.env.analytics(
+        s.workspace_id,
+        group_by="category",
+        wallet_ids=[other_cny_wallet],
+        category_ids=[other_expense],
+    )
+
+    assert buckets == {other_expense: (Decimal("0.00"), Decimal("150.00"))}
+    assert unconverted == []
+
+
+async def test_income_analytics_includes_only_manual_topups() -> None:
+    s = await Scenario.create()
+    other_income = await s.env.make_category(s.workspace_id, CategoryType.INCOME)
+    rate_only_wallet = await s.env.make_wallet(s.workspace_id, s.rub)
+
+    await s.env.add_operation(s.workspace_id, s.rub_wallet, s.income, {s.rub.id: "250"})
+    expense_id = await s.env.add_operation(s.workspace_id, s.rub_wallet, s.expense, {s.rub.id: "40"})
+    await s.env.add_operation(
+        s.workspace_id,
+        s.rub_wallet,
+        other_income,
+        {s.rub.id: "40"},
+        linked_expense_id=expense_id,
+    )
+    await s.env.add_operation(s.workspace_id, rate_only_wallet, other_income, {s.rub.id: "900"})
+    await s.env.transactions.retain_topups_as_rate_only(s.workspace_id, {rate_only_wallet})
+
+    _, buckets, unconverted = await s.env.analytics(
+        s.workspace_id,
+        group_by="category",
+        type=CategoryType.INCOME,
+    )
+
+    assert buckets == {s.income: (Decimal("250.00"), Decimal("0.00"))}
     assert unconverted == []

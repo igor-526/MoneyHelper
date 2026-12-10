@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import dayjs from "dayjs";
 import { type ReactNode, useState } from "react";
-import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { WorkspaceContext } from "@/features/workspaces/WorkspaceContext";
 import { ApiError, ApiClientProvider } from "@/shared/api";
@@ -168,6 +168,11 @@ function withFixtures(handler: FakeHandler): FakeHandler {
   };
 }
 
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location" hidden>{`${location.pathname}${location.search}`}</output>;
+}
+
 function setup(handler: FakeHandler, path = "/transactions?tab=topup", sessionControls = false) {
   const api = new FakeApiClient(withFixtures(handler));
   const toast = createToastSpy();
@@ -181,6 +186,7 @@ function setup(handler: FakeHandler, path = "/transactions?tab=topup", sessionCo
             <ToastProvider>
               <ExpenseDraftProvider>
                 <MemoryRouter initialEntries={[path]}>
+                  <LocationProbe />
                   {sessionControls && (
                     <>
                       <Link to="/transactions?tab=expense">Открыть расходы</Link>
@@ -1480,5 +1486,167 @@ describe("Распознавание расходов", () => {
     expect(api.requests).toContainEqual(
       expect.objectContaining({ method: "DELETE", path: AI_JOB }),
     );
+  });
+});
+
+describe("инициализация фильтров из URL", () => {
+  it("применяет category_ids, wallet_ids и диапазон дат для вкладки expense и предзаполняет окно фильтров", async () => {
+    const { api, wrapper } = setup(
+      defaultHandler(),
+      "/transactions?tab=expense&category_ids=c2,c3&wallet_ids=w1&date_from=2026-12-01&date_to=2026-12-10",
+    );
+    render(<TransactionsPage />, { wrapper });
+
+    await waitFor(() =>
+      expect(requestsTo(api, EXPENSES_PATH)[0]?.query).toMatchObject({
+        category_ids: "c2,c3",
+        wallet_ids: "w1",
+        date_from: "2026-12-01T00:00:00",
+        date_to: "2026-12-10T23:59:59",
+      }),
+    );
+    expect(within(operationTabs()).getByRole("radio", { name: "Расход" })).toBeChecked();
+
+    const badge = screen
+      .getByRole("button", { name: "Фильтры" })
+      .closest(".ant-badge") as HTMLElement;
+    expect(await within(badge).findByText("3")).toBeInTheDocument();
+
+    const dialog = await openFilters();
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Кошелёк" }));
+    expect(
+      await screen.findByText("Наличные", { selector: ".ant-select-item-option-selected *" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Карта", { selector: ".ant-select-item-option-selected *" }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Категория" }));
+    expect(
+      await screen.findByText("Продукты", { selector: ".ant-select-item-option-selected *" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("Бытовые товары", { selector: ".ant-select-item-option-selected *" }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByDisplayValue("2026-12-01")).toBeInTheDocument();
+    expect(within(dialog).getByDisplayValue("2026-12-10")).toBeInTheDocument();
+  });
+
+  it("применяет category_ids для вкладки topup и показывает счётчик на значке", async () => {
+    const { api, wrapper } = setup(defaultHandler(), "/transactions?tab=topup&category_ids=c1");
+    render(<TransactionsPage />, { wrapper });
+
+    await waitFor(() =>
+      expect(requestsTo(api, TOPUPS_PATH)[0]?.query).toMatchObject({
+        category_ids: "c1",
+      }),
+    );
+    expect(within(operationTabs()).getByRole("radio", { name: "Пополнение" })).toBeChecked();
+
+    const badge = screen
+      .getByRole("button", { name: "Фильтры" })
+      .closest(".ant-badge") as HTMLElement;
+    expect(await within(badge).findByText("1")).toBeInTheDocument();
+  });
+
+  it("пустой category_ids='' интерпретируется как пустой выбор []", async () => {
+    const { api, wrapper } = setup(defaultHandler(), "/transactions?tab=expense&category_ids=");
+    render(<TransactionsPage />, { wrapper });
+
+    await waitFor(() => expect(requestsTo(api, EXPENSES_PATH)[0]?.query?.category_ids).toBe(""));
+    const badge = screen
+      .getByRole("button", { name: "Фильтры" })
+      .closest(".ant-badge") as HTMLElement;
+    expect(await within(badge).findByText("1")).toBeInTheDocument();
+  });
+
+  it("очищает устаревшие query-параметры фильтров при сбросе, сохраняя tab", async () => {
+    const { api, wrapper } = setup(
+      defaultHandler(),
+      "/transactions?tab=expense&category_ids=c2&wallet_ids=w1",
+    );
+    render(<TransactionsPage />, { wrapper });
+    await waitFor(() =>
+      expect(requestsTo(api, EXPENSES_PATH)[0]?.query).toMatchObject({
+        category_ids: "c2",
+        wallet_ids: "w1",
+      }),
+    );
+
+    const dialog = await openFilters();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Сбросить" }));
+    await waitFor(() => expect(dialog).not.toBeVisible());
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/transactions?tab=expense");
+    await waitFor(() => {
+      const lastQuery = requestsTo(api, EXPENSES_PATH).at(-1)?.query;
+      expect(lastQuery?.category_ids).toBeUndefined();
+      expect(lastQuery?.wallet_ids).toBeUndefined();
+    });
+  });
+
+  it("очищает устаревшие query-параметры фильтров при правке фильтров, сохраняя tab", async () => {
+    const { api, wrapper } = setup(
+      defaultHandler(),
+      "/transactions?tab=expense&category_ids=c2&wallet_ids=w1",
+    );
+    render(<TransactionsPage />, { wrapper });
+    await waitFor(() =>
+      expect(requestsTo(api, EXPENSES_PATH)[0]?.query).toMatchObject({
+        category_ids: "c2",
+        wallet_ids: "w1",
+      }),
+    );
+
+    const dialog = await openFilters();
+    await chooseFromDropdown(within(dialog).getByRole("combobox", { name: "Кошелёк" }), "Карта");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));
+    await waitFor(() => expect(dialog).not.toBeVisible());
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/transactions?tab=expense");
+    await waitFor(() =>
+      expect(requestsTo(api, EXPENSES_PATH).at(-1)?.query).toMatchObject({
+        category_ids: "c2",
+        wallet_ids: "w1,w2",
+      }),
+    );
+  });
+
+  it("очищает устаревшие query-параметры фильтров при смене вкладки и сохраняет фильтры вкладки", async () => {
+    const { api, wrapper } = setup(
+      defaultHandler(),
+      "/transactions?tab=expense&category_ids=c2&wallet_ids=w1",
+    );
+    render(<TransactionsPage />, { wrapper });
+    await waitFor(() =>
+      expect(requestsTo(api, EXPENSES_PATH)[0]?.query).toMatchObject({
+        category_ids: "c2",
+        wallet_ids: "w1",
+      }),
+    );
+
+    await openTab("Пополнение");
+    expect(screen.getByTestId("location")).toHaveTextContent("/transactions?tab=topup");
+    await waitFor(() => expect(requestsTo(api, TOPUPS_PATH)).not.toHaveLength(0));
+    expect(requestsTo(api, TOPUPS_PATH).at(-1)?.query?.category_ids).toBeUndefined();
+
+    await openTab("Расход");
+    const badge = screen
+      .getByRole("button", { name: "Фильтры" })
+      .closest(".ant-badge") as HTMLElement;
+    expect(await within(badge).findByText("2")).toBeInTheDocument();
+  });
+
+  it("игнорирует некорректные даты в URL без ошибок экрана", async () => {
+    const { api, wrapper } = setup(
+      defaultHandler(),
+      "/transactions?tab=expense&date_from=not-a-date&date_to=2026-12-10",
+    );
+    render(<TransactionsPage />, { wrapper });
+
+    await waitFor(() => expect(requestsTo(api, EXPENSES_PATH)).not.toHaveLength(0));
+    const query = requestsTo(api, EXPENSES_PATH)[0]?.query;
+    expect(query?.date_from).toBeUndefined();
+    expect(query?.date_to).toBeUndefined();
   });
 });

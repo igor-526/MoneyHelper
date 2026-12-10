@@ -172,6 +172,8 @@ class TransactionRepository:
         category_id: UUID | None,
         currency_id: UUID | None,
         type: CategoryType | None,
+        wallet_ids: Sequence[UUID] | None = None,
+        category_ids: Sequence[UUID] | None = None,
         include_excluded: bool = False,
     ) -> list[LegRecord]:
         query = (
@@ -202,6 +204,10 @@ class TransactionRepository:
             query = query.where(transactions.c.wallet_id == wallet_id)
         if category_id is not None:
             query = query.where(transactions.c.category_id == category_id)
+        if wallet_ids is not None:
+            query = query.where(transactions.c.wallet_id.in_(wallet_ids))
+        if category_ids is not None:
+            query = query.where(transactions.c.category_id.in_(category_ids))
         if currency_id is not None:
             query = query.where(transaction_legs.c.currency_id == currency_id)
         if type is not None:

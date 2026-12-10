@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { buildDailySpending, spendingChartSeries, totalSpending } from "./dailySpending";
 
-const bucket = (day: string, expense: string) => ({ group_key: day, income: "0", expense });
+const bucket = (day: string, expense: string, income = "0") => ({
+  group_key: day,
+  income,
+  expense,
+});
 
 describe("buildDailySpending", () => {
   it("без диапазона идёт от первого до последнего дня с тратами и заполняет пропуски нулями", () => {
@@ -30,6 +34,20 @@ describe("buildDailySpending", () => {
   it("без трат и без диапазона возвращает пустой ряд", () => {
     expect(buildDailySpending([], {})).toEqual([]);
   });
+
+  it("для направления income читает bucket.income и заполняет пропуски нулями", () => {
+    const series = buildDailySpending(
+      [bucket("2026-01-01", "99", "200.00"), bucket("2026-01-03", "0", "50.50")],
+      {},
+      "income",
+    );
+
+    expect(series).toEqual([
+      { day: "2026-01-01", amount: "200.00" },
+      { day: "2026-01-02", amount: "0" },
+      { day: "2026-01-03", amount: "50.50" },
+    ]);
+  });
 });
 
 describe("totalSpending", () => {
@@ -56,6 +74,15 @@ describe("spendingChartSeries", () => {
       "30.00",
     ]);
   });
+
+  it("для направления income читает bucket.income", () => {
+    const buckets = [bucket("2026-01-03", "10.00", "300.00"), bucket("2026-01-01", "0", "100.00")];
+    expect(spendingChartSeries(buckets, "income")).toEqual([
+      { day: "2026-01-01", amount: "100.00" },
+      { day: "2026-01-03", amount: "300.00" },
+    ]);
+  });
+
   it("не удаляет дату с нулевым итогом", () => {
     expect(spendingChartSeries([bucket("2026-01-01", "0")])).toEqual([
       { day: "2026-01-01", amount: "0" },

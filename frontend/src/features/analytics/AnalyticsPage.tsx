@@ -1,12 +1,29 @@
 import { Checkbox, Flex, Typography } from "antd";
 import { useState } from "react";
 import { type DateRange, DateRangeFilter, PageTabs, toLocalDateTime } from "@/shared/ui";
-import { ANALYTICS_MODES, DEFAULT_ANALYTICS_MODE } from "./analyticsModes";
+import type { AnalyticsDirection } from "./Analytics";
+import { type AnalyticsFilterState, EMPTY_ANALYTICS_FILTERS } from "./analyticsFilters";
+import {
+  ANALYTICS_DIRECTIONS,
+  ANALYTICS_MODES,
+  type AnalyticsModeKey,
+  DEFAULT_ANALYTICS_DIRECTION,
+  DEFAULT_ANALYTICS_MODE,
+} from "./analyticsModes";
+
+type FiltersByScope = Record<AnalyticsDirection, Record<AnalyticsModeKey, AnalyticsFilterState>>;
+
+const INITIAL_FILTERS: FiltersByScope = {
+  expense: { categories: EMPTY_ANALYTICS_FILTERS, spending: EMPTY_ANALYTICS_FILTERS },
+  income: { categories: EMPTY_ANALYTICS_FILTERS, spending: EMPTY_ANALYTICS_FILTERS },
+};
 
 export function AnalyticsPage() {
-  const [modeKey, setModeKey] = useState(DEFAULT_ANALYTICS_MODE.key);
+  const [direction, setDirection] = useState<AnalyticsDirection>(DEFAULT_ANALYTICS_DIRECTION);
+  const [modeKey, setModeKey] = useState<AnalyticsModeKey>(DEFAULT_ANALYTICS_MODE.key);
   const [includeExcluded, setIncludeExcluded] = useState(false);
   const [dateRange, setDateRange] = useState<DateRange | null>(null);
+  const [filtersByScope, setFiltersByScope] = useState<FiltersByScope>(INITIAL_FILTERS);
   const mode = ANALYTICS_MODES.find((item) => item.key === modeKey) ?? DEFAULT_ANALYTICS_MODE;
 
   return (
@@ -15,8 +32,17 @@ export function AnalyticsPage() {
         Аналитика
       </Typography.Title>
       <PageTabs
+        ariaLabel="Направление"
+        options={ANALYTICS_DIRECTIONS}
+        value={direction}
+        onChange={setDirection}
+      />
+      <PageTabs
         ariaLabel="Режим"
-        options={ANALYTICS_MODES.map((item) => ({ label: item.label, value: item.key }))}
+        options={ANALYTICS_MODES.map((item) => ({
+          label: item.labels[direction],
+          value: item.key,
+        }))}
         value={modeKey}
         onChange={setModeKey}
       />
@@ -32,11 +58,20 @@ export function AnalyticsPage() {
         {dateRange === null ? "Весь период" : "Выбранный период"}
       </Typography.Text>
       <mode.Panel
+        direction={direction}
         range={{
           includeExcluded,
           dateFrom: dateRange ? toLocalDateTime(dateRange[0].startOf("day")) : undefined,
           dateTo: dateRange ? toLocalDateTime(dateRange[1].endOf("day")) : undefined,
         }}
+        dateRange={dateRange}
+        filters={filtersByScope[direction][mode.key]}
+        onFiltersChange={(next) =>
+          setFiltersByScope((prev) => ({
+            ...prev,
+            [direction]: { ...prev[direction], [mode.key]: next },
+          }))
+        }
       />
     </Flex>
   );

@@ -2,26 +2,43 @@ import { Alert, Badge, Button, Flex, Spin, Table, Typography } from "antd";
 import { useMemo, useState } from "react";
 import { useCurrentWorkspace } from "@/features/workspaces/useCurrentWorkspace";
 import { EmptyState, formatAmount, Icon, useCurrencies } from "@/shared/ui";
-import type { AnalyticsRange } from "./Analytics";
+import type { AnalyticsDirection } from "./Analytics";
+import { countAnalyticsFilters } from "./analyticsFilters";
+import { AnalyticsFiltersPopup } from "./AnalyticsFiltersPopup";
+import type { AnalyticsModeProps } from "./analyticsModes";
 import { buildDailySpending, spendingChartSeries, totalSpending } from "./dailySpending";
 import { SpendingChart } from "./SpendingChart";
-import { countSpendingFilters, EMPTY_SPENDING_FILTERS } from "./spendingFilters";
-import { SpendingFiltersPopup } from "./SpendingFiltersPopup";
+import { spendingStats } from "./spendingStats";
 import { unconvertedMessage } from "./unconvertedMessage";
 import { useAnalytics } from "./useAnalytics";
-import { spendingStats } from "./spendingStats";
 
-/** Режим «Трата»: график расходов по дням в валюте воркспейса; фильтры по кошельку и категории — в окне. */
-export function SpendingMode({ range }: { range: AnalyticsRange }) {
-  const [filters, setFilters] = useState(EMPTY_SPENDING_FILTERS);
+const DAILY_MODE_COPY: Record<
+  AnalyticsDirection,
+  { fallbackTitle: string; statsAriaLabel: string; emptyTitle: string }
+> = {
+  expense: {
+    fallbackTitle: "Траты по дням",
+    statsAriaLabel: "Статистика дневных трат",
+    emptyTitle: "Нет расходов за выбранный период",
+  },
+  income: {
+    fallbackTitle: "Пополнения по дням",
+    statsAriaLabel: "Статистика дневных пополнений",
+    emptyTitle: "Нет пополнений за выбранный период",
+  },
+};
+
+/** Режим «Трата» / «Пополнения»: график операций по дням в валюте воркспейса; фильтры — в окне. */
+export function SpendingMode({ direction, range, filters, onFiltersChange }: AnalyticsModeProps) {
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const copy = DAILY_MODE_COPY[direction];
 
   const query = useAnalytics({
     ...range,
     groupBy: "day",
-    type: "expense",
-    walletId: filters.walletId,
-    categoryId: filters.categoryId,
+    type: direction,
+    walletIds: filters.walletIds,
+    categoryIds: filters.categoryIds,
   });
   const { data: currencies = [] } = useCurrencies();
   const workspace = useCurrentWorkspace();
@@ -29,27 +46,29 @@ export function SpendingMode({ range }: { range: AnalyticsRange }) {
   const currencyCode =
     currencies.find((currency) => currency.id === workspace?.currency_id)?.code ?? "…";
   const series = useMemo(
-    () => buildDailySpending(query.data?.buckets ?? [], range),
-    [query.data, range],
+    () => buildDailySpending(query.data?.buckets ?? [], range, direction),
+    [query.data, range, direction],
   );
   const unconvertedCodes = (query.data?.unconverted_currencies ?? []).map(
     (id) => currencies.find((currency) => currency.id === id)?.code ?? "…",
   );
-  const hasSpending = (query.data?.buckets ?? []).length > 0;
+  const hasItems = (query.data?.buckets ?? []).length > 0;
   const stats = useMemo(() => spendingStats(series), [series]);
 
   return (
     <Flex vertical gap={16}>
       <Flex align="center" justify="space-between" gap={8}>
         <Typography.Text strong>
-          {query.isSuccess && hasSpending
+          {query.isSuccess && hasItems
             ? `Всего: ${formatAmount(totalSpending(series))} ${currencyCode}`
-            : "Траты по дням"}
+            : copy.fallbackTitle}
         </Typography.Text>
-        <Badge count={countSpendingFilters(filters)} size="small">
+        <Badge count={countAnalyticsFilters(filters)} size="small">
           <Button
             aria-label="Фильтры"
+            title="Фильтры"
             icon={<Icon name="funnel" />}
+            style={{ width: 44, minWidth: 44, height: 44, flex: "none" }}
             onClick={() => setFiltersOpen(true)}
           />
         </Badge>
@@ -59,14 +78,15 @@ export function SpendingMode({ range }: { range: AnalyticsRange }) {
       ) : null}
       {query.isPending ? (
         <Spin />
-      ) : hasSpending ? (
+      ) : hasItems ? (
         <Flex vertical gap={16}>
           <SpendingChart
-            series={spendingChartSeries(query.data?.buckets ?? [])}
+            direction={direction}
+            series={spendingChartSeries(query.data?.buckets ?? [], direction)}
             currencyCode={currencyCode}
           />
           <Table
-            aria-label="Статистика дневных трат"
+            aria-label={copy.statsAriaLabel}
             rowKey="label"
             pagination={false}
             size="small"
@@ -81,13 +101,14 @@ export function SpendingMode({ range }: { range: AnalyticsRange }) {
           />
         </Flex>
       ) : (
-        <EmptyState icon="trending-up" title="Нет расходов за выбранный период" />
+        <EmptyState icon="trending-up" title={copy.emptyTitle} />
       )}
-      <SpendingFiltersPopup
+      <AnalyticsFiltersPopup
         open={filtersOpen}
         onClose={() => setFiltersOpen(false)}
         value={filters}
-        onApply={setFilters}
+        categoryType={direction}
+        onApply={onFiltersChange}
       />
     </Flex>
   );

@@ -60,6 +60,8 @@ async def get_analytics(
         group_by=params.group_by,
         wallet_id=params.wallet_id,
         category_id=params.category_id,
+        wallet_ids=params.wallet_ids,
+        category_ids=params.category_ids,
         currency_id=params.currency_id,
         type=params.type,
     )

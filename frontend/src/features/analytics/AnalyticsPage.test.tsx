@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import dayjs from "dayjs";
 import type { ReactNode } from "react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { WorkspaceContext } from "@/features/workspaces/WorkspaceContext";
 import { ApiError, ApiClientProvider } from "@/shared/api";
@@ -54,6 +55,15 @@ const CATEGORIES = [
     created_at: "",
     updated_at: null,
   },
+  {
+    id: "c1_bonus",
+    type: "income",
+    name: "Премия",
+    parent_id: "c1",
+    icon: "banknote",
+    created_at: "",
+    updated_at: null,
+  },
   { id: "c2", type: "expense", name: "Продукты", icon: "coins", created_at: "", updated_at: null },
   { id: "c3", type: "expense", name: "Кафе", icon: "coins", created_at: "", updated_at: null },
   {
@@ -87,13 +97,13 @@ function referencePage(items: unknown[]) {
   return { items, total: items.length, limit: 100, offset: 0 };
 }
 
-function withFixtures(handler: FakeHandler): FakeHandler {
+function withFixtures(handler: FakeHandler, categories = CATEGORIES): FakeHandler {
   return (request) => {
     if (request.path === `/api/workspaces/${TEST_WORKSPACE_ID}/wallets`)
       return referencePage(WALLETS);
     if (request.path === `/api/workspaces/${TEST_WORKSPACE_ID}/categories`)
       return referencePage(
-        CATEGORIES.filter(
+        categories.filter(
           (category) => !request.query?.type || category.type === request.query.type,
         ),
       );
@@ -114,15 +124,28 @@ function analyticsResult(
   };
 }
 
-function setup(handler: FakeHandler) {
-  const api = new FakeApiClient(withFixtures(handler));
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
+}
+
+function setup(handler: FakeHandler, categories = CATEGORIES) {
+  const api = new FakeApiClient(withFixtures(handler, categories));
   const toast = createToastSpy();
   const client = createQueryClient(toast);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
       <ApiClientProvider client={api}>
         <WorkspaceContext.Provider value={TEST_WORKSPACE_ID}>
-          <ToastProvider>{children}</ToastProvider>
+          <ToastProvider>
+            <MemoryRouter initialEntries={["/analytics"]}>
+              <LocationProbe />
+              <Routes>
+                <Route path="/analytics" element={children} />
+                <Route path="/transactions" element={<p>Страница операций</p>} />
+              </Routes>
+            </MemoryRouter>
+          </ToastProvider>
         </WorkspaceContext.Provider>
       </ApiClientProvider>
     </QueryClientProvider>
@@ -139,6 +162,11 @@ const BUCKETS = [
   { group_key: "c3", income: "0", expense: "700.00" },
 ];
 
+const INCOME_BUCKETS = [
+  { group_key: "c1", income: "1000.00", expense: "0" },
+  { group_key: "c1_bonus", income: "250.00", expense: "0" },
+];
+
 function categoryNames() {
   return screen
     .getAllByRole("listitem")
@@ -146,18 +174,112 @@ function categoryNames() {
     .map((text) => text.replace(/\d.*$/, "").trim());
 }
 
+async function openSelectDropdown(combobox: HTMLElement) {
+  if (combobox.getAttribute("aria-expanded") !== "true") {
+    await userEvent.click(combobox);
+  }
+  return waitFor(() => {
+    const nodes = document.querySelectorAll(
+      ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+    );
+    if (nodes.length === 0) throw new Error("Выпадающий список ещё не отрисован");
+    return nodes[nodes.length - 1] as HTMLElement;
+  });
+}
+
+async function selectOnlyInFilters(comboboxName: string, optionLabels: string[]) {
+  await userEvent.click(screen.getByRole("button", { name: "Фильтры" }));
+  const dialog = await screen.findByRole("dialog");
+  const combobox = within(dialog).getByRole("combobox", { name: comboboxName });
+  const dropdown = await openSelectDropdown(combobox);
+  await userEvent.click(within(dropdown).getByText("Выбрать всё"));
+  for (const label of optionLabels) {
+    await userEvent.click(within(dropdown).getByText(label));
+  }
+  await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));
+  await waitFor(() => expect(dialog).not.toBeVisible());
+}
+
 describe("AnalyticsPage", () => {
-  it("отображает ровно два режима на PageTabs без вкладки «Курс»", async () => {
-    const { wrapper } = setup(() => analyticsResult(BUCKETS));
+  it("отображает верхние вкладки «Расход» / «Доход» и нижние вкладки режимов", async () => {
+    const { api, wrapper } = setup((request) =>
+      analyticsResult(request.query?.type === "income" ? INCOME_BUCKETS : BUCKETS),
+    );
     render(<AnalyticsPage />, { wrapper });
     await screen.findByText("По всем категориям");
 
+    const directionTabs = screen.getByRole("radiogroup", { name: "Направление" });
+    expect(within(directionTabs).getByRole("radio", { name: "Расход" })).toBeChecked();
+    expect(within(directionTabs).getByRole("radio", { name: "Доход" })).not.toBeChecked();
+
     const modeTabs = screen.getByRole("radiogroup", { name: "Режим" });
-    const radios = within(modeTabs).getAllByRole("radio");
-    expect(radios).toHaveLength(2);
+    expect(within(modeTabs).getAllByRole("radio")).toHaveLength(2);
     expect(within(modeTabs).getByRole("radio", { name: "Категории" })).toBeChecked();
     expect(within(modeTabs).getByRole("radio", { name: "Трата" })).not.toBeChecked();
     expect(screen.queryByRole("radio", { name: "Курс" })).not.toBeInTheDocument();
+
+    await userEvent.click(within(directionTabs).getByText("Доход"));
+    expect(within(directionTabs).getByRole("radio", { name: "Доход" })).toBeChecked();
+    expect(within(modeTabs).getByRole("radio", { name: "Категории" })).toBeChecked();
+    expect(within(modeTabs).getByRole("radio", { name: "Пополнения" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(analyticsRequests(api).at(-1)?.query).toMatchObject({
+        group_by: "category",
+        type: "income",
+      }),
+    );
+    const incomeList = await screen.findByRole("list", { name: "Пополнения по категориям" });
+    expect(incomeList).toBeInTheDocument();
+    expect(within(incomeList).getAllByText("1250.00 RUB")).toHaveLength(2);
+    expect(
+      within(incomeList).getByRole("button", { name: /^Зарплата\s+1250\.00 RUB/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("изолирует фильтры между направлениями «Расход» и «Доход»", async () => {
+    const { api, wrapper } = setup((request) =>
+      analyticsResult(request.query?.type === "income" ? INCOME_BUCKETS : BUCKETS),
+    );
+    render(<AnalyticsPage />, { wrapper });
+    await screen.findByText("По всем категориям");
+
+    await selectOnlyInFilters("Кошелёк", ["Карта"]);
+    await selectOnlyInFilters("Категория", ["Кафе"]);
+    await waitFor(() =>
+      expect(analyticsRequests(api).at(-1)?.query).toMatchObject({
+        type: "expense",
+        wallet_ids: "w2",
+        category_ids: "c3",
+      }),
+    );
+
+    const directionTabs = screen.getByRole("radiogroup", { name: "Направление" });
+    await userEvent.click(within(directionTabs).getByText("Доход"));
+    await waitFor(() => {
+      const query = analyticsRequests(api).at(-1)?.query;
+      expect(query?.type).toBe("income");
+      expect(query?.wallet_ids).toBeUndefined();
+      expect(query?.category_ids).toBeUndefined();
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Фильтры" }));
+    const dialog = await screen.findByRole("dialog");
+    const dropdown = await openSelectDropdown(
+      within(dialog).getByRole("combobox", { name: "Категория" }),
+    );
+    expect(within(dropdown).getByText("Зарплата")).toBeInTheDocument();
+    expect(within(dropdown).queryByText("Кафе")).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Сбросить" }));
+    await waitFor(() => expect(dialog).not.toBeVisible());
+
+    await userEvent.click(within(directionTabs).getByText("Расход"));
+    await waitFor(() =>
+      expect(analyticsRequests(api).at(-1)?.query).toMatchObject({
+        type: "expense",
+        wallet_ids: "w2",
+        category_ids: "c3",
+      }),
+    );
   });
 
   it("переключатель включает исключённые операции во всех режимах", async () => {
@@ -183,7 +305,7 @@ describe("AnalyticsPage", () => {
     );
   });
 
-  it("по умолчанию: режим «Категории», весь период, запрос расходов по категориям без дат", async () => {
+  it("по умолчанию: режим «Категории», весь период, запрос расходов по категориям без дат и фильтров", async () => {
     const { api, wrapper } = setup(() => analyticsResult(BUCKETS));
     render(<AnalyticsPage />, { wrapper });
 
@@ -194,6 +316,8 @@ describe("AnalyticsPage", () => {
     expect(query).toMatchObject({ group_by: "category", type: "expense" });
     expect(query?.date_from).toBeUndefined();
     expect(query?.date_to).toBeUndefined();
+    expect(query?.wallet_ids).toBeUndefined();
+    expect(query?.category_ids).toBeUndefined();
     expect(query?.display_currency).toBeUndefined();
   });
 
@@ -209,15 +333,22 @@ describe("AnalyticsPage", () => {
     expect(screen.getByText("70.0%")).toBeInTheDocument();
   });
 
-  it("кнопка сортировки меняет порядок на обратный", async () => {
+  it("компактная панель: кнопка сортировки меняет порядок и отключается в «Диаграмма»", async () => {
     const { wrapper } = setup(() => analyticsResult(BUCKETS));
     render(<AnalyticsPage />, { wrapper });
     await screen.findByText("По всем категориям");
 
-    await userEvent.click(screen.getByRole("button", { name: "Сначала большие" }));
+    const sortButton = screen.getByRole("button", { name: "Сначала большие" });
+    expect(sortButton).toBeEnabled();
+    await userEvent.click(sortButton);
 
     expect(categoryNames()).toEqual(["По всем категориям", "Продукты", "Кафе"]);
-    expect(screen.getByRole("button", { name: "Сначала меньшие" })).toBeInTheDocument();
+    const ascButton = screen.getByRole("button", { name: "Сначала меньшие" });
+    expect(ascButton).toBeEnabled();
+
+    await userEvent.click(screen.getByText("Диаграмма"));
+    expect(screen.getByRole("button", { name: "Сначала меньшие" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Фильтры" })).toBeEnabled();
   });
 
   it("представление «Диаграмма» показывает легенду с суммами и долями", async () => {
@@ -227,7 +358,9 @@ describe("AnalyticsPage", () => {
 
     await userEvent.click(screen.getByText("Диаграмма"));
 
-    expect(screen.getByRole("img", { name: /Круговая диаграмма/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: /Круговая диаграмма расходов по категориям/ }),
+    ).toBeInTheDocument();
     expect(screen.getByText("700.00 RUB · 70.0%")).toBeInTheDocument();
     expect(screen.queryByText("По всем категориям")).not.toBeInTheDocument();
   });
@@ -271,11 +404,22 @@ describe("AnalyticsPage", () => {
     expect(screen.getByText("Выбранный период")).toBeInTheDocument();
   });
 
-  it("пустой результат показывает пустое состояние", async () => {
-    const { wrapper } = setup(() => analyticsResult([]));
+  it("пустой результат в «Категории» показывает пустое состояние и оставляет панель с кнопкой «Фильтры»", async () => {
+    const { api, wrapper } = setup(() => analyticsResult([]));
     render(<AnalyticsPage />, { wrapper });
 
     expect(await screen.findByText("Нет расходов за выбранный период")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Фильтры" })).toBeInTheDocument();
+
+    // Пустой выбор [] в мультиселекте отправляет wallet_ids="" и оставляет доступ к сбросу
+    await selectOnlyInFilters("Кошелёк", []);
+    await waitFor(() => expect(analyticsRequests(api).at(-1)?.query?.wallet_ids).toBe(""));
+
+    await userEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Направление" })).getByText("Доход"),
+    );
+    expect(await screen.findByText("Нет пополнений за выбранный период")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Фильтры" })).toBeInTheDocument();
   });
 
   it("валюты без курса показываются предупреждением", async () => {
@@ -297,29 +441,139 @@ describe("AnalyticsPage", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
   });
 
-  describe("режим «Трата»", () => {
+  describe("быстрый переход из «Категории» в «Операции»", () => {
+    it("клик на «По всем категориям» не выполняет переход", async () => {
+      const { wrapper } = setup(() => analyticsResult(BUCKETS));
+      render(<AnalyticsPage />, { wrapper });
+      await screen.findByText("По всем категориям");
+
+      await userEvent.click(screen.getByText("По всем категориям"));
+      expect(screen.getByTestId("location")).toHaveTextContent("/analytics");
+    });
+
+    it("клик на дочернюю категорию переходит в /transactions с периодом и кошельками без includeExcluded", async () => {
+      const { wrapper } = setup(() =>
+        analyticsResult([
+          ...BUCKETS,
+          { group_key: "c4", income: "0", expense: "100.00" },
+          { group_key: "c5", income: "0", expense: "50.00" },
+        ]),
+      );
+      render(<AnalyticsPage />, { wrapper });
+      await screen.findByText("По всем категориям");
+
+      await userEvent.click(screen.getByRole("button", { name: "Месяц" }));
+      await userEvent.click(
+        screen.getByRole("checkbox", { name: "Включать операции «Не участвует в аналитике»" }),
+      );
+      await selectOnlyInFilters("Кошелёк", ["Наличные", "Карта"]);
+
+      await userEvent.click(screen.getByRole("button", { name: /Томаты/ }));
+
+      expect(await screen.findByText("Страница операций")).toBeInTheDocument();
+      const target = new URL(screen.getByTestId("location").textContent ?? "", "http://test");
+      expect(target.pathname).toBe("/transactions");
+      expect(target.searchParams.get("tab")).toBe("expense");
+      expect(target.searchParams.get("category_ids")).toBe("c5");
+      expect(target.searchParams.get("wallet_ids")).toBe("w1,w2");
+      expect(target.searchParams.get("date_from")).toBe(
+        dayjs().startOf("month").format("YYYY-MM-DD"),
+      );
+      expect(target.searchParams.get("date_to")).toBe(dayjs().endOf("month").format("YYYY-MM-DD"));
+      expect(target.searchParams.has("include_excluded")).toBe(false);
+    });
+
+    it("клик на корневую категорию пересекает ветвь с активным фильтром категорий", async () => {
+      const { wrapper } = setup(() =>
+        analyticsResult([
+          { group_key: "c2", income: "0", expense: "300.00" },
+          { group_key: "c4", income: "0", expense: "100.00" },
+          { group_key: "c5", income: "0", expense: "50.00" },
+        ]),
+      );
+      render(<AnalyticsPage />, { wrapper });
+      await screen.findByText("По всем категориям");
+
+      await selectOnlyInFilters("Категория", ["Продукты", "Продукты / Овощи"]);
+      await userEvent.click(screen.getByRole("button", { name: /^Продукты\s+450\.00 RUB/ }));
+
+      expect(await screen.findByText("Страница операций")).toBeInTheDocument();
+      const target = new URL(screen.getByTestId("location").textContent ?? "", "http://test");
+      expect(target.searchParams.get("tab")).toBe("expense");
+      expect(target.searchParams.get("category_ids")).toBe("c2,c4");
+    });
+
+    it("в «Диаграмма» клик по кругу ничего не делает, а клик по «Прочие» в легенде доходов переходит в topup", async () => {
+      const manyIncomeCategories = [
+        ...Array.from({ length: 9 }, (_, i) => ({
+          id: `i${i + 1}`,
+          type: "income" as const,
+          name: `Доход ${i + 1}`,
+          icon: "banknote",
+          created_at: "",
+          updated_at: null,
+        })),
+        {
+          id: "i8_child",
+          type: "income" as const,
+          name: "Поддоход 8",
+          parent_id: "i8",
+          icon: "banknote",
+          created_at: "",
+          updated_at: null,
+        },
+      ];
+      const manyIncomeBuckets = [
+        ...Array.from({ length: 7 }, (_, i) => ({
+          group_key: `i${i + 1}`,
+          income: String((10 - i) * 100),
+          expense: "0",
+        })),
+        { group_key: "i8", income: "20", expense: "0" },
+        { group_key: "i8_child", income: "10", expense: "0" },
+        { group_key: "i9", income: "15", expense: "0" },
+      ];
+      const { wrapper } = setup(() => analyticsResult(manyIncomeBuckets), manyIncomeCategories);
+      render(<AnalyticsPage />, { wrapper });
+      await screen.findByText("Нет расходов за выбранный период");
+
+      await userEvent.click(
+        within(screen.getByRole("radiogroup", { name: "Направление" })).getByText("Доход"),
+      );
+      await screen.findByText("По всем категориям");
+      await userEvent.click(screen.getByText("Диаграмма"));
+
+      const chart = screen.getByRole("img", {
+        name: "Круговая диаграмма пополнений по категориям",
+      });
+      await userEvent.click(chart);
+      expect(screen.getByTestId("location")).toHaveTextContent("/analytics");
+
+      const legend = screen.getByRole("list", { name: "Легенда диаграммы" });
+      await userEvent.click(within(legend).getByRole("button", { name: /Прочие/ }));
+
+      expect(await screen.findByText("Страница операций")).toBeInTheDocument();
+      const target = new URL(screen.getByTestId("location").textContent ?? "", "http://test");
+      expect(target.pathname).toBe("/transactions");
+      expect(target.searchParams.get("tab")).toBe("topup");
+      expect(target.searchParams.get("category_ids")).toBe("i8,i8_child,i9");
+    });
+  });
+
+  describe("режимы «Трата» и «Пополнения»", () => {
     const DAY_BUCKETS = [
       { group_key: "2026-01-01", income: "0", expense: "100.00" },
       { group_key: "2026-01-03", income: "0", expense: "50.00" },
+    ];
+    const INCOME_DAY_BUCKETS = [
+      { group_key: "2026-01-01", income: "500.00", expense: "0" },
+      { group_key: "2026-01-03", income: "250.00", expense: "0" },
     ];
 
     async function openSpending(api: ReturnType<typeof setup>) {
       render(<AnalyticsPage />, { wrapper: api.wrapper });
       await userEvent.click(screen.getByText("Трата"));
       await screen.findByRole("img", { name: /График трат по дням/ });
-    }
-
-    async function chooseInFilters(comboboxName: string, optionLabel: string) {
-      await userEvent.click(screen.getByRole("button", { name: "Фильтры" }));
-      const dialog = await screen.findByRole("dialog");
-      await userEvent.click(within(dialog).getByRole("combobox", { name: comboboxName }));
-      const dropdown = await waitFor(() => {
-        const nodes = document.querySelectorAll(".ant-select-dropdown-list");
-        if (nodes.length === 0) throw new Error("Выпадающий список ещё не отрисован");
-        return nodes[nodes.length - 1] as HTMLElement;
-      });
-      await userEvent.click(within(dropdown).getByText(optionLabel));
-      await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));
     }
 
     it("запрашивает локальные расходы по дням без timezone и показывает итог, график и статистику", async () => {
@@ -332,8 +586,8 @@ describe("AnalyticsPage", () => {
         type: "expense",
       });
       expect(query?.timezone).toBeUndefined();
-      expect(query?.wallet_id).toBeUndefined();
-      expect(query?.category_id).toBeUndefined();
+      expect(query?.wallet_ids).toBeUndefined();
+      expect(query?.category_ids).toBeUndefined();
       expect(screen.getByText("Всего: 150.00 RUB")).toBeInTheDocument();
       expect(screen.getByRole("table", { name: "Статистика дневных трат" })).toBeInTheDocument();
     });
@@ -346,16 +600,16 @@ describe("AnalyticsPage", () => {
       expect(await screen.findByText("Нет расходов за выбранный период")).toBeInTheDocument();
     });
 
-    it("«Применить» отправляет кошелёк и категорию, «Сбросить» их снимает", async () => {
+    it("мультивыбор в «Трата»: «Применить» отправляет wallet_ids и category_ids, «Сбросить» снимает", async () => {
       const api = setup(() => analyticsResult(DAY_BUCKETS));
       await openSpending(api);
 
-      await chooseInFilters("Кошелёк", "Карта");
-      await chooseInFilters("Категория", "Кафе");
+      await selectOnlyInFilters("Кошелёк", ["Наличные", "Карта"]);
+      await selectOnlyInFilters("Категория", ["Кафе", "Продукты / Овощи"]);
       await waitFor(() =>
         expect(analyticsRequests(api.api).at(-1)?.query).toMatchObject({
-          wallet_id: "w2",
-          category_id: "c3",
+          wallet_ids: "w1,w2",
+          category_ids: "c3,c4",
         }),
       );
 
@@ -365,26 +619,63 @@ describe("AnalyticsPage", () => {
 
       await waitFor(() => {
         const query = analyticsRequests(api.api).at(-1)?.query;
-        expect(query?.wallet_id).toBeUndefined();
-        expect(query?.category_id).toBeUndefined();
+        expect(query?.wallet_ids).toBeUndefined();
+        expect(query?.category_ids).toBeUndefined();
       });
     });
 
-    it("в окне фильтров только расходные категории", async () => {
+    it("в окне фильтров есть команды «Выбрать всё» и «Инвертировать выбор», и только категории нужного типа", async () => {
       const api = setup(() => analyticsResult(DAY_BUCKETS));
       await openSpending(api);
 
       await userEvent.click(screen.getByRole("button", { name: "Фильтры" }));
       const dialog = await screen.findByRole("dialog");
-      await userEvent.click(within(dialog).getByRole("combobox", { name: "Категория" }));
-      const dropdown = await waitFor(() => {
-        const nodes = document.querySelectorAll(".ant-select-dropdown-list");
-        if (nodes.length === 0) throw new Error("Выпадающий список ещё не отрисован");
-        return nodes[nodes.length - 1] as HTMLElement;
-      });
+      const dropdown = await openSelectDropdown(
+        within(dialog).getByRole("combobox", { name: "Категория" }),
+      );
 
+      expect(within(dropdown).getByText("Выбрать всё")).toBeInTheDocument();
+      expect(within(dropdown).getByText("Инвертировать выбор")).toBeInTheDocument();
       expect(within(dropdown).getByText("Продукты")).toBeInTheDocument();
       expect(within(dropdown).queryByText("Зарплата")).not.toBeInTheDocument();
+    });
+
+    it("режим «Пополнения» в направлении «Доход» запрашивает type=income и показывает график и статистику", async () => {
+      const api = setup((request) =>
+        analyticsResult(request.query?.type === "income" ? INCOME_DAY_BUCKETS : []),
+      );
+      render(<AnalyticsPage />, { wrapper: api.wrapper });
+      await userEvent.click(
+        within(screen.getByRole("radiogroup", { name: "Направление" })).getByText("Доход"),
+      );
+      await userEvent.click(
+        within(screen.getByRole("radiogroup", { name: "Режим" })).getByText("Пополнения"),
+      );
+
+      expect(
+        await screen.findByRole("img", { name: "График пополнений по дням, RUB" }),
+      ).toBeInTheDocument();
+      expect(analyticsRequests(api.api).at(-1)?.query).toMatchObject({
+        group_by: "day",
+        type: "income",
+      });
+      expect(screen.getByText("Всего: 750.00 RUB")).toBeInTheDocument();
+      expect(
+        screen.getByRole("table", { name: "Статистика дневных пополнений" }),
+      ).toBeInTheDocument();
+    });
+
+    it("пустой режим «Пополнения» показывает пустое состояние пополнений", async () => {
+      const api = setup(() => analyticsResult([]));
+      render(<AnalyticsPage />, { wrapper: api.wrapper });
+      await userEvent.click(
+        within(screen.getByRole("radiogroup", { name: "Направление" })).getByText("Доход"),
+      );
+      await userEvent.click(
+        within(screen.getByRole("radiogroup", { name: "Режим" })).getByText("Пополнения"),
+      );
+
+      expect(await screen.findByText("Нет пополнений за выбранный период")).toBeInTheDocument();
     });
   });
 });

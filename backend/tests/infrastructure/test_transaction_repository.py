@@ -73,7 +73,11 @@ async def make_wallet(db_session: AsyncSession, workspace_id: UUID, currency_id:
 
 
 async def make_category(
-    db_session: AsyncSession, workspace_id: UUID, type: CategoryType = CategoryType.INCOME, name: str | None = None
+    db_session: AsyncSession,
+    workspace_id: UUID,
+    type: CategoryType = CategoryType.INCOME,
+    name: str | None = None,
+    parent_id: UUID | None = None,
 ) -> Category:
     category = Category(
         id=uuid4(),
@@ -81,6 +85,7 @@ async def make_category(
         type=type,
         name=name if name is not None else f"Категория {uuid4()}",
         icon="wallet",
+        parent_id=parent_id,
         created_at=DEFAULT_CREATED_AT,
     )
     added = await CategoryRepository(db_session).add(category)
@@ -96,6 +101,7 @@ def make_transaction(
     *,
     amount: Decimal = Decimal("100.00"),
     occurred_at: datetime = DEFAULT_OCCURRED_AT,
+    linked_expense_id: UUID | None = None,
 ) -> Transaction:
     return Transaction(
         id=uuid4(),
@@ -104,6 +110,7 @@ def make_transaction(
         category_id=category_id,
         legs=(TransactionLeg(currency_id=currency_id, amount=amount),),
         occurred_at=occurred_at,
+        linked_expense_id=linked_expense_id,
         created_at=DEFAULT_CREATED_AT,
     )
 
@@ -933,3 +940,138 @@ async def test_list_topup_legs_for_rates_isolated_by_workspace(db_session: Async
 
     assert await repo.list_topup_legs_for_rates(owner.id, wallet_id=None) == []
     assert len(await repo.list_topup_legs_for_rates(other.id, wallet_id=None)) == 2
+
+
+async def test_list_legs_for_analytics_filters_by_wallet_ids_and_category_ids(db_session: AsyncSession) -> None:
+    workspace = await make_workspace(db_session)
+    rub = await make_currency(db_session, "RUB")
+    wallet_a = await make_wallet(db_session, workspace.id, rub.id)
+    wallet_b = await make_wallet(db_session, workspace.id, rub.id)
+    wallet_c = await make_wallet(db_session, workspace.id, rub.id)
+    parent_expense = await make_category(db_session, workspace.id, CategoryType.EXPENSE)
+    child_expense = await make_category(db_session, workspace.id, CategoryType.EXPENSE, parent_id=parent_expense.id)
+    other_expense = await make_category(db_session, workspace.id, CategoryType.EXPENSE)
+    repo = TransactionRepository(db_session)
+
+    await repo.add(make_transaction(workspace.id, wallet_a.id, parent_expense.id, rub.id, amount=Decimal("10.00")))
+    await repo.add(make_transaction(workspace.id, wallet_b.id, other_expense.id, rub.id, amount=Decimal("20.00")))
+    await repo.add(make_transaction(workspace.id, wallet_a.id, child_expense.id, rub.id, amount=Decimal("30.00")))
+    await repo.add(make_transaction(workspace.id, wallet_c.id, parent_expense.id, rub.id, amount=Decimal("40.00")))
+    await db_session.flush()
+
+    legs = await repo.list_legs_for_analytics(
+        workspace.id,
+        date_from=None,
+        date_to=None,
+        wallet_id=None,
+        category_id=None,
+        currency_id=None,
+        type=None,
+        wallet_ids=[wallet_a.id, wallet_b.id],
+        category_ids=[parent_expense.id, other_expense.id],
+    )
+
+    assert sorted(leg.amount for leg in legs) == [Decimal("10.00"), Decimal("20.00")]
+
+    narrowed = await repo.list_legs_for_analytics(
+        workspace.id,
+        date_from=None,
+        date_to=None,
+        wallet_id=wallet_a.id,
+        category_id=None,
+        currency_id=None,
+        type=None,
+        wallet_ids=[wallet_a.id, wallet_b.id],
+        category_ids=[parent_expense.id, other_expense.id],
+    )
+    assert [leg.amount for leg in narrowed] == [Decimal("10.00")]
+
+
+async def test_list_legs_for_analytics_empty_id_lists_return_empty(db_session: AsyncSession) -> None:
+    workspace = await make_workspace(db_session)
+    rub = await make_currency(db_session, "RUB")
+    wallet = await make_wallet(db_session, workspace.id, rub.id)
+    expense = await make_category(db_session, workspace.id, CategoryType.EXPENSE)
+    repo = TransactionRepository(db_session)
+    await repo.add(make_transaction(workspace.id, wallet.id, expense.id, rub.id, amount=Decimal("10.00")))
+    await db_session.flush()
+
+    empty_by_wallets = await repo.list_legs_for_analytics(
+        workspace.id,
+        date_from=None,
+        date_to=None,
+        wallet_id=None,
+        category_id=None,
+        currency_id=None,
+        type=None,
+        wallet_ids=[],
+    )
+    empty_by_categories = await repo.list_legs_for_analytics(
+        workspace.id,
+        date_from=None,
+        date_to=None,
+        wallet_id=None,
+        category_id=None,
+        currency_id=None,
+        type=None,
+        category_ids=[],
+    )
+
+    assert empty_by_wallets == []
+    assert empty_by_categories == []
+
+
+async def test_list_legs_for_analytics_income_excludes_linked_and_rate_only_topups(db_session: AsyncSession) -> None:
+    workspace = await make_workspace(db_session)
+    rub = await make_currency(db_session, "RUB")
+    wallet = await make_wallet(db_session, workspace.id, rub.id)
+    income = await make_category(db_session, workspace.id, CategoryType.INCOME)
+    expense_cat = await make_category(db_session, workspace.id, CategoryType.EXPENSE)
+    repo = TransactionRepository(db_session)
+
+    await repo.add(make_transaction(workspace.id, wallet.id, income.id, rub.id, amount=Decimal("200.00")))
+    expense = make_transaction(workspace.id, wallet.id, expense_cat.id, rub.id, amount=Decimal("50.00"))
+    await repo.add(expense)
+    await repo.add(
+        make_transaction(
+            workspace.id,
+            wallet.id,
+            income.id,
+            rub.id,
+            amount=Decimal("50.00"),
+            linked_expense_id=expense.id,
+        )
+    )
+    rate_only_id = uuid4()
+    await db_session.execute(
+        insert(transactions_table).values(
+            id=rate_only_id,
+            workspace_id=None,
+            wallet_id=wallet.id,
+            category_id=None,
+            occurred_at=DEFAULT_OCCURRED_AT,
+            is_rate_only=True,
+            created_at=DEFAULT_CREATED_AT,
+        )
+    )
+    await db_session.execute(
+        insert(transaction_legs_table).values(
+            transaction_id=rate_only_id,
+            currency_id=rub.id,
+            amount=Decimal("900.00"),
+        )
+    )
+    await db_session.flush()
+
+    legs = await repo.list_legs_for_analytics(
+        workspace.id,
+        date_from=None,
+        date_to=None,
+        wallet_id=None,
+        category_id=None,
+        currency_id=None,
+        type=CategoryType.INCOME,
+    )
+
+    assert len(legs) == 1
+    assert legs[0].amount == Decimal("200.00")

@@ -2,9 +2,11 @@ import dayjs from "dayjs";
 import { theme } from "antd";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { formatAmount } from "@/shared/ui";
+import type { AnalyticsDirection } from "./Analytics";
 import type { DailySpending } from "./dailySpending";
 
 export interface SpendingChartProps {
+  direction?: AnalyticsDirection;
   series: DailySpending[];
   currencyCode: string;
 }
@@ -12,13 +14,19 @@ export interface SpendingChartProps {
 const SHORT_DAY_FORMAT = "DD.MM";
 const FULL_DAY_FORMAT = "DD.MM.YYYY";
 
-/** Столбчатый график трат по дням. Цвета — из токенов antd. */
-export function SpendingChart({ series, currencyCode }: SpendingChartProps) {
+const CHART_COPY: Record<AnalyticsDirection, { ariaPrefix: string; tooltipLabel: string }> = {
+  expense: { ariaPrefix: "График трат по дням", tooltipLabel: "Траты" },
+  income: { ariaPrefix: "График пополнений по дням", tooltipLabel: "Пополнения" },
+};
+
+/** Столбчатый график трат или пополнений по дням. Цвета — из токенов antd. */
+export function SpendingChart({ direction = "expense", series, currencyCode }: SpendingChartProps) {
   const { token } = theme.useToken();
+  const copy = CHART_COPY[direction];
   const data = series.map((point) => ({ day: point.day, value: Number(point.amount) }));
 
   return (
-    <div role="img" aria-label={`График трат по дням, ${currencyCode}`}>
+    <div role="img" aria-label={`${copy.ariaPrefix}, ${currencyCode}`}>
       <ResponsiveContainer width="100%" height={280}>
         <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke={token.colorBorderSecondary} />
@@ -38,7 +46,10 @@ export function SpendingChart({ series, currencyCode }: SpendingChartProps) {
           <Tooltip
             cursor={{ fill: token.colorFillSecondary }}
             labelFormatter={(day) => dayjs(String(day)).format(FULL_DAY_FORMAT)}
-            formatter={(value) => [`${formatAmount(String(value))} ${currencyCode}`, "Траты"]}
+            formatter={(value) => [
+              `${formatAmount(String(value))} ${currencyCode}`,
+              copy.tooltipLabel,
+            ]}
             contentStyle={{
               background: token.colorBgElevated,
               border: `1px solid ${token.colorBorderSecondary}`,

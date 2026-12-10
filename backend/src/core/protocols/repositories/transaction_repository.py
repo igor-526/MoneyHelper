@@ -30,6 +30,8 @@ class TransactionRepository(ExpenseEquivalentReader, Protocol):
         category_id: UUID | None,
         currency_id: UUID | None,
         type: CategoryType | None,
+        wallet_ids: Sequence[UUID] | None = None,
+        category_ids: Sequence[UUID] | None = None,
         include_excluded: bool = False,
     ) -> list[LegRecord]: ...
 

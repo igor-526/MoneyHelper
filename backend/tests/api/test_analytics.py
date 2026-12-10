@@ -77,9 +77,15 @@ class Environment:
         )
         return (await self.wallets.add(wallet)).id
 
-    async def make_category(self, type: CategoryType) -> UUID:
+    async def make_category(self, type: CategoryType, *, parent_id: UUID | None = None) -> UUID:
         category = Category(
-            id=uuid4(), workspace_id=self.workspace_id, type=type, name="К", icon="wallet", created_at=IN_RANGE
+            id=uuid4(),
+            workspace_id=self.workspace_id,
+            type=type,
+            name=f"К {uuid4()}",
+            icon="wallet",
+            parent_id=parent_id,
+            created_at=IN_RANGE,
         )
         return (await self.categories.add(category)).id
 
@@ -89,8 +95,9 @@ class Environment:
         category_id: UUID,
         legs: dict[UUID, str],
         occurred_at: datetime = IN_RANGE,
-    ) -> None:
-        await self.transactions.add(
+        linked_expense_id: UUID | None = None,
+    ) -> UUID:
+        transaction = await self.transactions.add(
             Transaction(
                 id=uuid4(),
                 workspace_id=self.workspace_id,
@@ -98,9 +105,11 @@ class Environment:
                 category_id=category_id,
                 legs=tuple(TransactionLeg(currency_id=c, amount=Decimal(a)) for c, a in legs.items()),
                 occurred_at=occurred_at,
+                linked_expense_id=linked_expense_id,
                 created_at=occurred_at,
             )
         )
+        return transaction.id
 
     async def topup_cny(self) -> None:
         await self.add_operation(self.cny_wallet, self.income, {self.rub.id: "1000", self.cny.id: "100"})
@@ -337,3 +346,111 @@ async def test_groups_by_local_day_and_rejects_timezone() -> None:
     utc_body = env.get("day", type="expense").json()
     assert [bucket["group_key"] for bucket in utc_body["buckets"]] == ["2026-01-15"]
     assert env.get("day", timezone="Asia/Tokyo").status_code == 400
+
+
+async def test_filters_by_wallet_ids_and_category_ids_with_backward_compatibility() -> None:
+    env = Environment()
+    await env.setup()
+    rub_wallet_2 = await env.make_wallet(env.rub)
+    rub_wallet_3 = await env.make_wallet(env.rub)
+    child_expense = await env.make_category(CategoryType.EXPENSE, parent_id=env.expense)
+    other_expense = await env.make_category(CategoryType.EXPENSE)
+
+    await env.add_operation(env.rub_wallet, env.expense, {env.rub.id: "10"})
+    await env.add_operation(rub_wallet_2, other_expense, {env.rub.id: "20"})
+    await env.add_operation(env.rub_wallet, child_expense, {env.rub.id: "30"})
+    await env.add_operation(rub_wallet_3, env.expense, {env.rub.id: "40"})
+
+    response = env.get(
+        "category",
+        wallet_ids=f"{env.rub_wallet},{rub_wallet_2}",
+        category_ids=f"{env.expense},{other_expense}",
+    )
+
+    assert response.status_code == 200
+    assert {b["group_key"]: b["expense"] for b in response.json()["buckets"]} == {
+        str(env.expense): "10.00",
+        str(other_expense): "20.00",
+    }
+
+    combined = env.get(
+        "category",
+        wallet_id=str(env.rub_wallet),
+        wallet_ids=f"{env.rub_wallet},{rub_wallet_2}",
+        category_id=str(env.expense),
+    )
+    assert combined.status_code == 200
+    assert {b["group_key"]: b["expense"] for b in combined.json()["buckets"]} == {
+        str(env.expense): "10.00",
+    }
+
+
+async def test_empty_wallet_ids_or_category_ids_returns_empty_buckets() -> None:
+    env = Environment()
+    await env.setup()
+    await env.add_operation(env.cny_wallet, env.expense, {env.cny.id: "30"})
+    await env.add_operation(env.rub_wallet, env.expense, {env.rub.id: "10"})
+
+    for params in ({"wallet_ids": ""}, {"category_ids": ""}):
+        response = env.get("category", **params)
+        assert response.status_code == 200
+        body = response.json()
+        assert body["buckets"] == []
+        assert body["unconverted_currencies"] == []
+
+
+async def test_invalid_uuid_in_wallet_ids_or_category_ids_returns_400() -> None:
+    env = Environment()
+    await env.setup()
+
+    for params in (
+        {"wallet_ids": "not-a-uuid"},
+        {"wallet_ids": f"{env.rub_wallet},invalid"},
+        {"category_ids": "not-a-uuid"},
+    ):
+        response = env.get("category", **params)
+        assert response.status_code == 400
+        assert "detail" in response.json()
+
+
+async def test_multi_filters_do_not_affect_average_rate() -> None:
+    env = Environment()
+    await env.setup()
+    other_cny_wallet = await env.make_wallet(env.cny)
+    other_expense = await env.make_category(CategoryType.EXPENSE)
+    await env.topup_cny()
+    await env.add_operation(other_cny_wallet, other_expense, {env.cny.id: "15"})
+
+    response = env.get(
+        "category",
+        wallet_ids=str(other_cny_wallet),
+        category_ids=str(other_expense),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["unconverted_currencies"] == []
+    assert body["buckets"] == [{"group_key": str(other_expense), "income": "0.00", "expense": "150.00"}]
+
+
+async def test_income_analytics_excludes_linked_and_rate_only_topups() -> None:
+    env = Environment()
+    await env.setup()
+    auto_income = await env.make_category(CategoryType.INCOME)
+    rate_only_wallet = await env.make_wallet(env.rub)
+
+    await env.add_operation(env.rub_wallet, env.income, {env.rub.id: "500"})
+    expense_id = await env.add_operation(env.rub_wallet, env.expense, {env.rub.id: "120"})
+    await env.add_operation(
+        env.rub_wallet,
+        auto_income,
+        {env.rub.id: "120"},
+        linked_expense_id=expense_id,
+    )
+    await env.add_operation(rate_only_wallet, auto_income, {env.rub.id: "700"})
+    await env.transactions.retain_topups_as_rate_only(env.workspace_id, {rate_only_wallet})
+
+    response = env.get("category", type="income")
+
+    assert response.status_code == 200
+    assert response.json()["buckets"] == [{"group_key": str(env.income), "income": "500.00", "expense": "0.00"}]

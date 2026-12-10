@@ -1,5 +1,7 @@
 import {
   Activity,
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
   Banknote,
   Bitcoin,
   Briefcase,
@@ -118,6 +120,8 @@ const UI_ICONS: Record<string, LucideIcon> = {
   "file-text": FileText,
   "external-link": ExternalLink,
   upload: Upload,
+  "arrow-down-wide-narrow": ArrowDownWideNarrow,
+  "arrow-up-narrow-wide": ArrowUpNarrowWide,
 };
 
 /**

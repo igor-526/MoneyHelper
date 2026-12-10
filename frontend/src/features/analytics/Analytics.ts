@@ -1,4 +1,5 @@
 export type GroupBy = "wallet" | "category" | "currency" | "day";
+export type AnalyticsDirection = "expense" | "income";
 
 /** Форма элемента `buckets` ответа backend (`AnalyticsBucketOut`) — без camelCase-маппинга. */
 export interface AnalyticsBucket {
@@ -24,7 +25,7 @@ export interface AnalyticsRange {
 /** Вход `useAnalytics`: срез, тип операций, диапазон и отбор. Валюта отображения — всегда валюта воркспейса. */
 export interface AnalyticsFilters extends AnalyticsRange {
   groupBy: GroupBy;
-  type?: "income" | "expense";
-  walletId?: string;
-  categoryId?: string;
+  type?: AnalyticsDirection;
+  walletIds?: string[];
+  categoryIds?: string[];
 }

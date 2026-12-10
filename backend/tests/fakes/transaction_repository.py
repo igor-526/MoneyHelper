@@ -203,6 +203,8 @@ class InMemoryTransactionRepository:
         category_id: UUID | None,
         currency_id: UUID | None,
         type: CategoryType | None,
+        wallet_ids: Sequence[UUID] | None = None,
+        category_ids: Sequence[UUID] | None = None,
         include_excluded: bool = False,
     ) -> list[LegRecord]:
         records = []
@@ -220,6 +222,10 @@ class InMemoryTransactionRepository:
             if wallet_id is not None and transaction.wallet_id != wallet_id:
                 continue
             if category_id is not None and transaction.category_id != category_id:
+                continue
+            if wallet_ids is not None and transaction.wallet_id not in wallet_ids:
+                continue
+            if category_ids is not None and transaction.category_id not in category_ids:
                 continue
             category = await self._categories.get_by_id(transaction.category_id, workspace_id)
             if category is None:

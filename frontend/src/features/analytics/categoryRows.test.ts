@@ -9,8 +9,13 @@ import {
   totalAmount,
 } from "./categoryRows";
 
-function category(id: string, name: string, parent_id?: string): Category {
-  return { id, type: "expense", name, icon: "coins", parent_id, created_at: "", updated_at: null };
+function category(
+  id: string,
+  name: string,
+  parent_id?: string,
+  type: "expense" | "income" = "expense",
+): Category {
+  return { id, type, name, icon: "coins", parent_id, created_at: "", updated_at: null };
 }
 
 const CATEGORIES = [category("c1", "Продукты"), category("c2", "Кафе")];
@@ -70,6 +75,41 @@ describe("buildCategoryGroups", () => {
     });
     expect(totalAmount(groups)).toBe("0.59");
   });
+
+  it("для направления income читает поле bucket.income и группирует доходные категории", () => {
+    const incomeCategories = [
+      category("i1", "Работа", undefined, "income"),
+      category("i2", "Премия", "i1", "income"),
+      category("i3", "Подарки", undefined, "income"),
+    ];
+    const groups = buildCategoryGroups(
+      [
+        { group_key: "i1", income: "1000.00", expense: "0" },
+        { group_key: "i2", income: "250.50", expense: "0" },
+        { group_key: "i3", income: "0", expense: "500.00" },
+      ],
+      incomeCategories,
+      "income",
+    );
+
+    expect(groups).toEqual([
+      {
+        id: "i1",
+        name: "Работа",
+        icon: "coins",
+        amount: "1250.50",
+        descendants: [
+          {
+            id: "i2",
+            name: "Премия",
+            icon: "coins",
+            amount: "250.50",
+            path: ["Работа", "Премия"],
+          },
+        ],
+      },
+    ]);
+  });
 });
 
 describe("sortRows", () => {
@@ -112,13 +152,12 @@ describe("totalAmount и shareOf", () => {
 
 describe("foldRows", () => {
   it("не больше limit строк остаются как есть, по убыванию", () => {
-    expect(foldRows([row("a", "А", "1"), row("b", "Б", "2")], 3).map((r) => r.id)).toEqual([
-      "b",
-      "a",
-    ]);
+    const folded = foldRows([row("a", "А", "1"), row("b", "Б", "2")], 3);
+    expect(folded.map((r) => r.id)).toEqual(["b", "a"]);
+    expect(folded.every((r) => r.foldedRootIds === undefined)).toBe(true);
   });
 
-  it("лишние категории сворачиваются в «Прочие» с суммой остатка", () => {
+  it("лишние категории сворачиваются в «Прочие» с суммой остатка и foldedRootIds", () => {
     const rows = [
       row("a", "А", "40"),
       row("b", "Б", "30"),
@@ -133,5 +172,7 @@ describe("foldRows", () => {
       ["Б", "30"],
       ["Прочие", "30"],
     ]);
+    expect(folded[0]?.foldedRootIds).toBeUndefined();
+    expect(folded[2]?.foldedRootIds).toEqual(["c", "d"]);
   });
 });

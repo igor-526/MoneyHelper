@@ -34,7 +34,7 @@ const RESULT = {
 };
 
 describe("useAnalytics", () => {
-  it("без диапазона запрос идёт без date_from/date_to и без display_currency", async () => {
+  it("без диапазона запрос идёт без date_from/date_to, wallet_ids/category_ids и display_currency", async () => {
     const { api, wrapper } = setup(() => RESULT);
 
     const { result } = renderHook(() => useAnalytics({ groupBy: "category", type: "expense" }), {
@@ -49,6 +49,8 @@ describe("useAnalytics", () => {
       query: { group_by: "category", type: "expense" },
     });
     expect(api.requests[0]?.query?.display_currency).toBeUndefined();
+    expect(api.requests[0]?.query?.wallet_ids).toBeUndefined();
+    expect(api.requests[0]?.query?.category_ids).toBeUndefined();
   });
 
   it("диапазон передаётся как date_from/date_to", async () => {
@@ -69,6 +71,44 @@ describe("useAnalytics", () => {
     expect(api.requests[0]?.query).toMatchObject({
       date_from: "2026-01-01T00:00:00.000Z",
       date_to: "2026-01-31T23:59:59.999Z",
+    });
+  });
+
+  it("сериализует walletIds и categoryIds через запятую, а пустые массивы как пустую строку", async () => {
+    const { api, wrapper } = setup(() => RESULT);
+
+    const first = renderHook(
+      () =>
+        useAnalytics({
+          groupBy: "day",
+          type: "income",
+          walletIds: ["w1", "w2"],
+          categoryIds: ["c1", "c2"],
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
+    expect(api.requests[0]?.query).toMatchObject({
+      group_by: "day",
+      type: "income",
+      wallet_ids: "w1,w2",
+      category_ids: "c1,c2",
+    });
+
+    const second = renderHook(
+      () =>
+        useAnalytics({
+          groupBy: "category",
+          type: "expense",
+          walletIds: [],
+          categoryIds: [],
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(second.result.current.isSuccess).toBe(true));
+    expect(api.requests[1]?.query).toMatchObject({
+      wallet_ids: "",
+      category_ids: "",
     });
   });
 

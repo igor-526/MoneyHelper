@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, PlainSerializer, field_validator
 
 from api.schemas.local_datetime import validate_local_datetime
+from api.schemas.operation_filter import OperationIds
 from core.entities import CategoryType
 from core.schemas import Money
 
@@ -20,6 +21,8 @@ class AnalyticsQueryParams(BaseModel):
     group_by: Literal["wallet", "category", "currency", "day"]
     wallet_id: UUID | None = None
     category_id: UUID | None = None
+    wallet_ids: OperationIds | None = None
+    category_ids: OperationIds | None = None
     currency_id: UUID | None = None
     type: CategoryType | None = None
 

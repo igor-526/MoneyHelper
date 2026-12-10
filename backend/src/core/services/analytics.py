@@ -1,4 +1,5 @@
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
@@ -43,6 +44,8 @@ class AnalyticsService:
         category_id: UUID | None,
         currency_id: UUID | None,
         type: CategoryType | None,
+        wallet_ids: Sequence[UUID] | None = None,
+        category_ids: Sequence[UUID] | None = None,
         include_excluded: bool = False,
     ) -> tuple[UUID, list[tuple[UUID | date, Decimal, Decimal]], list[UUID]]:
         if date_from is not None and date_to is not None and date_from > date_to:
@@ -64,6 +67,8 @@ class AnalyticsService:
             date_to=date_to,
             wallet_id=wallet_id,
             category_id=category_id,
+            wallet_ids=wallet_ids,
+            category_ids=category_ids,
             currency_id=currency_id,
             type=type,
             include_excluded=include_excluded,

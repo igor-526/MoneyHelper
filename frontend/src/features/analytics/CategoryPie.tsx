@@ -1,18 +1,34 @@
 import { Flex, theme, Typography } from "antd";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { formatAmount } from "@/shared/ui";
+import type { AnalyticsDirection } from "./Analytics";
+import type { CategoryDrilldownTarget } from "./analyticsNavigation";
+import styles from "./CategoryDrilldown.module.css";
 import { type CategoryRow, foldRows, OTHER_ROW_ID, shareOf } from "./categoryRows";
 
 /** Не больше семи именованных секторов: остальное — «Прочие» (больше цветов на круге не различить). */
 const MAX_SLICES = 7;
 
+const CHART_LABELS: Record<AnalyticsDirection, string> = {
+  expense: "Круговая диаграмма расходов по категориям",
+  income: "Круговая диаграмма пополнений по категориям",
+};
+
 export interface CategoryPieProps {
+  direction: AnalyticsDirection;
   rows: CategoryRow[];
   total: string;
   currencyCode: string;
+  onSelectSlice: (target: CategoryDrilldownTarget) => void;
 }
 
-export function CategoryPie({ rows, total, currencyCode }: CategoryPieProps) {
+export function CategoryPie({
+  direction,
+  rows,
+  total,
+  currencyCode,
+  onSelectSlice,
+}: CategoryPieProps) {
   const { token } = theme.useToken();
   const palette = [
     token.blue,
@@ -31,7 +47,7 @@ export function CategoryPie({ rows, total, currencyCode }: CategoryPieProps) {
 
   return (
     <Flex vertical gap={16}>
-      <div role="img" aria-label="Круговая диаграмма расходов по категориям">
+      <div role="img" aria-label={CHART_LABELS[direction]}>
         <ResponsiveContainer width="100%" height={260}>
           <PieChart>
             <Pie
@@ -61,26 +77,39 @@ export function CategoryPie({ rows, total, currencyCode }: CategoryPieProps) {
           </PieChart>
         </ResponsiveContainer>
       </div>
-      <Flex vertical gap={8} role="list" aria-label="Легенда диаграммы">
+      <Flex vertical gap={4} role="list" aria-label="Легенда диаграммы">
         {slices.map((slice) => (
-          <Flex key={slice.id} role="listitem" align="center" justify="space-between" gap={8}>
-            <Flex align="center" gap={8} style={{ minWidth: 0 }}>
-              <span
-                aria-hidden
-                style={{
-                  width: 12,
-                  height: 12,
-                  borderRadius: 2,
-                  flex: "none",
-                  background: slice.color,
-                }}
-              />
-              <Typography.Text ellipsis>{slice.name}</Typography.Text>
-            </Flex>
-            <Typography.Text>
-              {formatAmount(slice.amount)} {currencyCode} · {shareOf(slice, total).toFixed(1)}%
-            </Typography.Text>
-          </Flex>
+          <div key={slice.id} role="listitem">
+            <button
+              type="button"
+              className={styles.rowButton}
+              style={{ paddingBlock: token.paddingXS }}
+              onClick={() =>
+                onSelectSlice(
+                  slice.id === OTHER_ROW_ID
+                    ? { kind: "other", rootIds: slice.foldedRootIds ?? [] }
+                    : { kind: "root", id: slice.id },
+                )
+              }
+            >
+              <Flex align="center" gap={8} style={{ minWidth: 0, flex: 1 }}>
+                <span
+                  aria-hidden
+                  style={{
+                    width: 12,
+                    height: 12,
+                    borderRadius: 2,
+                    flex: "none",
+                    background: slice.color,
+                  }}
+                />
+                <Typography.Text ellipsis>{slice.name}</Typography.Text>
+              </Flex>
+              <Typography.Text style={{ flexShrink: 0 }}>
+                {formatAmount(slice.amount)} {currencyCode} · {shareOf(slice, total).toFixed(1)}%
+              </Typography.Text>
+            </button>
+          </div>
         ))}
       </Flex>
     </Flex>

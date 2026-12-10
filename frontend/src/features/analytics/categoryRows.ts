@@ -1,6 +1,6 @@
 import type { Category } from "@/features/categories/Category";
 import { categoryTreeRows } from "@/features/categories/categoryTree";
-import type { AnalyticsBucket } from "./Analytics";
+import type { AnalyticsBucket, AnalyticsDirection } from "./Analytics";
 import { sumAmounts } from "./sumAmounts";
 
 export interface CategoryRow {
@@ -18,38 +18,47 @@ export interface CategoryDescendant extends CategoryRow {
   path: string[];
 }
 
+export interface FoldedCategoryRow extends CategoryRow {
+  foldedRootIds?: string[];
+}
+
 export type SortDirection = "desc" | "asc";
+
+function bucketAmount(bucket: AnalyticsBucket, direction: AnalyticsDirection): string {
+  return direction === "income" ? bucket.income : bucket.expense;
+}
 
 export function buildCategoryGroups(
   buckets: AnalyticsBucket[],
   categories: Category[],
+  direction: AnalyticsDirection = "expense",
 ): CategoryGroup[] {
-  const expenses = new Map(
+  const amounts = new Map(
     buckets
-      .filter((bucket) => Number(bucket.expense) > 0)
-      .map((bucket) => [bucket.group_key, bucket.expense]),
+      .map((bucket) => [bucket.group_key, bucketAmount(bucket, direction)] as const)
+      .filter(([, amount]) => Number(amount) > 0),
   );
   const groups: CategoryGroup[] = [];
   let root: CategoryGroup | undefined;
 
   for (const { category, depth, path } of categoryTreeRows(categories)) {
-    const expense = expenses.get(category.id);
-    expenses.delete(category.id);
+    const amount = amounts.get(category.id);
+    amounts.delete(category.id);
     if (depth === 0) {
       root = {
         id: category.id,
         name: category.name,
         icon: category.icon,
-        amount: expense ?? "0",
+        amount: amount ?? "0",
         descendants: [],
       };
       groups.push(root);
-    } else if (expense) {
+    } else if (amount) {
       root?.descendants.push({
         id: category.id,
         name: category.name,
         icon: category.icon,
-        amount: expense,
+        amount,
         path,
       });
     }
@@ -59,7 +68,7 @@ export function buildCategoryGroups(
     group.amount = sumAmounts([group.amount, ...group.descendants.map((row) => row.amount)]);
   }
 
-  for (const [id, amount] of expenses) {
+  for (const [id, amount] of amounts) {
     groups.push({ id, name: "…", icon: undefined, amount, descendants: [] });
   }
 
@@ -88,7 +97,7 @@ export function shareOf(row: CategoryRow, total: string): number {
 export const OTHER_ROW_ID = "other";
 
 /** Для диаграммы: крупнейшие `limit` категорий остаются, остальные сворачиваются в «Прочие». */
-export function foldRows(rows: CategoryRow[], limit: number): CategoryRow[] {
+export function foldRows(rows: CategoryRow[], limit: number): FoldedCategoryRow[] {
   const sorted = sortRows(rows, "desc");
   if (sorted.length <= limit) return sorted;
   const rest = sorted.slice(limit);
@@ -99,6 +108,7 @@ export function foldRows(rows: CategoryRow[], limit: number): CategoryRow[] {
       name: "Прочие",
       icon: undefined,
       amount: sumAmounts(rest.map((r) => r.amount)),
+      foldedRootIds: rest.map((r) => r.id),
     },
   ];
 }
