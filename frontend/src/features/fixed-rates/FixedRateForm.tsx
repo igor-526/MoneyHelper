@@ -1,7 +1,6 @@
 import { Button, Drawer, Form, Input, Modal, Select } from "antd";
 import dayjs from "dayjs";
 import type { Wallet } from "@/features/wallets/Wallet";
-import { WalletSelect } from "@/features/wallets/WalletSelect";
 import { applyFieldErrors, resolveErrorMessage, toApiError } from "@/shared/errors";
 import { ConfirmDeleteButton, formatAmount, MoneyInput, useIsMobile, useToast } from "@/shared/ui";
 import { type FixedRate, useDeleteFixedRate, useSaveFixedRate } from "./useFixedRates";
@@ -85,7 +84,7 @@ export function FixedRateForm({ onClose, entry, wallets, currencies }: Props) {
         label="Кошелёк"
         rules={[{ required: true, message: "Выберите кошелёк" }]}
       >
-        <WalletSelect
+        <Select
           options={wallets.map(({ id, name }) => ({ value: id, label: name }))}
           onChange={(id: string) => {
             const source = wallets.find((option) => option.id === id);

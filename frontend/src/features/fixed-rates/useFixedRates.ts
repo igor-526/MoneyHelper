@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { exchangeRateHistoryQueryKey } from "@/features/analytics/useExchangeRateHistory";
+import { exchangeRateHistoryQueryKey } from "@/features/exchange-rates/useExchangeRateHistory";
 import { exchangeRatesQueryKey } from "@/features/exchange-rates/useExchangeRates";
 import { useCurrentWorkspaceId } from "@/features/workspaces/WorkspaceContext";
 import { type Page, useApiClient } from "@/shared/api";

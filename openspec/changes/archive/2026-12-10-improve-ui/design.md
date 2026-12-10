@@ -67,8 +67,8 @@ react-router, Lucide через `shared/ui/Icon`). Backend, HTTP-контрак�
 
 - `navItems` сокращается до 4 пунктов в фиксированном порядке:
   1. `transactions` — `/transactions` («Операции», `banknote`)
-  2. `analytics` — `/analytics` («Аналитика», `trending-up`)
-  3. `exchange-rates` — `/exchange-rates` («Курс», `coins`)
+  2. `exchange-rates` — `/exchange-rates` («Курс», `coins`)
+  3. `analytics` — `/analytics` («Аналитика», `trending-up`)
   4. `settings` — `/settings` («Настройки», `settings`)
 - Пункт `wallets` удаляется из `navItems` — он исчезает одновременно из нижней панели (`MobileShell`) и из верхнего
   меню (`DesktopShell`).
@@ -178,6 +178,12 @@ react-router, Lucide через `shared/ui/Icon`). Backend, HTTP-контрак�
     - При отсутствии кнопки «Выбрать операции» кнопка добавления остаётся прижатой к правому краю строки.
   - Режим выбора (`selectionMode === true`) сохраняет текущее поведение и набор кнопок-иконок («Перенести», «Удалить»,
     «Отменить выбор»).
+- **Выбор кошелька в формах операций и ручного курса (`TransactionForm.tsx`, `TopupForm.tsx`, `AiExpenseImport.tsx`,
+  `FixedRateForm.tsx`)**:
+  - Вместо обёртки `WalletSelect` с `popupRender` используется стандартный компонент `Select` из `antd`: в выпадающем
+    списке отображаются только кошельки текущего воркспейса без кнопок «Создать кошелёк» и «Подключить существующий
+    кошелёк» (управление кошельками выполняется на странице `/wallets`).
+  - Неиспользуемые `features/wallets/WalletSelect.tsx` и `features/wallets/WalletSelect.test.tsx` удаляются.
 
 ## Mobile-first, темы и доступность
 
@@ -196,7 +202,8 @@ react-router, Lucide через `shared/ui/Icon`). Backend, HTTP-контрак�
 - Unit- и компонентные тесты (vitest + Testing Library + `FakeApiClient`):
   - новые тесты для `PageTabs` и `SplitIconButton`;
   - обновление `AppLayout.test.tsx`, `SettingsPage.test.tsx`, `WorkspacesSection.test.tsx`, `WalletsPage.test.tsx`,
-    `AnalyticsPage.test.tsx`, `ExchangeRatesPage.test.tsx`, `FixedRatesPage.test.tsx`, `TransactionsPage.test.tsx` и
+    `AnalyticsPage.test.tsx`, `ExchangeRatesPage.test.tsx`, `FixedRatesSection.test.tsx`, `TransactionsPage.test.tsx`,
+    `TransactionForm.test.tsx`, `TopupForm.test.tsx` и
     тестов перенесённого `RateHistoryTab` (`RateMode.test.tsx`, `rateStats.test.ts`, `useExchangeRateHistory.test.tsx`);
   - проверка отсутствия регрессий по редиректу `/exchange-rates/fixed-rates` и инвалидации кэшей (`useFixedRates.test.tsx`,
     `invalidateOperationCaches`).

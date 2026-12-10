@@ -1,4 +1,4 @@
-import { formatStatisticUnits } from "./formatStatistic";
+import { formatStatisticUnits } from "@/shared/lib/formatStatistic";
 import type { DailySpending } from "./dailySpending";
 
 export interface SpendingStat {

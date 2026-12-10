@@ -245,8 +245,8 @@ async function chooseOption(comboboxName: string, optionLabel: string) {
   await waitFor(() => expect(dialog).not.toBeVisible());
 }
 
-function activePanel(): HTMLElement {
-  return document.querySelector<HTMLElement>('[role="tabpanel"][aria-hidden="false"]')!;
+function operationTabs(): HTMLElement {
+  return screen.getByRole("radiogroup", { name: "Тип операции" });
 }
 
 /** Поле формы (без `aria-label`) — combobox ищется по подписи `Form.Item`. */
@@ -258,11 +258,12 @@ async function fillFormOption(labelText: string, optionLabel: string) {
 }
 
 async function openTab(name: "Пополнение" | "Расход") {
-  await userEvent.click(screen.getByRole("tab", { name }));
+  // Радио-инпут `Segmented` скрыт (`pointer-events: none`), клик идёт по видимой подписи.
+  await userEvent.click(within(operationTabs()).getByText(name));
 }
 
 async function goToPage(pageNumber: number) {
-  await userEvent.click(within(activePanel()).getByRole("button", { name: String(pageNumber) }));
+  await userEvent.click(screen.getByRole("button", { name: String(pageNumber) }));
 }
 
 async function confirmDeleteInForm() {
@@ -294,7 +295,7 @@ describe("TransactionsPage", () => {
     render(<TransactionsPage />, { wrapper });
 
     expect(await screen.findByText("Продукты")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Расход" })).toHaveAttribute("aria-selected", "true");
+    expect(within(operationTabs()).getByRole("radio", { name: "Расход" })).toBeChecked();
     expect(requestsTo(api, TOPUPS_PATH)).toHaveLength(0);
   });
 
@@ -347,6 +348,52 @@ describe("TransactionsPage", () => {
 
     expect(within(dropdown).getByText("Зарплата")).toBeInTheDocument();
     expect(within(dropdown).queryByText("Продукты")).not.toBeInTheDocument();
+  });
+
+  it("пагинация каждой вкладки сохраняется независимо при переключении", async () => {
+    const { api, wrapper } = setup(defaultHandler({ total: 40 }));
+    render(<TransactionsPage />, { wrapper });
+    await screen.findByText("Зарплата");
+
+    await goToPage(2);
+    await waitFor(() =>
+      expect(requestsTo(api, TOPUPS_PATH).at(-1)).toMatchObject({
+        query: { offset: DEFAULT_PAGE_SIZE },
+      }),
+    );
+
+    await openTab("Расход");
+    await screen.findByText("Продукты");
+    expect(requestsTo(api, EXPENSES_PATH).at(-1)).toMatchObject({
+      query: { offset: 0 },
+    });
+
+    await openTab("Пополнение");
+    await screen.findByText("Зарплата");
+    expect(requestsTo(api, TOPUPS_PATH).at(-1)).toMatchObject({
+      query: { offset: DEFAULT_PAGE_SIZE },
+    });
+  });
+
+  it("в обычном режиме разносит кнопки выбора влево и добавления вправо", async () => {
+    const { wrapper } = setup(defaultHandler(), "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    await screen.findByText("Продукты");
+
+    const selectButton = screen.getByRole("button", { name: "Выбрать операции" });
+    const addButton = screen.getByRole("button", { name: "Добавить" });
+    expect(selectButton.compareDocumentPosition(addButton)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(addButton.parentElement).toHaveStyle({ marginInlineStart: "auto" });
+  });
+
+  it("при отсутствии выбираемых операций скрывает кнопку выбора и прижимает кнопку добавления вправо", async () => {
+    const { wrapper } = setup(defaultHandler({ expenses: [] }), "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    await screen.findByText("Расходов пока нет");
+
+    expect(screen.queryByRole("button", { name: "Выбрать операции" })).not.toBeInTheDocument();
+    const addButton = screen.getByRole("button", { name: "Добавить" });
+    expect(addButton.parentElement).toHaveStyle({ marginInlineStart: "auto" });
   });
 
   it("фильтры вкладки сохраняются при переключении вкладок", async () => {
@@ -456,10 +503,12 @@ describe("TransactionsPage", () => {
     await screen.findByText("Зарплата");
 
     expect(screen.queryByText("Переводы")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Расход",
-      "Пополнение",
-    ]);
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(
+      within(operationTabs())
+        .getAllByRole("radio")
+        .map((tab) => tab.closest("label")?.textContent),
+    ).toEqual(["Расход", "Пополнение"]);
   });
 
   it("устаревший tab=transfer открывает расход", async () => {
@@ -467,7 +516,7 @@ describe("TransactionsPage", () => {
     render(<TransactionsPage />, { wrapper });
 
     expect(await screen.findByText("Продукты")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Расход" })).toHaveAttribute("aria-selected", "true");
+    expect(within(operationTabs()).getByRole("radio", { name: "Расход" })).toBeChecked();
   });
 
   it("пустая вкладка «Пополнение» показывает EmptyState, действие открывает форму пополнения", async () => {
@@ -774,7 +823,7 @@ it("открывает связанный расход из списка авт�
   expect(within(link).getAllByText("36.00 USD")).toHaveLength(1);
   await userEvent.click(link);
   expect(await screen.findByRole("dialog", { name: "Редактировать расход" })).toBeInTheDocument();
-  expect(screen.getByRole("tab", { name: "Расход" })).toHaveAttribute("aria-selected", "true");
+  expect(within(operationTabs()).getByRole("radio", { name: "Расход" })).toBeChecked();
   expect(api.requests.find((request) => request.path === `${EXPENSES_PATH}/linked`)).toBeTruthy();
 });
 
@@ -970,7 +1019,15 @@ describe("Распознавание расходов", () => {
     const form = await openAiForm();
     expect(form.queryByLabelText("Дата")).not.toBeInTheDocument();
     expect(form.queryByLabelText("Комментарий для ИИ")).not.toBeInTheDocument();
-    await fillAiForm(form);
+    await userEvent.click(form.getByRole("combobox", { name: "Кошелёк" }));
+    expect(await screen.findByText("Наличные (USD)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Создать кошелёк" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Подключить существующий кошелёк" }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByText("Наличные (USD)"));
+    await userEvent.upload(form.getByLabelText("Фотографии чеков"), photo());
+    await form.findByRole("button", { name: "Удалить фото 1" });
     expect(form.getByLabelText("Сумма списания (USD)")).toBeInTheDocument();
     expect(form.getByRole("button", { name: "Распознать" })).toBeEnabled();
   });
@@ -987,6 +1044,10 @@ describe("Распознавание расходов", () => {
     const options = await screen.findByRole("button", { name: AI_BUTTON });
     const add = screen.getByRole("button", { name: "Добавить" });
     expect(add.parentElement).toBe(options.parentElement);
+    expect(add).toHaveClass("ant-btn-primary");
+    expect(options).toHaveClass("ant-btn-default");
+    expect(options).not.toHaveClass("ant-btn-primary");
+    expect(options).toHaveAttribute("aria-haspopup", "menu");
     await userEvent.click(add);
     expect(await screen.findByRole("dialog", { name: "Создать расход" })).toBeInTheDocument();
   });

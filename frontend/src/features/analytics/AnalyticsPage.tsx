@@ -1,9 +1,7 @@
-import { Checkbox, Flex, Segmented, Typography } from "antd";
+import { Checkbox, Flex, Typography } from "antd";
 import { useState } from "react";
+import { type DateRange, DateRangeFilter, PageTabs, toLocalDateTime } from "@/shared/ui";
 import { ANALYTICS_MODES, DEFAULT_ANALYTICS_MODE } from "./analyticsModes";
-import { type DateRange } from "./dateRangePresets";
-import { DateRangeFilter } from "./DateRangeFilter";
-import { toLocalDateTime } from "@/shared/ui";
 
 export function AnalyticsPage() {
   const [modeKey, setModeKey] = useState(DEFAULT_ANALYTICS_MODE.key);
@@ -16,12 +14,11 @@ export function AnalyticsPage() {
       <Typography.Title level={3} style={{ margin: 0 }}>
         Аналитика
       </Typography.Title>
-      <Segmented
-        aria-label="Режим"
+      <PageTabs
+        ariaLabel="Режим"
         options={ANALYTICS_MODES.map((item) => ({ label: item.label, value: item.key }))}
         value={modeKey}
         onChange={setModeKey}
-        block
       />
       <DateRangeFilter value={dateRange} onChange={setDateRange} />
       <Checkbox

@@ -502,4 +502,18 @@ describe("TopupForm: вложения", () => {
     const putRequest = api.requests.find((r) => r.method === "PUT");
     expect(putRequest?.body).toMatchObject({ file_ids: [] });
   });
+
+  it("показывает в списке кошельков только кошельки воркспейса без кнопок создания и подключения", async () => {
+    const { wrapper } = setup(() => TOPUP);
+    render(<TopupForm open onClose={vi.fn()} />, { wrapper });
+
+    await userEvent.click(formControl("Кошелёк"));
+
+    expect(await screen.findByText("Основной")).toBeInTheDocument();
+    expect(screen.getByText("Карта")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Создать кошелёк" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Подключить существующий кошелёк" }),
+    ).not.toBeInTheDocument();
+  });
 });

@@ -1,4 +1,4 @@
-import { Button, Card, Flex, Popconfirm, Tag, theme, Tooltip } from "antd";
+import { Button, Card, Flex, Popconfirm, Tag, theme, Tooltip, Typography } from "antd";
 import { type ReactNode, useState } from "react";
 import { Icon, useCurrencies } from "@/shared/ui";
 import { useCurrentWorkspaceId } from "./WorkspaceContext";
@@ -101,22 +101,35 @@ export function WorkspacesSection({ actions }: { actions?: ReactNode }) {
   const workspaces = workspacesQuery.data ?? [];
 
   return (
-    <Flex vertical gap={12}>
-      <Flex vertical gap={8}>
-        {workspaces.map((workspace) => (
-          <WorkspaceRow
-            key={workspace.id}
-            workspace={workspace}
-            isCurrent={workspace.id === currentWorkspaceId}
-            onEdit={openEdit}
-          />
-        ))}
+    <Card
+      title={
+        <Typography.Title level={4} style={{ margin: 0 }}>
+          Воркспейсы
+        </Typography.Title>
+      }
+      extra={
+        <Button
+          aria-label="Создать воркспейс"
+          title="Создать воркспейс"
+          icon={<Icon name="plus" />}
+          onClick={openCreate}
+        />
+      }
+    >
+      <Flex vertical gap={12}>
+        <Flex vertical gap={8}>
+          {workspaces.map((workspace) => (
+            <WorkspaceRow
+              key={workspace.id}
+              workspace={workspace}
+              isCurrent={workspace.id === currentWorkspaceId}
+              onEdit={openEdit}
+            />
+          ))}
+        </Flex>
+        {actions ? <div className={styles.actions}>{actions}</div> : null}
+        <WorkspaceForm open={formState.open} workspace={formState.workspace} onClose={closeForm} />
       </Flex>
-      <div className={styles.actions}>
-        <Button onClick={openCreate}>Создать воркспейс</Button>
-        {actions}
-      </div>
-      <WorkspaceForm open={formState.open} workspace={formState.workspace} onClose={closeForm} />
-    </Flex>
+    </Card>
   );
 }

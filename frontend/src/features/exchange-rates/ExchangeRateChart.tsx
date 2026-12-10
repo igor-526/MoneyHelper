@@ -9,7 +9,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { ExchangeRatePoint } from "./Analytics";
+import type { ExchangeRatePoint } from "./useExchangeRateHistory";
 
 interface WalletRateSeries {
   id: string;

@@ -7,7 +7,6 @@ import { useSession } from "@/features/auth/session";
 import { RequireAuth } from "@/features/auth/RequireAuth";
 import { CategoriesPage } from "@/features/categories/CategoriesPage";
 import { ExchangeRatesPage } from "@/features/exchange-rates/ExchangeRatesPage";
-import { FixedRatesPage } from "@/features/fixed-rates/FixedRatesPage";
 import { SettingsPage } from "@/features/settings/SettingsPage";
 import { ExpenseDraftProvider } from "@/features/transactions/ai/ExpenseDraftProvider";
 import { TransactionsPage } from "@/features/transactions/TransactionsPage";
@@ -52,7 +51,10 @@ export const routes: RouteObject[] = [
       { path: "transactions", element: <TransactionsPage /> },
       { path: "analytics", element: <AnalyticsPage /> },
       { path: "exchange-rates", element: <ExchangeRatesPage /> },
-      { path: "exchange-rates/fixed-rates", element: <FixedRatesPage /> },
+      {
+        path: "exchange-rates/fixed-rates",
+        element: <Navigate to="/exchange-rates?tab=fixed-rates" replace />,
+      },
       { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],

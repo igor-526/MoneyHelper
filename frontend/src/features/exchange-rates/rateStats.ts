@@ -1,5 +1,5 @@
-import { formatStatisticUnits } from "./formatStatistic";
-import type { ExchangeRatePoint } from "./Analytics";
+import { formatStatisticUnits } from "@/shared/lib/formatStatistic";
+import type { ExchangeRatePoint } from "./useExchangeRateHistory";
 
 const RATE_SCALE = 10;
 const RATE_FACTOR = 10n ** BigInt(RATE_SCALE);

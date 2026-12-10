@@ -4,7 +4,6 @@ import type { Category } from "@/features/categories/Category";
 import { categoryOptions } from "@/features/categories/categoryTree";
 import { useUploadFile } from "@/features/files/useUploadFile";
 import type { Wallet } from "@/features/wallets/Wallet";
-import { WalletSelect } from "@/features/wallets/WalletSelect";
 import { resolveErrorMessage, toApiError } from "@/shared/errors";
 import { type Currency, MoneyInput, useToast } from "@/shared/ui";
 import { isDefinitiveSubmissionError, useCreateExpenseJob } from "./aiExpenseApi";
@@ -150,7 +149,7 @@ export function AiExpenseImport({
       <Flex vertical gap={16}>
         <Form layout="vertical" disabled={uploading}>
           <Form.Item label="Кошелёк">
-            <WalletSelect
+            <Select
               aria-label="Кошелёк"
               value={walletId}
               options={wallets.map(({ id, name, currency_id }) => {

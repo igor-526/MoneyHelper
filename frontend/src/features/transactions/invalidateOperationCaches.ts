@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { exchangeRateHistoryQueryKey } from "@/features/analytics/useExchangeRateHistory";
+import { exchangeRateHistoryQueryKey } from "@/features/exchange-rates/useExchangeRateHistory";
 import { analyticsQueryKey } from "@/features/analytics/useAnalytics";
 import { exchangeRatesQueryKey } from "@/features/exchange-rates/useExchangeRates";
 import { walletRatesQueryKey } from "@/features/wallets/useWalletRates";

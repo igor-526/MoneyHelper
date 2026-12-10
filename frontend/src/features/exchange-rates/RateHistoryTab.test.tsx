@@ -1,9 +1,11 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import dayjs from "dayjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { CurrencySources } from "@/features/exchange-rates/useExchangeRates";
 import type * as SharedUi from "@/shared/ui";
-import { RateMode } from "./RateMode";
+import type { DateRangeQuery } from "@/shared/ui";
+import { RateHistoryTab } from "./RateHistoryTab";
+import type { CurrencySources } from "./useExchangeRates";
 
 const state = vi.hoisted(() => ({
   workspaceId: "test-workspace",
@@ -26,7 +28,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@/features/workspaces/WorkspaceContext", () => ({
   useCurrentWorkspaceId: () => state.workspaceId,
 }));
-vi.mock("@/features/exchange-rates/useExchangeRates", () => ({
+vi.mock("./useExchangeRates", () => ({
   useExchangeRates: () => ({
     data: { workspace_currency: state.workspaceCurrency, currencies: state.groups },
     isPending: false,
@@ -37,8 +39,8 @@ vi.mock("@/shared/ui", async (importOriginal) => ({
   useCurrencies: () => ({ data: state.currencies, isPending: false }),
 }));
 vi.mock("./useExchangeRateHistory", () => ({
-  useExchangeRateHistory: (base: string, _range: unknown, walletId: string) => {
-    state.requestedPair(base, walletId);
+  useExchangeRateHistory: (base: string, range: DateRangeQuery, walletId: string) => {
+    state.requestedPair(base, walletId, range);
     return {
       data: {
         base_currency_id: base,
@@ -51,7 +53,7 @@ vi.mock("./useExchangeRateHistory", () => ({
   },
 }));
 
-describe("RateMode", () => {
+describe("RateHistoryTab", () => {
   beforeEach(() => {
     state.workspaceId = "test-workspace";
     state.workspaceCurrency = { id: "rub", code: "RUB" };
@@ -87,8 +89,9 @@ describe("RateMode", () => {
       "wallet-cny": [{ date: "2026-01-01", rate: "9" }],
       "wallet-upay": [{ date: "2026-01-03", rate: "20" }],
     };
-    render(<RateMode range={{}} />);
+    render(<RateHistoryTab />);
 
+    expect(screen.getByText("Весь период")).toBeInTheDocument();
     expect(screen.getByText("CNY — Юань")).toBeInTheDocument();
     expect(screen.getByLabelText("Кошельки на графике")).toHaveTextContent("CNYUPay");
     expect(screen.queryByText("Кошелёк без наблюдений")).not.toBeInTheDocument();
@@ -105,10 +108,35 @@ describe("RateMode", () => {
     );
   });
 
+  it("передаёт выбранный период и флаг исключённых операций", async () => {
+    render(<RateHistoryTab />);
+    expect(screen.getByText("Весь период")).toBeInTheDocument();
+
+    const toggle = screen.getByRole("checkbox", {
+      name: "Включать операции «Не участвует в аналитике»",
+    });
+    expect(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    expect(state.requestedPair).toHaveBeenLastCalledWith(
+      "cny",
+      undefined,
+      expect.objectContaining({ includeExcluded: true }),
+    );
+
+    const today = dayjs().format("YYYY-MM-DD");
+    await userEvent.click(screen.getByRole("button", { name: "Сегодня" }));
+    expect(screen.getByText("Выбранный период")).toBeInTheDocument();
+    expect(state.requestedPair).toHaveBeenLastCalledWith("cny", undefined, {
+      includeExcluded: true,
+      dateFrom: `${today}T00:00:00`,
+      dateTo: `${today}T23:59:59`,
+    });
+  });
+
   it("показывает пустое состояние без нерублёвых валют", () => {
     state.groups = [];
 
-    render(<RateMode range={{}} />);
+    render(<RateHistoryTab />);
 
     expect(screen.getByText("Нет валют для расчёта курса к RUB")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Валюта курса" })).not.toBeInTheDocument();
@@ -117,7 +145,7 @@ describe("RateMode", () => {
   it("не показывает график и агрегаты без точек", () => {
     state.points = [];
 
-    render(<RateMode range={{}} />);
+    render(<RateHistoryTab />);
 
     expect(screen.getByText("Нет данных о курсе за выбранный период")).toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Статистика курса" })).not.toBeInTheDocument();
@@ -131,18 +159,30 @@ describe("RateMode", () => {
         wallets: [{ id: "wallet-vnd", name: "Кошелёк в VND", rate: null }],
       },
     ];
-    const { rerender } = render(<RateMode range={{}} />);
-    expect(state.requestedPair).toHaveBeenLastCalledWith("vnd", undefined);
+    const { rerender } = render(<RateHistoryTab />);
+    expect(state.requestedPair).toHaveBeenLastCalledWith(
+      "vnd",
+      undefined,
+      expect.objectContaining({ includeExcluded: false }),
+    );
     expect(screen.getByRole("img", { name: "График курса VND к CNY" })).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Валюта котировки" })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("combobox", { name: "Кошелёк" }));
     await userEvent.click(await screen.findByText("Кошелёк в VND"));
-    expect(state.requestedPair).toHaveBeenLastCalledWith("vnd", "wallet-vnd");
+    expect(state.requestedPair).toHaveBeenLastCalledWith(
+      "vnd",
+      "wallet-vnd",
+      expect.objectContaining({ includeExcluded: false }),
+    );
 
     state.workspaceId = "other-workspace";
-    rerender(<RateMode range={{}} />);
-    expect(state.requestedPair).toHaveBeenLastCalledWith("vnd", undefined);
+    rerender(<RateHistoryTab />);
+    expect(state.requestedPair).toHaveBeenLastCalledWith(
+      "vnd",
+      undefined,
+      expect.objectContaining({ includeExcluded: false }),
+    );
     expect(screen.getByRole("img", { name: "График курса VND к CNY" })).toBeInTheDocument();
   });
 });

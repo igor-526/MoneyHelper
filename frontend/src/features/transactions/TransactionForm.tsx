@@ -1,5 +1,4 @@
-import { Button, Checkbox, Drawer, Form, Input, Modal } from "antd";
-import { WalletSelect } from "@/features/wallets/WalletSelect";
+import { Button, Checkbox, Drawer, Form, Input, Modal, Select } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useState } from "react";
 import { CategorySelect } from "@/features/categories/CategorySelect";
@@ -160,7 +159,7 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
         label="Кошелёк"
         rules={[{ required: true, message: "Выберите кошелёк" }]}
       >
-        <WalletSelect
+        <Select
           options={wallets.map((wallet) => ({ value: wallet.id, label: wallet.name }))}
           onChange={() => form.setFieldValue("auto_topup_amount", undefined)}
         />

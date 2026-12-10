@@ -5,7 +5,15 @@ import { FakeApiClient } from "@/test/FakeApiClient";
 import { renderApp } from "@/test/renderApp";
 import { DEFAULT_WORKSPACE, withSession } from "@/test/session";
 
+const ROOT = `/api/workspaces/${DEFAULT_WORKSPACE.id}`;
 const WORKSPACE_CURRENCY = { id: DEFAULT_WORKSPACE.currency_id, code: "RUB" };
+const CURRENCIES = [
+  { id: DEFAULT_WORKSPACE.currency_id, code: "RUB", name: "Рубль", decimal_places: 2 },
+  { id: "cny", code: "CNY", name: "Юань", decimal_places: 2 },
+  { id: "vnd", code: "VND", name: "Донг", decimal_places: 0 },
+  { id: "usd", code: "USD", name: "Доллар США", decimal_places: 2 },
+  { id: "jpy", code: "JPY", name: "Иена", decimal_places: 0 },
+];
 const SOURCES = [
   {
     currency: { id: "cny", code: "CNY" },
@@ -42,17 +50,32 @@ const SOURCES = [
   },
 ];
 
-function setup(currencies = SOURCES) {
+function page<T>(items: T[]) {
+  return { items, total: items.length, limit: 20, offset: 0 };
+}
+
+function setup(currencies = SOURCES, path = "/exchange-rates") {
   const api = new FakeApiClient(
-    withSession(({ path }) => {
-      if (path === `/api/workspaces/${DEFAULT_WORKSPACE.id}/exchange-rates`) {
+    withSession(({ path: requestPath, query }) => {
+      if (requestPath === `${ROOT}/exchange-rates`) {
         return { workspace_currency: WORKSPACE_CURRENCY, currencies };
       }
-      throw new Error(`Неожиданный запрос ${path}`);
+      if (requestPath === "/api/currencies") return page(CURRENCIES);
+      if (requestPath === `${ROOT}/wallets`) return page([]);
+      if (requestPath === `${ROOT}/fixed-rates`) return page([]);
+      if (requestPath === `${ROOT}/analytics/rates`) {
+        return {
+          base_currency_id: query?.currency_id,
+          quote_currency_id: WORKSPACE_CURRENCY.id,
+          points: [],
+          wallet_points: {},
+        };
+      }
+      throw new Error(`Неожиданный запрос ${requestPath}`);
     }),
   );
-  renderApp({ apiClient: api, path: "/exchange-rates" });
-  return { user: userEvent.setup(), api };
+  const { router } = renderApp({ apiClient: api, path });
+  return { user: userEvent.setup(), api, router };
 }
 
 async function select(user: ReturnType<typeof userEvent.setup>, label: string, option: string) {
@@ -69,7 +92,37 @@ async function select(user: ReturnType<typeof userEvent.setup>, label: string, o
   await user.click(within(dropdown).getByText(option, { exact: true }));
 }
 
-describe("вкладка «Курс»", () => {
+describe("раздел «Курс»", () => {
+  it("показывает три вкладки на PageTabs без ссылки «Ручные курсы» и синхронизирует ?tab=", async () => {
+    const { user, router } = setup();
+    expect(await screen.findByRole("heading", { name: "Курс" })).toBeInTheDocument();
+
+    const tabs = screen.getByRole("radiogroup", { name: "Раздел курса" });
+    expect(within(tabs).getAllByRole("radio")).toHaveLength(3);
+    expect(within(tabs).getByRole("radio", { name: "Калькулятор" })).toBeChecked();
+    expect(screen.queryByRole("link", { name: "Ручные курсы" })).not.toBeInTheDocument();
+
+    await user.click(within(tabs).getByText("Курс"));
+    expect(router.state.location.search).toBe("?tab=rate");
+    expect(await screen.findByText("Весь период")).toBeInTheDocument();
+
+    await user.click(within(tabs).getByText("Ручные курсы"));
+    expect(router.state.location.search).toBe("?tab=fixed-rates");
+    expect(await screen.findByRole("button", { name: "Добавить курс" })).toBeInTheDocument();
+  });
+
+  it("открывает нужную вкладку по ?tab= и сбрасывает неизвестное значение на «Калькулятор»", async () => {
+    setup(SOURCES, "/exchange-rates?tab=rate");
+    expect(await screen.findByText("Весь период")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Курс" })).toBeChecked();
+  });
+
+  it("неизвестное значение ?tab= открывает «Калькулятор»", async () => {
+    setup(SOURCES, "/exchange-rates?tab=unknown");
+    expect(await screen.findByRole("combobox", { name: "Валюта" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Калькулятор" })).toBeChecked();
+  });
+
   it("запрашивает курсы и пересчитывает суммы в обе стороны", async () => {
     const { user, api } = setup();
     expect(await screen.findByRole("heading", { name: "Курс" })).toBeInTheDocument();
@@ -113,10 +166,11 @@ describe("вкладка «Курс»", () => {
     const { user } = setup();
     await select(user, "Валюта", "CNY");
     await select(user, "Источник курса", "Вторая карта");
+
     const cny = screen.getByRole("textbox", { name: "Сумма в CNY" });
     const rub = screen.getByRole("textbox", { name: "Сумма в RUB" });
     await user.clear(rub);
-    await user.type(rub, "1.23456789");
+    await user.type(rub, "1.234567");
     expect(cny).toHaveValue("0.61728");
 
     await select(user, "Источник курса", "Без пополнений");

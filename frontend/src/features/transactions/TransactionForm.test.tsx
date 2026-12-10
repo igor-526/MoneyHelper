@@ -547,4 +547,18 @@ describe("TransactionForm: вложения", () => {
     const putRequest = api.requests.find((r) => r.method === "PUT");
     expect(putRequest?.body).toMatchObject({ file_ids: ["file-1"] });
   });
+
+  it("показывает в списке кошельков только кошельки воркспейса без кнопок создания и подключения", async () => {
+    const { wrapper } = setup(() => TRANSACTION);
+    render(<TransactionForm open onClose={vi.fn()} />, { wrapper });
+
+    await userEvent.click(formControl("Кошелёк"));
+
+    expect(await screen.findByText("Наличные")).toBeInTheDocument();
+    expect(screen.getByText("Карта")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Создать кошелёк" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Подключить существующий кошелёк" }),
+    ).not.toBeInTheDocument();
+  });
 });

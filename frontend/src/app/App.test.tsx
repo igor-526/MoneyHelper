@@ -47,10 +47,12 @@ describe("маршруты", () => {
     expect(await screen.findByRole("heading", { name: "Настройки" })).toBeInTheDocument();
   });
 
-  it("пункт «Кошельки» виден авторизованному пользователю и ведёт на /wallets", async () => {
-    renderApp({ apiClient: new FakeApiClient(withSession(withWallets)) });
+  it("кнопка «Кошельки» в настройках ведёт на /wallets, а в основной навигации её нет", async () => {
+    renderApp({ apiClient: new FakeApiClient(withSession(withWallets)), path: "/settings" });
     const nav = await screen.findByRole("navigation", { name: "Основная навигация" });
-    await userEvent.click(within(nav).getByRole("link", { name: /Кошельки/ }));
+    expect(within(nav).queryByRole("link", { name: /Кошельки/ })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Кошельки" }));
     expect(await screen.findByText("Кошельков пока нет")).toBeInTheDocument();
   });
 

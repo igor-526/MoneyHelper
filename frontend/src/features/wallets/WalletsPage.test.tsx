@@ -49,6 +49,9 @@ const WALLETS = [
 function setup(handler: FakeHandler) {
   const api = new FakeApiClient((request) => {
     if (request.path === "/api/currencies") return CURRENCIES_PAGE;
+    if (request.path === `/api/workspaces/${TEST_WORKSPACE_ID}/wallets/available`) {
+      return walletsPage([]);
+    }
     return handler(request);
   });
   const toast = createToastSpy();
@@ -66,25 +69,55 @@ function setup(handler: FakeHandler) {
 }
 
 describe("WalletsPage", () => {
-  it("загрузка и рендер списка карточек с одним чипом валюты", async () => {
+  it("загрузка и рендер заголовка, сдвоенной кнопки и карточек с одним чипом валюты", async () => {
     const { wrapper } = setup(() => walletsPage(WALLETS));
     render(<WalletsPage />, { wrapper });
 
     expect(await screen.findByText("Наличные")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Кошельки" })).toBeInTheDocument();
     expect(screen.getByText("Карта")).toBeInTheDocument();
     expect(screen.getAllByText("USD")).toHaveLength(1);
     expect(screen.getAllByText("RUB")).toHaveLength(1);
+
+    const createButtons = screen.getAllByRole("button", { name: "Создать кошелёк" });
+    expect(createButtons).toHaveLength(1);
+    expect(createButtons[0]).toHaveClass("ant-btn-primary");
+
+    const menuButton = screen.getByRole("button", { name: "Дополнительные действия" });
+    expect(menuButton).toHaveClass("ant-btn-default");
+    expect(menuButton).not.toHaveClass("ant-btn-primary");
+    expect(menuButton).toHaveAttribute("aria-haspopup", "menu");
+    expect(
+      screen.queryByRole("button", { name: "Подключить существующий кошелёк" }),
+    ).not.toBeInTheDocument();
   });
 
-  it("пустой список показывает EmptyState, кнопка действия открывает форму создания", async () => {
+  it("пустой список сохраняет заголовок и сдвоенную кнопку без дублирующих кнопок в EmptyState", async () => {
     const { wrapper } = setup(() => walletsPage([]));
     render(<WalletsPage />, { wrapper });
 
     expect(await screen.findByText("Кошельков пока нет")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Кошельки" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Создать кошелёк" })).toHaveLength(1);
+    expect(
+      screen.queryByRole("button", { name: "Подключить существующий кошелёк" }),
+    ).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Создать кошелёк" }));
-
     expect(await screen.findByLabelText("Название")).toHaveValue("");
+  });
+
+  it("выпадающее меню сдвоенной кнопки открывает форму подключения существующего кошелька", async () => {
+    const { wrapper } = setup(() => walletsPage([]));
+    render(<WalletsPage />, { wrapper });
+    await screen.findByText("Кошельков пока нет");
+
+    await userEvent.click(screen.getByRole("button", { name: "Дополнительные действия" }));
+    await userEvent.click(await screen.findByText("Подключить существующий кошелёк"));
+
+    expect(
+      await screen.findByRole("dialog", { name: "Подключить существующий кошелёк" }),
+    ).toBeInTheDocument();
   });
 
   it("кнопка «Создать кошелёк» и «Редактировать» карточки открывают форму с ожидаемыми пропами", async () => {
@@ -94,7 +127,6 @@ describe("WalletsPage", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Создать кошелёк" }));
     expect(await screen.findByLabelText("Название")).toHaveValue("");
-    // Закрываем, чтобы не открыть форму поверх формы.
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
@@ -104,7 +136,6 @@ describe("WalletsPage", () => {
   });
 
   it("ошибка загрузки показывает toast (общий обработчик)", async () => {
-    // kind не из RETRYABLE_KINDS — ошибка наступает сразу, без ожидания retryDelay.
     const { toast, wrapper } = setup(() => {
       throw new ApiError({ kind: "not_found", status: 404, detail: "Не найдено" });
     });

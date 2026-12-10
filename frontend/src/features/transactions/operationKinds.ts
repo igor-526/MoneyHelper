@@ -46,17 +46,23 @@ export const EXPENSE_KIND: TransactionKind = {
   Form: TransactionForm,
 };
 
+export interface OperationPanelProps {
+  filters: OperationFiltersState;
+  page: number;
+  onPageChange: (page: number) => void;
+}
+
 /** Вид операции — одна вкладка страницы «Операции». Новый вид — новая строка таблицы `OPERATION_KINDS`. */
 export interface OperationKind {
   key: string;
   label: string;
   categoryType: CategoryType;
-  Panel: ComponentType<{ filters: OperationFiltersState }>;
+  Panel: ComponentType<OperationPanelProps>;
 }
 
 function transactionPanel(kind: TransactionKind): OperationKind["Panel"] {
-  return function TransactionPanel({ filters }) {
-    return createElement(OperationsTab, { kind, filters });
+  return function TransactionPanel({ filters, page, onPageChange }) {
+    return createElement(OperationsTab, { kind, filters, page, onPageChange });
   };
 }
 

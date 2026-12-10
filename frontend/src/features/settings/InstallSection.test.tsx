@@ -12,7 +12,7 @@ vi.mock("@/shared/pwa/installPrompt", () => ({
   useInstallPrompt: () => state.value,
 }));
 
-import { InstallSection } from "./InstallSection";
+import { hasInstallUi, InstallSection } from "./InstallSection";
 
 function renderSection(overrides: Partial<typeof state.value>) {
   state.value = {
@@ -30,6 +30,18 @@ function renderSection(overrides: Partial<typeof state.value>) {
 }
 
 afterEach(() => setMedia("(display-mode: standalone)", false));
+
+describe("hasInstallUi", () => {
+  it("истинно при доступной установке или на iOS вне standalone", () => {
+    expect(hasInstallUi({ isStandalone: false, canInstall: true, isIos: false })).toBe(true);
+    expect(hasInstallUi({ isStandalone: false, canInstall: false, isIos: true })).toBe(true);
+  });
+
+  it("ложно в standalone и когда установка недоступна", () => {
+    expect(hasInstallUi({ isStandalone: true, canInstall: true, isIos: true })).toBe(false);
+    expect(hasInstallUi({ isStandalone: false, canInstall: false, isIos: false })).toBe(false);
+  });
+});
 
 describe("InstallSection", () => {
   it("показывает кнопку установки, когда установка доступна", async () => {

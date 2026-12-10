@@ -26,13 +26,12 @@ describe("адаптивный layout", () => {
     expect(navItems.length).toBeLessThanOrEqual(5);
   });
 
-  it("навигация: «Операции», «Кошельки», «Аналитика», «Курс», «Настройки», без «Главная»", async () => {
+  it("навигация: ровно четыре пункта «Операции», «Курс», «Аналитика», «Настройки»", async () => {
     const { navItems } = await import("../navItems");
     expect(navItems.map((item) => item.label)).toEqual([
       "Операции",
-      "Кошельки",
-      "Аналитика",
       "Курс",
+      "Аналитика",
       "Настройки",
     ]);
   });
@@ -40,19 +39,14 @@ describe("адаптивный layout", () => {
   it.each([
     ["на телефоне", true],
     ["на широком экране", false],
-  ])("%s в навигации нет пункта «Главная»", async (_name, mobile) => {
+  ])("%s в навигации нет пунктов «Главная» и «Кошельки»", async (_name, mobile) => {
     renderApp({ apiClient: api(), mobile });
     await screen.findByTestId(mobile ? "mobile-shell" : "desktop-shell");
     expect(screen.queryByText("Главная")).not.toBeInTheDocument();
-    for (const label of ["Кошельки", "Операции", "Аналитика", "Курс", "Настройки"]) {
+    expect(screen.queryByRole("link", { name: /Кошельки/ })).not.toBeInTheDocument();
+    for (const label of ["Операции", "Курс", "Аналитика", "Настройки"]) {
       expect(screen.getByRole("link", { name: new RegExp(label) })).toBeInTheDocument();
     }
-  });
-
-  it("пункт «Операции» расположен перед «Кошельки»", async () => {
-    const { navItems } = await import("../navItems");
-    const labels = navItems.map((item) => item.label);
-    expect(labels.indexOf("Операции")).toBe(labels.indexOf("Кошельки") - 1);
   });
 
   it("контент на телефоне лежит в main, отдельном от фиксированной панели", async () => {
@@ -72,6 +66,11 @@ describe("адаптивный layout", () => {
     expect(await screen.findByRole("heading", { name: "Операции" })).toBeInTheDocument();
   });
 
+  it("переход на /wallets рендерит раздел кошельков", async () => {
+    renderApp({ apiClient: api(), path: "/wallets" });
+    expect(await screen.findByRole("heading", { name: "Кошельки" })).toBeInTheDocument();
+  });
+
   it("отдельный пункт навигации, ведущий на /transfers, отсутствует", async () => {
     const { navItems } = await import("../navItems");
     expect(navItems.some((item) => item.path === "/transfers")).toBe(false);
@@ -82,11 +81,12 @@ describe("адаптивный layout", () => {
     expect(await screen.findByText("Страница не найдена")).toBeInTheDocument();
   });
 
-  it("пункт «Курс» расположен между «Аналитикой» и «Настройками»", async () => {
+  it("пункт «Курс» расположен между «Операциями» и «Аналитикой», а «Аналитика» — перед «Настройками»", async () => {
     const { navItems } = await import("../navItems");
     const labels = navItems.map((item) => item.label);
-    expect(labels.indexOf("Курс")).toBe(labels.indexOf("Аналитика") + 1);
-    expect(labels.indexOf("Настройки")).toBe(labels.indexOf("Курс") + 1);
+    expect(labels.indexOf("Курс")).toBe(labels.indexOf("Операции") + 1);
+    expect(labels.indexOf("Аналитика")).toBe(labels.indexOf("Курс") + 1);
+    expect(labels.indexOf("Настройки")).toBe(labels.indexOf("Аналитика") + 1);
   });
 
   it("пункт «Аналитика» активен на /analytics", async () => {
@@ -97,5 +97,14 @@ describe("адаптивный layout", () => {
   it("переход на /analytics рендерит раздел аналитики", async () => {
     renderApp({ apiClient: api(), path: "/analytics" });
     expect(await screen.findByRole("heading", { name: "Аналитика" })).toBeInTheDocument();
+  });
+
+  it("перенаправляет /exchange-rates/fixed-rates на /exchange-rates?tab=fixed-rates с заменой истории", async () => {
+    const { router } = renderApp({ apiClient: api(), path: "/exchange-rates/fixed-rates" });
+
+    expect(await screen.findByRole("heading", { name: "Курс" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/exchange-rates");
+    expect(router.state.location.search).toBe("?tab=fixed-rates");
+    expect(screen.getByRole("radio", { name: "Ручные курсы" })).toBeChecked();
   });
 });

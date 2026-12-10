@@ -147,24 +147,23 @@ function categoryNames() {
 }
 
 describe("AnalyticsPage", () => {
+  it("отображает ровно два режима на PageTabs без вкладки «Курс»", async () => {
+    const { wrapper } = setup(() => analyticsResult(BUCKETS));
+    render(<AnalyticsPage />, { wrapper });
+    await screen.findByText("По всем категориям");
+
+    const modeTabs = screen.getByRole("radiogroup", { name: "Режим" });
+    const radios = within(modeTabs).getAllByRole("radio");
+    expect(radios).toHaveLength(2);
+    expect(within(modeTabs).getByRole("radio", { name: "Категории" })).toBeChecked();
+    expect(within(modeTabs).getByRole("radio", { name: "Трата" })).not.toBeChecked();
+    expect(screen.queryByRole("radio", { name: "Курс" })).not.toBeInTheDocument();
+  });
+
   it("переключатель включает исключённые операции во всех режимах", async () => {
-    const { api, wrapper } = setup((request) => {
-      if (request.path.endsWith("/exchange-rates")) {
-        return {
-          workspace_currency: CURRENCIES[1],
-          currencies: [{ currency: CURRENCIES[2], wallets: [{ ...WALLETS[2], rate: null }] }],
-        };
-      }
-      if (request.path.endsWith("/rates")) {
-        return {
-          base_currency_id: "cur3",
-          quote_currency_id: "cur2",
-          points: [],
-          wallet_points: {},
-        };
-      }
-      return analyticsResult(request.query?.group_by === "day" ? [] : BUCKETS);
-    });
+    const { api, wrapper } = setup((request) =>
+      analyticsResult(request.query?.group_by === "day" ? [] : BUCKETS),
+    );
     render(<AnalyticsPage />, { wrapper });
     await screen.findByText("По всем категориям");
     const toggle = screen.getByRole("checkbox", {
@@ -173,19 +172,14 @@ describe("AnalyticsPage", () => {
     expect(toggle).not.toBeChecked();
     await userEvent.click(toggle);
     await waitFor(() => expect(analyticsRequests(api).at(-1)?.query?.include_excluded).toBe(true));
-    await userEvent.click(screen.getByText("Трата", { exact: true }));
+    await userEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Режим" })).getByText("Трата"),
+    );
     await waitFor(() =>
       expect(analyticsRequests(api).at(-1)?.query).toMatchObject({
         group_by: "day",
         include_excluded: true,
       }),
-    );
-    await userEvent.click(screen.getByText("Курс", { exact: true }));
-    await waitFor(() =>
-      expect(
-        api.requests.filter((request) => request.path.endsWith("/rates")).at(-1)?.query
-          ?.include_excluded,
-      ).toBe(true),
     );
   });
 

@@ -1,0 +1,26 @@
+.tabs {
+  inline-size: 100%;
+  max-inline-size: 100%;
+}
+
+.tabs :global(.ant-segmented-item) {
+  min-inline-size: 0;
+}
+
+.tabs :global(.ant-segmented-item-label) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 44px;
+  padding-inline: 8px;
+  line-height: 1.2;
+  white-space: normal;
+  text-align: center;
+}
+
+@media (max-width: 420px) {
+  .tabs :global(.ant-segmented-item-label) {
+    padding-inline: 4px;
+    font-size: 0.875rem;
+  }
+}

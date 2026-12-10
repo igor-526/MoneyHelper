@@ -1,7 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCurrentWorkspaceId } from "@/features/workspaces/WorkspaceContext";
 import { useApiClient } from "@/shared/api";
-import type { AnalyticsRange, ExchangeRateHistory } from "./Analytics";
+import type { DateRangeQuery } from "@/shared/ui";
+
+export interface ExchangeRatePoint {
+  date: string;
+  rate: string;
+}
+
+export interface ExchangeRateHistory {
+  base_currency_id: string;
+  quote_currency_id: string;
+  points: ExchangeRatePoint[];
+  wallet_points: Record<string, ExchangeRatePoint[]>;
+}
 
 export function exchangeRateHistoryQueryKey(workspaceId: string) {
   return ["exchange-rate-history", workspaceId] as const;
@@ -9,7 +21,7 @@ export function exchangeRateHistoryQueryKey(workspaceId: string) {
 
 export function useExchangeRateHistory(
   currencyId: string | undefined,
-  range: AnalyticsRange,
+  range: DateRangeQuery,
   walletId?: string,
 ) {
   const api = useApiClient();

@@ -1,7 +1,7 @@
-import { Badge, Button, Flex, Input, Tabs, Typography } from "antd";
+import { Badge, Button, Flex, Input, Typography } from "antd";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Icon } from "@/shared/ui";
+import { Icon, PageTabs } from "@/shared/ui";
 import { OperationFiltersPopup } from "./OperationFiltersPopup";
 import {
   countActiveFilters,
@@ -15,18 +15,19 @@ const TAB_PARAM = "tab";
 export function TransactionsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const kind = findOperationKind(searchParams.get(TAB_PARAM));
-  // Фильтры хранятся по вкладкам: при переключении вкладок фильтры каждой сохраняются.
+  // Фильтры и страница хранятся по вкладкам: при переключении состояние каждой вкладки сохраняется.
   const [filtersByTab, setFiltersByTab] = useState<Record<string, OperationFiltersState>>({});
+  const [pageByTab, setPageByTab] = useState<Record<string, number>>({});
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const filtersOf = (key: string) => filtersByTab[key] ?? EMPTY_OPERATION_FILTERS;
+  const pageOf = (key: string) => pageByTab[key] ?? 1;
   const activeCount = countActiveFilters(filtersOf(kind.key));
 
-  const tabItems = OPERATION_KINDS.map((item) => ({
-    key: item.key,
-    label: item.label,
-    children: <item.Panel filters={filtersOf(item.key)} />,
-  }));
+  const updateFilters = (key: string, next: OperationFiltersState) => {
+    setFiltersByTab((prev) => ({ ...prev, [key]: next }));
+    setPageByTab((prev) => ({ ...prev, [key]: 1 }));
+  };
 
   return (
     <Flex vertical gap={16}>
@@ -41,10 +42,7 @@ export function TransactionsPage() {
           allowClear
           value={filtersOf(kind.key).commentQuery ?? ""}
           onChange={(event) =>
-            setFiltersByTab((prev) => ({
-              ...prev,
-              [kind.key]: { ...filtersOf(kind.key), commentQuery: event.target.value },
-            }))
+            updateFilters(kind.key, { ...filtersOf(kind.key), commentQuery: event.target.value })
           }
         />
         <Badge count={activeCount} size="small">
@@ -55,17 +53,24 @@ export function TransactionsPage() {
           />
         </Badge>
       </Flex>
-      <Tabs
-        activeKey={kind.key}
-        items={tabItems}
+      <PageTabs
+        ariaLabel="Тип операции"
+        options={OPERATION_KINDS.map((item) => ({ value: item.key, label: item.label }))}
+        value={kind.key}
         onChange={(key) => setSearchParams({ [TAB_PARAM]: key }, { replace: true })}
+      />
+      <kind.Panel
+        key={kind.key}
+        filters={filtersOf(kind.key)}
+        page={pageOf(kind.key)}
+        onPageChange={(page) => setPageByTab((prev) => ({ ...prev, [kind.key]: page }))}
       />
       <OperationFiltersPopup
         open={filtersOpen}
         onClose={() => setFiltersOpen(false)}
         value={filtersOf(kind.key)}
         categoryType={kind.categoryType}
-        onApply={(next) => setFiltersByTab((prev) => ({ ...prev, [kind.key]: next }))}
+        onApply={(next) => updateFilters(kind.key, next)}
       />
     </Flex>
   );

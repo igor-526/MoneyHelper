@@ -1,5 +1,5 @@
 import { CompactPagination } from "./CompactPagination";
-import { Button, Dropdown, Flex, Modal, Space, Spin, Typography } from "antd";
+import { Button, Flex, Modal, Spin, Typography } from "antd";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useCurrentWorkspace } from "@/features/workspaces/useCurrentWorkspace";
@@ -7,7 +7,7 @@ import { CategorySelect } from "@/features/categories/CategorySelect";
 import { useCategories } from "@/features/categories/useCategories";
 import { useWallets } from "@/features/wallets/useWallets";
 import { WalletRateCard } from "@/features/wallets/WalletRateCard";
-import { EmptyState, Icon, toLocalDateTime, useCurrencies } from "@/shared/ui";
+import { EmptyState, Icon, SplitIconButton, toLocalDateTime, useCurrencies } from "@/shared/ui";
 import type { Transaction } from "./Transaction";
 import type { OperationFiltersState } from "./operationFilters";
 import type { TransactionKind } from "./operationKinds";
@@ -30,16 +30,12 @@ interface FormState {
 export interface OperationsTabProps {
   kind: TransactionKind;
   filters: OperationFiltersState;
+  page: number;
+  onPageChange: (page: number) => void;
 }
 
-/** Содержимое одной вкладки: курс, список, пагинация и форма вида операции; фильтры приходят со страницы. */
-export function OperationsTab({ kind, filters }: OperationsTabProps) {
-  const [page, setPage] = useState(1); // 1-based, antd Pagination
-  const [pageFilters, setPageFilters] = useState(filters);
-  if (pageFilters !== filters) {
-    setPageFilters(filters);
-    setPage(1); // любая смена фильтров сбрасывает пагинацию на первую страницу
-  }
+/** Содержимое одной вкладки: курс, список, пагинация и форма вида операции; фильтры и страница приходят со страницы. */
+export function OperationsTab({ kind, filters, page, onPageChange }: OperationsTabProps) {
   const [formState, setFormState] = useState<FormState>({ open: false });
   const workspace = useCurrentWorkspace();
   const [aiWorkspaceId, setAiWorkspaceId] = useState<string>();
@@ -50,6 +46,7 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
   const tab = searchParams.get("tab");
   const selectionScope = `${workspace?.id ?? ""}:${tab ?? ""}:${page}`;
   const [scope, setScope] = useState(selectionScope);
+  const [selectionFilters, setSelectionFilters] = useState(filters);
   const [selected, setSelected] = useState<string[]>([]);
   const [selectionMode, setSelectionMode] = useState(false);
   const [action, setAction] = useState<"move" | "delete">();
@@ -61,8 +58,9 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
     setAction(undefined);
     setCategoryId(undefined);
   };
-  if (scope !== selectionScope || pageFilters !== filters) {
+  if (scope !== selectionScope || selectionFilters !== filters) {
     setScope(selectionScope);
+    setSelectionFilters(filters);
     clearSelection();
   }
   const toggleSelection = (id: string) => {
@@ -80,7 +78,7 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
       {
         onSuccess: () => {
           clearSelection();
-          setPage(1);
+          onPageChange(1);
         },
       },
     );
@@ -149,38 +147,21 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
 
   const items = listQuery.data?.items ?? [];
   const total = listQuery.data?.total ?? 0;
-  const createButton = (
-    <Button
-      aria-label="Добавить"
-      title="Добавить"
-      icon={<Icon name="plus" />}
-      type="primary"
+  const hasSelectableItems = items.some((item) => !item.linked_expense_id);
+  const showAiMenu = isExpense && aiEnabled && Boolean(workspace);
+  const createAction = (
+    <SplitIconButton
+      label="Добавить"
       onClick={openCreate}
+      menuLabel={showAiMenu ? "Варианты добавления" : undefined}
+      menuItems={
+        showAiMenu
+          ? [{ key: "ai-receipt", label: "AI чек", icon: <Icon name="sparkles" /> }]
+          : undefined
+      }
+      onMenuClick={showAiMenu && workspace ? () => setAiWorkspaceId(workspace.id) : undefined}
     />
   );
-  const createAction =
-    isExpense && aiEnabled && workspace ? (
-      <Space.Compact>
-        {createButton}
-        <Dropdown
-          trigger={["click"]}
-          menu={{
-            items: [{ key: "ai-receipt", label: "AI чек", icon: <Icon name="sparkles" /> }],
-            onClick: () => setAiWorkspaceId(workspace.id),
-          }}
-        >
-          <Button
-            type="primary"
-            aria-label="Варианты добавления"
-            aria-haspopup="menu"
-            title="Варианты добавления"
-            icon={<Icon name="ellipsis" />}
-          />
-        </Dropdown>
-      </Space.Compact>
-    ) : (
-      createButton
-    );
 
   return (
     <Flex vertical gap={16}>
@@ -211,9 +192,8 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
           />
         </Flex>
       ) : (
-        <Flex gap={8} wrap>
-          {createAction}
-          {items.some((item) => !item.linked_expense_id) ? (
+        <Flex justify="space-between" align="center" gap={8}>
+          {hasSelectableItems ? (
             <Button
               aria-label="Выбрать операции"
               title="Выбрать операции"
@@ -221,6 +201,7 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
               onClick={() => setSelectionMode(true)}
             />
           ) : null}
+          <div style={{ marginInlineStart: "auto" }}>{createAction}</div>
         </Flex>
       )}
       {selectedWallet !== undefined ? (
@@ -266,7 +247,7 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
           <CompactPagination
             current={page}
             total={Math.ceil(total / DEFAULT_PAGE_SIZE)}
-            onChange={setPage}
+            onChange={onPageChange}
           />
         </>
       )}
@@ -331,7 +312,7 @@ export function OperationsTab({ kind, filters }: OperationsTabProps) {
           onClose={() => setReview(undefined)}
           onSaved={() => {
             setReview(undefined);
-            setPage(1);
+            onPageChange(1);
           }}
         />
       )}

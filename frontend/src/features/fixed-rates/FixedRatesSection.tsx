@@ -1,6 +1,5 @@
 import { Alert, Button, Flex, Spin, Typography } from "antd";
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { useWallets } from "@/features/wallets/useWallets";
 import { useCurrentWorkspace } from "@/features/workspaces/useCurrentWorkspace";
 import { useCurrentWorkspaceId } from "@/features/workspaces/WorkspaceContext";
@@ -9,12 +8,12 @@ import { FixedRateForm } from "./FixedRateForm";
 import { FixedRateResults } from "./FixedRateResults";
 import type { FixedRate } from "./useFixedRates";
 
-export function FixedRatesPage() {
+export function FixedRatesSection() {
   const workspaceId = useCurrentWorkspaceId();
-  return <WorkspaceFixedRatesPage key={workspaceId} />;
+  return <WorkspaceFixedRatesSection key={workspaceId} />;
 }
 
-function WorkspaceFixedRatesPage() {
+function WorkspaceFixedRatesSection() {
   const workspace = useCurrentWorkspace();
   const wallets = useWallets();
   const currencies = useCurrencies();
@@ -30,20 +29,6 @@ function WorkspaceFixedRatesPage() {
 
   return (
     <Flex vertical gap={16}>
-      <Link
-        to="/exchange-rates"
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          alignSelf: "flex-start",
-          minHeight: 44,
-        }}
-      >
-        К конвертеру
-      </Link>
-      <Typography.Title level={3} style={{ margin: 0 }}>
-        Ручные курсы
-      </Typography.Title>
       {wallets.isError || currencies.isError ? (
         <Alert type="error" title="Не удалось загрузить кошельки или валюты." />
       ) : wallets.isPending || currencies.isPending ? (

@@ -99,12 +99,17 @@ describe("WorkspacesSection", () => {
     expect(switchWorkspace).toHaveBeenCalledWith("2");
   });
 
-  it("«Создать воркспейс» открывает форму создания", async () => {
+  it("кнопка-иконка «Создать воркспейс» находится в шапке карточки и открывает форму создания", async () => {
     const { wrapper } = setup(handle(WORKSPACES_PAGE));
     render(<WorkspacesSection />, { wrapper });
     await screen.findByText("Личное");
 
-    await userEvent.click(screen.getByRole("button", { name: "Создать воркспейс" }));
+    const heading = screen.getByRole("heading", { name: "Воркспейсы" });
+    const createButton = screen.getByRole("button", { name: "Создать воркспейс" });
+    expect(createButton).toHaveAttribute("title", "Создать воркспейс");
+    expect(createButton.closest(".ant-card-head")).toBe(heading.closest(".ant-card-head"));
+
+    await userEvent.click(createButton);
 
     expect(await screen.findByLabelText("Название")).toHaveValue("");
   });
