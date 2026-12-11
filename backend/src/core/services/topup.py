@@ -18,9 +18,11 @@ from core.protocols import (
     WalletRepository,
     WorkspaceCurrencyReader,
 )
+from core.schemas.tags import TagFilter
 from core.services.money_validation import validate_leg_amount
 from core.services.operation_batch import OperationBatch
 from core.services.operation_equivalent import amount_in_currency
+from core.services.tag import parse_operation_tags
 from core.services.transaction_files import (
     attach_files_to_transactions,
     to_attachments,
@@ -76,7 +78,9 @@ class TopupService:
         comment: str | None = None,
         exclude_from_analytics: bool = False,
         file_ids: Sequence[UUID] = (),
+        tags: Sequence[str] = (),
     ) -> Transaction:
+        normalized_tags = parse_operation_tags(tags)
         await self._validate_topup_input(workspace_id, wallet_id=wallet_id, category_id=category_id, legs=legs)
         validated_files = await self._validate_files(workspace_id, file_ids)
         now = self._clock.now()
@@ -88,6 +92,7 @@ class TopupService:
             legs=tuple(legs),
             occurred_at=occurred_at if occurred_at is not None else self._operation_clock.now(),
             comment=comment,
+            tags=normalized_tags,
             exclude_from_analytics=exclude_from_analytics,
             created_at=now,
         )
@@ -117,6 +122,7 @@ class TopupService:
         wallet_ids: Sequence[UUID] | None = None,
         category_ids: Sequence[UUID] | None = None,
         comment_query: str | None = None,
+        tag_filter: TagFilter | None = None,
         limit: int,
         offset: int,
     ) -> tuple[list[Transaction], int]:
@@ -131,6 +137,7 @@ class TopupService:
             wallet_ids=wallet_ids,
             category_ids=category_ids,
             comment_query=comment_query,
+            tag_filter=tag_filter,
             date_to=date_to,
             limit=limit,
             offset=offset,
@@ -144,6 +151,7 @@ class TopupService:
             wallet_ids=wallet_ids,
             category_ids=category_ids,
             comment_query=comment_query,
+            tag_filter=tag_filter,
             date_to=date_to,
         )
         currency_id = await self._workspaces.get_currency_id(workspace_id)
@@ -166,10 +174,12 @@ class TopupService:
         comment: str | None = None,
         exclude_from_analytics: bool = False,
         file_ids: Sequence[UUID] = (),
+        tags: Sequence[str] = (),
     ) -> Transaction:
         current = await self._get_income(topup_id, workspace_id)
         if current.linked_expense_id is not None:
             raise ConflictError("Автопополнение изменяется через связанный расход")
+        normalized_tags = parse_operation_tags(tags)
         await self._validate_topup_input(workspace_id, wallet_id=wallet_id, category_id=category_id, legs=legs)
         validated_files = await self._validate_files(workspace_id, file_ids)
         now = self._clock.now()
@@ -181,6 +191,7 @@ class TopupService:
             legs=tuple(legs),
             occurred_at=occurred_at if occurred_at is not None else self._operation_clock.now(),
             comment=comment,
+            tags=normalized_tags,
             exclude_from_analytics=exclude_from_analytics,
             now=now,
         )

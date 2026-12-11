@@ -39,6 +39,8 @@ export function SpendingMode({ direction, range, filters, onFiltersChange }: Ana
     type: direction,
     walletIds: filters.walletIds,
     categoryIds: filters.categoryIds,
+    tags: filters.tags,
+    untagged: filters.untagged,
   });
   const { data: currencies = [] } = useCurrencies();
   const workspace = useCurrentWorkspace();

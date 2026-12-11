@@ -408,6 +408,7 @@ class WalletRepository:
                 workspace_id=None,
                 category_id=None,
                 linked_expense_id=None,
+                tags=[],
             )
         )
         await self._session.execute(

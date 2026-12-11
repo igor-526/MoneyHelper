@@ -12,6 +12,7 @@ from core.exceptions import ClientError, NotFoundError
 from core.protocols import ExchangeRateHistoryReader, WalletCurrencyReader, WorkspaceCurrencyReader
 from core.protocols.exchange_rate_history_reader import FixedRateHistoryReader, TopupHistoryBaseline
 from core.schemas.rate import RATE_DECIMAL_PLACES, RATE_MAX_DIGITS
+from core.schemas.tags import TagFilter
 
 INVALID_BASE_CURRENCY_MESSAGE = "Недопустимая валюта курса"
 INVALID_DATE_RANGE_MESSAGE = "date_from не может быть позже date_to"
@@ -64,6 +65,7 @@ class ExchangeRateHistoryService:
         include_excluded: bool = False,
         quote_currency_id: UUID | None = None,
         wallet_id: UUID | None = None,
+        tag_filter: TagFilter | None = None,
     ) -> ExchangeRateHistory:
         if date_from is not None and date_to is not None and date_from > date_to:
             raise ClientError(INVALID_DATE_RANGE_MESSAGE)
@@ -108,6 +110,7 @@ class ExchangeRateHistoryService:
             )
             if fixed_by_wallet and date_from is not None
             else None,
+            tag_filter=tag_filter,
         )
         topups_by_wallet: dict[UUID, list[TopupRateObservation]] = defaultdict(list)
         for topup in _topup_observations(legs, wallet_currencies, workspace_currency_id):

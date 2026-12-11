@@ -6,6 +6,7 @@ import pytest
 
 from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, Wallet, Workspace
 from core.exceptions import ClientError, NotFoundError
+from core.schemas.tags import TagFilter
 from core.services.analytics import AnalyticsService
 from tests.fakes import (
     InMemoryCategoryRepository,
@@ -74,6 +75,7 @@ class Environment:
         occurred_at: datetime = IN_RANGE,
         exclude_from_analytics: bool = False,
         linked_expense_id: UUID | None = None,
+        tags: tuple[str, ...] = (),
     ) -> UUID:
         transaction = await self.transactions.add(
             Transaction(
@@ -85,6 +87,7 @@ class Environment:
                 occurred_at=occurred_at,
                 exclude_from_analytics=exclude_from_analytics,
                 linked_expense_id=linked_expense_id,
+                tags=tags,
                 created_at=occurred_at,
             )
         )
@@ -103,6 +106,7 @@ class Environment:
         currency_id: UUID | None = None,
         type: CategoryType | None = None,
         include_excluded: bool = False,
+        tag_filter: TagFilter | None = None,
     ) -> tuple[UUID, Buckets, list[UUID]]:
         display_currency_id, buckets, unconverted = await self.service.get_analytics(
             workspace_id,
@@ -117,6 +121,7 @@ class Environment:
             currency_id=currency_id,
             type=type,
             include_excluded=include_excluded,
+            tag_filter=tag_filter,
         )
         return display_currency_id, {key: (income, expense) for key, income, expense in buckets}, unconverted
 
@@ -508,4 +513,50 @@ async def test_income_analytics_includes_only_manual_topups() -> None:
     )
 
     assert buckets == {s.income: (Decimal("250.00"), Decimal("0.00"))}
+    assert unconverted == []
+
+
+async def test_tag_filter_does_not_narrow_conversion_rates_and_supports_all_states() -> None:
+    s = await Scenario.create()
+    # Пополнение CNY->RUB без тегов (курс 10)
+    await s.topup_cny("1000", "100")
+    # Расход CNY с тегом "кафе": 20 CNY = 200 RUB
+    await s.env.add_operation(s.workspace_id, s.cny_wallet, s.expense, {s.cny.id: "20"}, tags=("кафе",))
+    # Расход RUB без тегов: 50 RUB
+    await s.env.add_operation(s.workspace_id, s.rub_wallet, s.expense, {s.rub.id: "50"})
+    # Ручное пополнение RUB с тегом "зарплата" и без тегов + связанное автопополнение без тегов
+    await s.env.add_operation(s.workspace_id, s.rub_wallet, s.income, {s.rub.id: "300"}, tags=("зарплата",))
+    await s.env.add_operation(s.workspace_id, s.rub_wallet, s.income, {s.rub.id: "100"})
+    exp_id = await s.env.add_operation(s.workspace_id, s.rub_wallet, s.expense, {s.rub.id: "10"}, tags=("такси",))
+    await s.env.add_operation(s.workspace_id, s.rub_wallet, s.income, {s.rub.id: "10"}, linked_expense_id=exp_id)
+
+    # Расходы с тегом "кафе" конвертируются по курсу пополнения без тега
+    _, buckets, unconverted = await s.env.analytics(
+        s.workspace_id, group_by="category", type=CategoryType.EXPENSE, tag_filter=TagFilter(tags=("кафе",))
+    )
+    assert buckets == {s.expense: (Decimal("0.00"), Decimal("200.00"))}
+    assert unconverted == []
+
+    # Доходы без тегов: ручное пополнение 100 RUB + пополнение CNY 1000 RUB (100 CNY * 10), автопополнение исключено
+    _, buckets, unconverted = await s.env.analytics(
+        s.workspace_id, group_by="day", type=CategoryType.INCOME, tag_filter=TagFilter(untagged=True)
+    )
+    assert buckets == {IN_RANGE.date(): (Decimal("1100.00"), Decimal("0.00"))}
+    assert unconverted == []
+
+    # Комбинация тег + без тегов по расходам: 200 RUB ("кафе") + 50 RUB (без тега) = 250 RUB
+    _, buckets, unconverted = await s.env.analytics(
+        s.workspace_id,
+        group_by="category",
+        type=CategoryType.EXPENSE,
+        tag_filter=TagFilter(tags=("кафе",), untagged=True),
+    )
+    assert buckets == {s.expense: (Decimal("0.00"), Decimal("250.00"))}
+    assert unconverted == []
+
+    # Пустой выбор -> пустые buckets и unconverted
+    _, buckets, unconverted = await s.env.analytics(
+        s.workspace_id, group_by="wallet", tag_filter=TagFilter(tags=(), untagged=False)
+    )
+    assert buckets == {}
     assert unconverted == []

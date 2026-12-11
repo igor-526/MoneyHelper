@@ -18,9 +18,11 @@ from core.protocols import (
     WalletRepository,
     WorkspaceCurrencyReader,
 )
+from core.schemas.tags import TagFilter
 from core.services.money_validation import validate_leg_amount
 from core.services.operation_batch import OperationBatch
 from core.services.operation_equivalent import ExpenseEquivalent
+from core.services.tag import parse_operation_tags
 from core.services.transaction_files import (
     attach_files_to_transactions,
     to_attachments,
@@ -76,7 +78,9 @@ class TransactionService:
         exclude_from_analytics: bool = False,
         auto_topup_amount: Decimal | None = None,
         file_ids: Sequence[UUID] = (),
+        tags: Sequence[str] = (),
     ) -> Transaction:
+        normalized_tags = parse_operation_tags(tags)
         if auto_topup_amount is not None:
             await self._categories.lock_tree(workspace_id)
         wallet = await self._validate_transaction_input(
@@ -93,6 +97,7 @@ class TransactionService:
             legs=(TransactionLeg(currency_id=wallet.currency_id, amount=amount),),
             occurred_at=occurred_at if occurred_at is not None else self._operation_clock.now(),
             comment=comment,
+            tags=normalized_tags,
             exclude_from_analytics=exclude_from_analytics,
             created_at=now,
         )
@@ -127,6 +132,7 @@ class TransactionService:
         wallet_ids: Sequence[UUID] | None = None,
         category_ids: Sequence[UUID] | None = None,
         comment_query: str | None = None,
+        tag_filter: TagFilter | None = None,
         limit: int,
         offset: int,
     ) -> tuple[list[Transaction], int]:
@@ -141,6 +147,7 @@ class TransactionService:
             wallet_ids=wallet_ids,
             category_ids=category_ids,
             comment_query=comment_query,
+            tag_filter=tag_filter,
             date_to=date_to,
             limit=limit,
             offset=offset,
@@ -154,6 +161,7 @@ class TransactionService:
             wallet_ids=wallet_ids,
             category_ids=category_ids,
             comment_query=comment_query,
+            tag_filter=tag_filter,
             date_to=date_to,
         )
         resolved = await self._with_equivalent(workspace_id, items)
@@ -172,7 +180,9 @@ class TransactionService:
         exclude_from_analytics: bool = False,
         auto_topup_amount: Decimal | None = None,
         file_ids: Sequence[UUID] = (),
+        tags: Sequence[str] = (),
     ) -> Transaction:
+        normalized_tags = parse_operation_tags(tags)
         if auto_topup_amount is not None:
             await self._categories.lock_tree(workspace_id)
         await self._get_expense(transaction_id, workspace_id)
@@ -190,6 +200,7 @@ class TransactionService:
             legs=(TransactionLeg(currency_id=wallet.currency_id, amount=amount),),
             occurred_at=occurred_at if occurred_at is not None else self._operation_clock.now(),
             comment=comment,
+            tags=normalized_tags,
             exclude_from_analytics=exclude_from_analytics,
             now=now,
         )
@@ -276,6 +287,7 @@ class TransactionService:
                     legs=legs,
                     occurred_at=expense.occurred_at,
                     comment=expense.comment,
+                    tags=expense.tags,
                     exclude_from_analytics=expense.exclude_from_analytics,
                     linked_expense_id=expense.id,
                     created_at=now,
@@ -290,6 +302,7 @@ class TransactionService:
                 legs=legs,
                 occurred_at=expense.occurred_at,
                 comment=expense.comment,
+                tags=expense.tags,
                 exclude_from_analytics=expense.exclude_from_analytics,
                 now=now,
             )

@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from api.schemas.file import FileAttachmentOut
 from api.schemas.local_datetime import validate_local_datetime
 from api.schemas.operation_filter import OperationIds
+from api.schemas.tag_filter import TagList
 from api.schemas.transaction import (
     COMMENT_MAX_LENGTH,
     MAX_ATTACHED_FILES,
@@ -13,7 +14,7 @@ from api.schemas.transaction import (
     WorkspaceAmount,
     normalize_comment_text,
 )
-from core.schemas import Money, PageParams
+from core.schemas import Money, PageParams, normalize_tags
 
 
 class TopupLegIn(BaseModel):
@@ -28,12 +29,18 @@ class TopupCreate(BaseModel):
     occurred_at: datetime | None = None
     exclude_from_analytics: bool = False
     comment: str | None = Field(default=None, max_length=COMMENT_MAX_LENGTH)
+    tags: list[str] = Field(default_factory=list)
     file_ids: list[UUID] = Field(default_factory=list, max_length=MAX_ATTACHED_FILES)
 
     @field_validator("comment")
     @classmethod
     def normalize_comment(cls, value: str | None) -> str | None:
         return normalize_comment_text(value)
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, value: list[str]) -> list[str]:
+        return list(normalize_tags(value))
 
     @field_validator("occurred_at")
     @classmethod
@@ -54,6 +61,7 @@ class TopupOut(BaseModel):
     occurred_at: datetime
     exclude_from_analytics: bool
     comment: str | None
+    tags: list[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime | None
     linked_expense_id: UUID | None = None
@@ -69,6 +77,8 @@ class TopupListParams(PageParams):
     wallet_ids: OperationIds | None = None
     category_ids: OperationIds | None = None
     comment_query: str | None = Field(default=None, max_length=1000)
+    tags: TagList | None = None
+    untagged: bool = False
     date_from: datetime | None = None
     date_to: datetime | None = None
 

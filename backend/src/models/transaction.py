@@ -4,13 +4,16 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    Index,
     PrimaryKeyConstraint,
     String,
     Table,
+    Text,
     UniqueConstraint,
     false,
+    text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 
 from models.types import MONEY
 from utils.basemodel import metadata
@@ -26,6 +29,7 @@ transactions = Table(
     Column("exclude_from_analytics", Boolean, nullable=False, server_default=false()),
     Column("is_rate_only", Boolean, nullable=False, server_default=false()),
     Column("comment", String(1000), nullable=True),
+    Column("tags", ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
     Column(
         "linked_expense_id",
         UUID(as_uuid=True),
@@ -39,6 +43,8 @@ transactions = Table(
         "OR (NOT is_rate_only AND workspace_id IS NOT NULL AND category_id IS NOT NULL)",
         name="ck_transactions_rate_only_scope",
     ),
+    CheckConstraint("NOT is_rate_only OR cardinality(tags) = 0", name="ck_transactions_rate_only_no_tags"),
+    Index("ix_transactions_tags", "tags", postgresql_using="gin"),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=True),
 )

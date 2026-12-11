@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { toTagQueryParams } from "@/features/tags/tagFilter";
 import { useCurrentWorkspaceId } from "@/features/workspaces/WorkspaceContext";
 import { useApiClient } from "@/shared/api";
 import type { Page } from "@/shared/api";
@@ -20,6 +21,7 @@ export function useTopups(filters: OperationFilters, pagination: OperationPagina
         query: {
           wallet_ids: filters.walletIds?.join(","),
           category_ids: filters.categoryIds?.join(","),
+          ...toTagQueryParams(filters),
           comment_query: filters.commentQuery || undefined,
           date_from: filters.dateFrom,
           date_to: filters.dateTo,

@@ -57,6 +57,8 @@ export function CategoriesMode({
     type: direction,
     walletIds: filters.walletIds,
     categoryIds: filters.categoryIds,
+    tags: filters.tags,
+    untagged: filters.untagged,
   });
   const categories = useCategories(direction);
   const { data: currencies = [] } = useCurrencies();
@@ -84,6 +86,8 @@ export function CategoriesMode({
         direction,
         categoryIds,
         walletIds: filters.walletIds,
+        tags: filters.tags,
+        untagged: filters.untagged,
         dateRange,
       }),
     );

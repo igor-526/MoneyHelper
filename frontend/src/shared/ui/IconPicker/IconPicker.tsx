@@ -63,7 +63,7 @@ export function IconPicker({ value, onChange, label = "Иконка" }: IconPick
       {isMobile ? (
         <Drawer
           placement="bottom"
-          height="80vh"
+          size="80vh"
           open={open}
           onClose={() => setOpen(false)}
           title={label}

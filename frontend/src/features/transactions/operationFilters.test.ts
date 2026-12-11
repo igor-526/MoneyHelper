@@ -22,6 +22,18 @@ describe("countActiveFilters", () => {
     ).toBe(2);
     expect(countActiveFilters({ walletIds: ["w1"], categoryIds: ["c1"], dateRange: null })).toBe(2);
     expect(countActiveFilters({ walletIds: [], categoryIds: [], dateRange: null })).toBe(2);
+    expect(countActiveFilters({ tags: ["кафе"], dateRange: null })).toBe(1);
+    expect(countActiveFilters({ untagged: true, dateRange: null })).toBe(1);
+    expect(countActiveFilters({ tags: [], untagged: false, dateRange: null })).toBe(1);
+    expect(
+      countActiveFilters({
+        walletIds: ["w1"],
+        categoryIds: ["c1"],
+        tags: ["кафе"],
+        untagged: true,
+        dateRange: [dayjs("2026-01-01"), dayjs("2026-01-31")],
+      }),
+    ).toBe(4);
   });
 });
 
@@ -31,6 +43,9 @@ describe("hasUrlFilterParams", () => {
     expect(hasUrlFilterParams(new URLSearchParams("tab=expense&category_ids=c1"))).toBe(true);
     expect(hasUrlFilterParams(new URLSearchParams("wallet_ids="))).toBe(true);
     expect(hasUrlFilterParams(new URLSearchParams("date_from=2026-12-01"))).toBe(true);
+    expect(hasUrlFilterParams(new URLSearchParams("tags=кафе"))).toBe(true);
+    expect(hasUrlFilterParams(new URLSearchParams("tags="))).toBe(true);
+    expect(hasUrlFilterParams(new URLSearchParams("untagged=true"))).toBe(true);
   });
 });
 
@@ -71,5 +86,23 @@ describe("parseOperationFiltersFromUrl", () => {
       parseOperationFiltersFromUrl(new URLSearchParams("date_from=2026-12-10&date_to=2026-12-01"))
         .dateRange,
     ).toBeNull();
+  });
+
+  it("парсит параметры тегов tags и untagged из URL", () => {
+    expect(
+      parseOperationFiltersFromUrl(new URLSearchParams("tags=Кафе,такси&untagged=true")),
+    ).toEqual({
+      tags: ["кафе", "такси"],
+      untagged: true,
+      dateRange: null,
+    });
+    expect(parseOperationFiltersFromUrl(new URLSearchParams("untagged=true"))).toEqual({
+      untagged: true,
+      dateRange: null,
+    });
+    expect(parseOperationFiltersFromUrl(new URLSearchParams("tags="))).toEqual({
+      tags: [],
+      dateRange: null,
+    });
   });
 });

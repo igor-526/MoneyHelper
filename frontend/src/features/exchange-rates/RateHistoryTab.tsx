@@ -1,6 +1,14 @@
 import { Alert, Checkbox, Flex, Select, Spin, Table, Typography } from "antd";
 import { useMemo, useState } from "react";
+import {
+  buildTagFilterOptions,
+  fromTagSelectValue,
+  type TagFilterValue,
+  toTagSelectValue,
+} from "@/features/tags/tagFilter";
+import { useTags } from "@/features/tags/useTags";
 import { useCurrentWorkspaceId } from "@/features/workspaces/WorkspaceContext";
+import { FilterMultiSelect } from "@/shared/ui/FilterMultiSelect";
 import {
   type DateRange,
   DateRangeFilter,
@@ -42,6 +50,8 @@ function WorkspaceRateHistoryTab() {
 
   const selectedCurrency = options.find((currency) => currency.id === currencyId);
   const [selectedWalletId, setSelectedWalletId] = useState<string>();
+  const [tagFilter, setTagFilter] = useState<TagFilterValue>({});
+  const { data: incomeTags = [] } = useTags("income");
   const sources = groups.find(({ currency }) => currency.id === currencyId)?.sources ?? [];
   const walletId = sources.find((source) => source.walletId === selectedWalletId)?.walletId;
   const range = useMemo(
@@ -52,7 +62,7 @@ function WorkspaceRateHistoryTab() {
     }),
     [dateRange, includeExcluded],
   );
-  const query = useExchangeRateHistory(currencyId, range, walletId);
+  const query = useExchangeRateHistory(currencyId, range, walletId, tagFilter);
   const quoteCode = exchangeRates?.workspace_currency.code ?? "…";
   const points = useMemo(() => query.data?.points ?? [], [query.data?.points]);
   const series = sources.flatMap(({ walletId: id, walletName: name }) => {
@@ -113,6 +123,14 @@ function WorkspaceRateHistoryTab() {
               />
             </Flex>
           )}
+          {options.length > 0 ? (
+            <FilterMultiSelect
+              label="Теги"
+              value={toTagSelectValue(tagFilter)}
+              options={buildTagFilterOptions(incomeTags)}
+              onChange={(selected) => setTagFilter(fromTagSelectValue(selected))}
+            />
+          ) : null}
           {options.length === 0 ? (
             <EmptyState icon="trending-up" title={`Нет валют для расчёта курса к ${quoteCode}`} />
           ) : query.isPending ? (

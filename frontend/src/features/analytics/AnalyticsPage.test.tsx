@@ -109,6 +109,11 @@ function withFixtures(handler: FakeHandler, categories = CATEGORIES): FakeHandle
       );
     if (request.path === "/api/workspaces") return referencePage(WORKSPACES);
     if (request.path === "/api/currencies") return referencePage(CURRENCIES);
+    if (request.path === `/api/workspaces/${TEST_WORKSPACE_ID}/tags`) {
+      if (request.query?.type === "expense") return { items: ["поездка", "обед"] };
+      if (request.query?.type === "income") return { items: ["обмен", "бонус"] };
+      return { items: ["бонус", "обед", "обмен", "поездка"] };
+    }
     return handler(request);
   };
 }
@@ -676,6 +681,126 @@ describe("AnalyticsPage", () => {
       );
 
       expect(await screen.findByText("Нет пополнений за выбранный период")).toBeInTheDocument();
+    });
+  });
+
+  describe("фильтрация по тегам", () => {
+    it("показывает типизированные теги + «Без тега», изолирует состояние по направлениям и режимам", async () => {
+      const { api, wrapper } = setup((request) => {
+        if (request.query?.group_by === "day") {
+          return analyticsResult([{ group_key: "2026-01-01", income: "0", expense: "150.00" }]);
+        }
+        return analyticsResult(request.query?.type === "income" ? INCOME_BUCKETS : BUCKETS);
+      });
+      render(<AnalyticsPage />, { wrapper });
+      await screen.findByText("По всем категориям");
+
+      // В «Расход → Категории» доступны только теги расходов и «Без тега» последним
+      await userEvent.click(screen.getByRole("button", { name: "Фильтры" }));
+      let dialog = await screen.findByRole("dialog");
+      let dropdown = await openSelectDropdown(
+        within(dialog).getByRole("combobox", { name: "Теги" }),
+      );
+      await waitFor(() => expect(within(dropdown).getByText("поездка")).toBeInTheDocument());
+      expect(
+        [...dropdown.querySelectorAll<HTMLElement>(".ant-select-item-option-content")].map(
+          (node) => node.textContent,
+        ),
+      ).toEqual(["Выбрать всё", "Инвертировать выбор", "поездка", "обед", "Без тега"]);
+      expect(within(dropdown).queryByText("обмен")).not.toBeInTheDocument();
+
+      await userEvent.click(within(dropdown).getByText("Выбрать всё"));
+      await userEvent.click(within(dropdown).getByText("поездка"));
+      await userEvent.click(within(dropdown).getByText("Без тега"));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));
+      await waitFor(() => expect(dialog).not.toBeVisible());
+
+      await waitFor(() =>
+        expect(analyticsRequests(api).at(-1)?.query).toMatchObject({
+          group_by: "category",
+          type: "expense",
+          tags: "поездка",
+          untagged: true,
+        }),
+      );
+
+      // Переключение в «Трата» не наследует теги «Категории»
+      await userEvent.click(
+        within(screen.getByRole("radiogroup", { name: "Режим" })).getByText("Трата"),
+      );
+      await waitFor(() => {
+        const last = analyticsRequests(api).at(-1)?.query;
+        expect(last?.group_by).toBe("day");
+        expect(last?.tags).toBeUndefined();
+        expect(last?.untagged).toBeUndefined();
+      });
+
+      // Переключение в «Доход → Категории» показывает только теги пополнений
+      await userEvent.click(
+        within(screen.getByRole("radiogroup", { name: "Направление" })).getByText("Доход"),
+      );
+      await userEvent.click(
+        within(screen.getByRole("radiogroup", { name: "Режим" })).getByText("Категории"),
+      );
+      await screen.findByText("По всем категориям");
+
+      await userEvent.click(screen.getByRole("button", { name: "Фильтры" }));
+      dialog = await screen.findByRole("dialog");
+      dropdown = await openSelectDropdown(within(dialog).getByRole("combobox", { name: "Теги" }));
+      await waitFor(() => expect(within(dropdown).getByText("обмен")).toBeInTheDocument());
+      expect(within(dropdown).queryByText("поездка")).not.toBeInTheDocument();
+    });
+
+    it("передаёт tags и untagged при быстром переходе из «Категории» в /transactions", async () => {
+      const { wrapper } = setup(() =>
+        analyticsResult([
+          ...BUCKETS,
+          { group_key: "c4", income: "0", expense: "100.00" },
+          { group_key: "c5", income: "0", expense: "50.00" },
+        ]),
+      );
+      render(<AnalyticsPage />, { wrapper });
+      await screen.findByText("По всем категориям");
+
+      await selectOnlyInFilters("Теги", ["поездка", "Без тега"]);
+      await userEvent.click(screen.getByRole("button", { name: /Томаты/ }));
+
+      expect(await screen.findByText("Страница операций")).toBeInTheDocument();
+      const target = new URL(screen.getByTestId("location").textContent ?? "", "http://test");
+      expect(target.pathname).toBe("/transactions");
+      expect(target.searchParams.get("tab")).toBe("expense");
+      expect(target.searchParams.get("category_ids")).toBe("c5");
+      expect(target.searchParams.get("tags")).toBe("поездка");
+      expect(target.searchParams.get("untagged")).toBe("true");
+    });
+
+    it("в режиме «Трата» отправляет tags/untagged и сбрасывает их кнопкой «Сбросить»", async () => {
+      const { api, wrapper } = setup(() =>
+        analyticsResult([{ group_key: "2026-01-01", income: "0", expense: "150.00" }]),
+      );
+      render(<AnalyticsPage />, { wrapper });
+      await userEvent.click(
+        within(screen.getByRole("radiogroup", { name: "Режим" })).getByText("Трата"),
+      );
+      await screen.findByText("Всего: 150.00 RUB");
+
+      await selectOnlyInFilters("Теги", ["обед"]);
+      await waitFor(() =>
+        expect(analyticsRequests(api).at(-1)?.query).toMatchObject({
+          group_by: "day",
+          type: "expense",
+          tags: "обед",
+        }),
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "Фильтры" }));
+      const dialog = await screen.findByRole("dialog");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Сбросить" }));
+      await waitFor(() => {
+        const last = analyticsRequests(api).at(-1)?.query;
+        expect(last?.tags).toBeUndefined();
+        expect(last?.untagged).toBeUndefined();
+      });
     });
   });
 });

@@ -60,4 +60,16 @@ describe("useTopups", () => {
     });
     expect(api.requests[0]?.query).not.toHaveProperty("type");
   });
+
+  it("передаёт tags и untagged в query /topups", async () => {
+    const { api, wrapper } = setup(() => ({ items: [], total: 0, limit: 20, offset: 0 }));
+
+    const { result } = renderHook(
+      () => useTopups({ tags: ["обмен"], untagged: true }, { offset: 0, limit: DEFAULT_PAGE_SIZE }),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.requests[0]?.query).toMatchObject({ tags: "обмен", untagged: true });
+  });
 });

@@ -67,4 +67,23 @@ describe("useExchangeRateHistory", () => {
     renderHook(() => useExchangeRateHistory(undefined, {}), { wrapper });
     expect(api.requests).toEqual([]);
   });
+
+  it("передаёт tags и untagged в /analytics/rates", async () => {
+    const { api, wrapper } = setup();
+
+    const first = renderHook(
+      () => useExchangeRateHistory(CURRENCY_ID, {}, undefined, { tags: ["обмен"], untagged: true }),
+      { wrapper },
+    );
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
+    expect(api.requests[0]?.query).toMatchObject({ tags: "обмен", untagged: true });
+
+    const second = renderHook(
+      () => useExchangeRateHistory(CURRENCY_ID, {}, undefined, { tags: [], untagged: false }),
+      { wrapper },
+    );
+    await waitFor(() => expect(second.result.current.isSuccess).toBe(true));
+    expect(api.requests[1]?.query?.tags).toBe("");
+    expect(api.requests[1]?.query?.untagged).toBeUndefined();
+  });
 });

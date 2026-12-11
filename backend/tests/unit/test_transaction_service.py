@@ -6,6 +6,7 @@ import pytest
 
 from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, Wallet, Workspace
 from core.exceptions import ClientError, NotFoundError
+from core.schemas.tags import TagFilter
 from core.services.transaction import TransactionService
 from tests.fakes import (
     FixedClock,
@@ -726,3 +727,138 @@ async def test_expense_equivalent_supports_full_amount_precision() -> None:
     resolved = await service.get_transaction(expense.id, workspace_id)
 
     assert resolved.workspace_amount == Decimal("999999999999999900000000000000000000000.00")
+
+
+async def test_transaction_tags_lifecycle_and_auto_topup_sync() -> None:
+    workspaces = InMemoryWorkspaceRepository()
+    service, transactions, wallets, categories, currencies, clock = make_service(workspaces)
+    workspace_id = uuid4()
+    rub = await make_currency(currencies, code="RUB")
+    cny = await make_currency(currencies, code="CNY")
+    await workspaces.add(
+        Workspace(id=workspace_id, user_id=uuid4(), name="Т", currency_id=rub.id, created_at=clock.now())
+    )
+    income_category = await make_category(categories, workspace_id, CategoryType.INCOME)
+    expense_category = await make_category(categories, workspace_id, CategoryType.EXPENSE)
+    cny_wallet = await wallets.add(
+        Wallet(
+            id=uuid4(),
+            workspace_id=workspace_id,
+            name="CNY",
+            icon="wallet",
+            currency_id=cny.id,
+            auto_topup_category_id=income_category.id,
+            created_at=clock.now(),
+        )
+    )
+
+    created = await service.create_transaction(
+        workspace_id,
+        wallet_id=cny_wallet.id,
+        category_id=expense_category.id,
+        amount=Decimal("10"),
+        auto_topup_amount=Decimal("120"),
+        occurred_at=datetime(2026, 1, 10, 12),
+        tags=["  Пекин ", "такси", "ПЕКИН"],
+    )
+    assert created.tags == ("пекин", "такси")
+    linked = (await transactions.list_linked_topups(workspace_id, [created.id]))[created.id]
+    assert linked.tags == ("пекин", "такси")
+
+    updated = await service.update_transaction(
+        created.id,
+        workspace_id,
+        wallet_id=cny_wallet.id,
+        category_id=expense_category.id,
+        amount=Decimal("10"),
+        auto_topup_amount=Decimal("120"),
+        occurred_at=datetime(2026, 1, 10, 12),
+        tags=["обед"],
+    )
+    assert updated.tags == ("обед",)
+    linked = (await transactions.list_linked_topups(workspace_id, [created.id]))[created.id]
+    assert linked.tags == ("обед",)
+
+    # PUT без tags очищает теги и у расхода, и у связанного автопополнения
+    cleared = await service.update_transaction(
+        created.id,
+        workspace_id,
+        wallet_id=cny_wallet.id,
+        category_id=expense_category.id,
+        amount=Decimal("10"),
+        auto_topup_amount=Decimal("120"),
+        occurred_at=datetime(2026, 1, 10, 12),
+    )
+    assert cleared.tags == ()
+    linked = (await transactions.list_linked_topups(workspace_id, [created.id]))[created.id]
+    assert linked.tags == ()
+
+    with pytest.raises(ClientError):
+        await service.create_transaction(
+            workspace_id,
+            wallet_id=cny_wallet.id,
+            category_id=expense_category.id,
+            amount=Decimal("5"),
+            occurred_at=None,
+            tags=["#такси"],
+        )
+
+
+async def test_list_transactions_supports_all_tag_filter_states_with_other_filters() -> None:
+    service, _, wallets, categories, currencies, _ = make_service()
+    workspace_id = uuid4()
+    rub = await make_currency(currencies, code="RUB")
+    w1 = await make_wallet(wallets, workspace_id, rub.id)
+    w2 = await make_wallet(wallets, workspace_id, rub.id)
+    cat = await make_category(categories, workspace_id)
+
+    t_cafe = await service.create_transaction(
+        workspace_id, wallet_id=w1.id, category_id=cat.id, amount=Decimal("10"), occurred_at=None, tags=["кафе"]
+    )
+    t_taxi = await service.create_transaction(
+        workspace_id, wallet_id=w1.id, category_id=cat.id, amount=Decimal("20"), occurred_at=None, tags=["такси"]
+    )
+    t_empty = await service.create_transaction(
+        workspace_id, wallet_id=w1.id, category_id=cat.id, amount=Decimal("30"), occurred_at=None
+    )
+    await service.create_transaction(
+        workspace_id, wallet_id=w2.id, category_id=cat.id, amount=Decimal("40"), occurred_at=None, tags=["кафе"]
+    )
+
+    base_kwargs = {"wallet_id": None, "category_id": None, "date_from": None, "date_to": None}
+    items, total = await service.list_transactions(workspace_id, **base_kwargs, limit=20, offset=0)
+    assert total == 4 and len(items) == 4
+
+    items, total = await service.list_transactions(
+        workspace_id,
+        **base_kwargs,
+        wallet_ids=[w1.id],
+        tag_filter=TagFilter(tags=("кафе", "такси")),
+        limit=1,
+        offset=0,
+    )
+    assert total == 2
+    assert len(items) == 1
+    assert items[0].id in {t_cafe.id, t_taxi.id}
+
+    items, total = await service.list_transactions(
+        workspace_id, **base_kwargs, tag_filter=TagFilter(untagged=True), limit=20, offset=0
+    )
+    assert total == 1
+    assert [t.id for t in items] == [t_empty.id]
+
+    items, total = await service.list_transactions(
+        workspace_id,
+        **base_kwargs,
+        wallet_ids=[w1.id],
+        tag_filter=TagFilter(tags=("кафе",), untagged=True),
+        limit=20,
+        offset=0,
+    )
+    assert total == 2
+    assert {t.id for t in items} == {t_cafe.id, t_empty.id}
+
+    items, total = await service.list_transactions(
+        workspace_id, **base_kwargs, tag_filter=TagFilter(tags=(), untagged=False), limit=20, offset=0
+    )
+    assert total == 0 and items == []

@@ -2,6 +2,12 @@ import { Button, Flex } from "antd";
 import { useState } from "react";
 import { categoryOptions } from "@/features/categories/categoryTree";
 import { useCategories } from "@/features/categories/useCategories";
+import {
+  buildTagFilterOptions,
+  fromTagSelectValue,
+  toTagSelectValue,
+} from "@/features/tags/tagFilter";
+import { useTags } from "@/features/tags/useTags";
 import { useWallets } from "@/features/wallets/useWallets";
 import { FiltersDialog } from "@/shared/ui";
 import { FilterMultiSelect } from "@/shared/ui/FilterMultiSelect";
@@ -23,6 +29,7 @@ function FiltersForm({ onClose, value, categoryType, onApply }: FiltersFormProps
   const [draft, setDraft] = useState(value);
   const { data: wallets = [] } = useWallets();
   const { data: categories = [] } = useCategories(categoryType);
+  const { data: availableTags = [] } = useTags(categoryType);
 
   const apply = (next: AnalyticsFilterState) => {
     onApply(next);
@@ -42,6 +49,15 @@ function FiltersForm({ onClose, value, categoryType, onApply }: FiltersFormProps
         value={draft.categoryIds}
         options={categoryOptions(categories)}
         onChange={(categoryIds) => setDraft({ ...draft, categoryIds })}
+      />
+      <FilterMultiSelect
+        label="Теги"
+        value={toTagSelectValue(draft)}
+        options={buildTagFilterOptions(availableTags)}
+        onChange={(selected) => {
+          const nextTags = fromTagSelectValue(selected);
+          setDraft({ ...draft, tags: nextTags.tags, untagged: nextTags.untagged });
+        }}
       />
       <Flex gap={8}>
         <Button block onClick={() => apply(EMPTY_ANALYTICS_FILTERS)}>

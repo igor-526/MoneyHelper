@@ -101,7 +101,7 @@ export function WorkspaceForm({ open, onClose, workspace, onSuccess }: Workspace
   );
 
   return isMobile ? (
-    <Drawer placement="bottom" height="60vh" open={open} onClose={onClose} title={title}>
+    <Drawer placement="bottom" size="60vh" open={open} onClose={onClose} title={title}>
       {content}
     </Drawer>
   ) : (

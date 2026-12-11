@@ -12,6 +12,7 @@ from api.expense_preview import router as expense_preview_router
 from api.files import router as files_router
 from api.fixed_rates import router as fixed_rates_router
 from api.icons import router as icons_router
+from api.tags import router as tags_router
 from api.topups import router as topups_router
 from api.transactions import router as transactions_router
 from api.wallet_rates import wallet_rates_router
@@ -54,6 +55,7 @@ def create_app() -> FastAPI:
     application.include_router(files_router)
     application.include_router(fixed_rates_router)
     application.include_router(icons_router)
+    application.include_router(tags_router)
     application.include_router(topups_router)
     application.include_router(transactions_router)
     application.include_router(wallet_rates_router)

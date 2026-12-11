@@ -7,6 +7,7 @@ import pytest
 from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, Wallet, Workspace
 from core.entities.fixed_rate import FixedRate
 from core.exceptions import ClientError, NotFoundError
+from core.schemas.tags import TagFilter
 from core.services.exchange_rate_history import ExchangeRateHistoryService
 from tests.fakes import (
     InMemoryCategoryRepository,
@@ -101,6 +102,7 @@ class Environment:
         exclude_from_analytics: bool = False,
         wallet_id: UUID | None = None,
         transaction_id: UUID | None = None,
+        tags: tuple[str, ...] = (),
     ) -> None:
         await self.transactions.add(
             Transaction(
@@ -114,6 +116,7 @@ class Environment:
                 ),
                 occurred_at=occurred_at,
                 exclude_from_analytics=exclude_from_analytics,
+                tags=tags,
                 created_at=occurred_at,
             )
         )
@@ -334,3 +337,172 @@ async def test_cross_rate_chooses_last_uuids_at_same_timestamp_and_weights_it_on
         env.workspace_id, base_currency_id=target_id, date_from=None, date_to=None, include_excluded=True
     )
     assert [point.rate for point in visible.points] == [Decimal("7.25")]
+
+
+async def test_rate_history_filters_by_tags_untagged_empty_and_isolates_shared_and_rate_only() -> None:
+    env = Environment()
+    env.transactions = InMemoryTransactionRepository(env.categories, env.wallets)
+    env.wallets.bind(transactions=env.transactions)
+    env.service = ExchangeRateHistoryService(env.transactions, env.fixed_rates, env.wallets, env.workspaces)
+    await env.setup()
+
+    other_ws = uuid4()
+    env.workspaces.seed(
+        Workspace(
+            id=other_ws,
+            user_id=uuid4(),
+            name="Другой",
+            currency_id=env.rub.id,
+            created_at=datetime(2026, 1, 1),
+        )
+    )
+    other_income = (
+        await env.categories.add(
+            Category(
+                id=uuid4(),
+                workspace_id=other_ws,
+                type=CategoryType.INCOME,
+                name="Пополнение B",
+                icon="wallet",
+                created_at=datetime(2026, 1, 1),
+            )
+        )
+    ).id
+    await env.wallets.attach(env.wallet_id, other_ws, auto_topup_category_id=None)
+
+    await env.add_expense(datetime(2026, 1, 1))
+    await env.add_expense(datetime(2026, 1, 20))
+    await env.add_topup("100", "10", datetime(2026, 1, 5), tags=("обмен",))
+    await env.add_topup("200", "10", datetime(2026, 1, 6), tags=("возврат",))
+    await env.add_topup("150", "10", datetime(2026, 1, 7), tags=())
+    # Пополнение другого воркспейса в общем кошельке
+    await env.transactions.add(
+        Transaction(
+            id=uuid4(),
+            workspace_id=other_ws,
+            wallet_id=env.wallet_id,
+            category_id=other_income,
+            legs=(
+                TransactionLeg(currency_id=env.rub.id, amount=Decimal("300")),
+                TransactionLeg(currency_id=env.cny.id, amount=Decimal("10")),
+            ),
+            occurred_at=datetime(2026, 1, 8),
+            tags=("секрет",),
+            created_at=datetime(2026, 1, 8),
+        )
+    )
+    # Отвязанная запись is_rate_only
+    rate_only_ws = uuid4()
+    rate_only_inc = (
+        await env.categories.add(
+            Category(
+                id=uuid4(),
+                workspace_id=rate_only_ws,
+                type=CategoryType.INCOME,
+                name="Отвязанный",
+                icon="wallet",
+                created_at=datetime(2026, 1, 1),
+            )
+        )
+    ).id
+    await env.transactions.add(
+        Transaction(
+            id=uuid4(),
+            workspace_id=rate_only_ws,
+            wallet_id=env.wallet_id,
+            category_id=rate_only_inc,
+            legs=(
+                TransactionLeg(currency_id=env.rub.id, amount=Decimal("400")),
+                TransactionLeg(currency_id=env.cny.id, amount=Decimal("10")),
+            ),
+            occurred_at=datetime(2026, 1, 9),
+            tags=("скрытый",),
+            created_at=datetime(2026, 1, 9),
+        )
+    )
+    await env.transactions.retain_topups_as_rate_only(rate_only_ws, {env.wallet_id})
+
+    # Без тегового фильтра видны все 5 точек (вкл. общий воркспейс и is_rate_only)
+    full = await env.service.get_history(env.workspace_id, base_currency_id=env.cny.id, date_from=None, date_to=None)
+    assert len(full.points) == 5
+
+    # Активный фильтр по тегу отбирает только локальные записи текущего воркспейса
+    by_tag = await env.service.get_history(
+        env.workspace_id,
+        base_currency_id=env.cny.id,
+        date_from=None,
+        date_to=None,
+        tag_filter=TagFilter(tags=("обмен",)),
+    )
+    assert [(p.date.isoformat(), p.rate) for p in by_tag.points] == [("2026-01-05", Decimal("10"))]
+
+    # Чужой тег и is_rate_only не попадают
+    foreign = await env.service.get_history(
+        env.workspace_id,
+        base_currency_id=env.cny.id,
+        date_from=None,
+        date_to=None,
+        tag_filter=TagFilter(tags=("секрет",)),
+    )
+    assert foreign.points == ()
+    assert foreign.wallet_points == {}
+
+    # untagged=True не захватывает is_rate_only (у которых tags=())
+    untagged = await env.service.get_history(
+        env.workspace_id,
+        base_currency_id=env.cny.id,
+        date_from=None,
+        date_to=None,
+        tag_filter=TagFilter(untagged=True),
+    )
+    assert [(p.date.isoformat(), p.rate) for p in untagged.points] == [("2026-01-07", Decimal("15"))]
+
+    # Пустой выбор -> пустой результат
+    empty = await env.service.get_history(
+        env.workspace_id,
+        base_currency_id=env.cny.id,
+        date_from=None,
+        date_to=None,
+        tag_filter=TagFilter(tags=(), untagged=False),
+    )
+    assert empty.points == ()
+    assert empty.wallet_points == {}
+
+
+async def test_cross_rate_with_fixed_rates_respects_tag_filter_on_baseline() -> None:
+    env = Environment()
+    await env.setup()
+    target_id = uuid4()
+    await env.add_expense(datetime(2026, 1, 1))
+    await env.add_expense(datetime(2026, 1, 20))
+    await env.add_topup("100", "1", datetime(2026, 1, 2, 10), tags=("карта",))
+    await env.add_topup("200", "1", datetime(2026, 1, 4, 10), tags=("прочее",))
+    await env.fixed_rates.add(
+        FixedRate(
+            id=uuid4(),
+            wallet_id=env.wallet_id,
+            target_currency_id=target_id,
+            rate=Decimal("5"),
+            occurred_at=datetime(2026, 1, 10, 12),
+        )
+    )
+
+    filtered = await env.service.get_history(
+        env.workspace_id,
+        base_currency_id=target_id,
+        date_from=datetime(2026, 1, 5),
+        date_to=None,
+        tag_filter=TagFilter(tags=("карта",)),
+    )
+    assert [(p.date.isoformat(), p.rate) for p in filtered.points] == [("2026-01-10", Decimal("20"))]
+
+    # При отсутствии подходящих пополнений кошелёк не порождает точек даже при наличии fixed_rates
+    no_match = await env.service.get_history(
+        env.workspace_id,
+        base_currency_id=target_id,
+        date_from=datetime(2026, 1, 5),
+        date_to=None,
+        tag_filter=TagFilter(tags=("неизвестный",)),
+    )
+    assert no_match.points == ()
+    assert no_match.wallet_points == {}

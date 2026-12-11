@@ -137,6 +137,7 @@ class WorkspaceRepository:
                         workspace_id=None,
                         category_id=None,
                         linked_expense_id=None,
+                        tags=[],
                     )
                 )
             await self._session.execute(sa_delete(transactions).where(transactions.c.workspace_id == workspace_id))

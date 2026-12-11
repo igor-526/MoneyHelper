@@ -20,6 +20,7 @@ class Transaction(Entity, TimestampMixin):
     legs: tuple[TransactionLeg, ...]
     occurred_at: datetime
     comment: str | None = None
+    tags: tuple[str, ...] = ()
     exclude_from_analytics: bool = False
     linked_expense_id: UUID | None = None
     auto_topup_amount: Decimal | None = None

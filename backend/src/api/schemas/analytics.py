@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, PlainSerializer, field_validator
 
 from api.schemas.local_datetime import validate_local_datetime
 from api.schemas.operation_filter import OperationIds
+from api.schemas.tag_filter import TagList
 from core.entities import CategoryType
 from core.schemas import Money
 
@@ -25,6 +26,8 @@ class AnalyticsQueryParams(BaseModel):
     category_ids: OperationIds | None = None
     currency_id: UUID | None = None
     type: CategoryType | None = None
+    tags: TagList | None = None
+    untagged: bool = False
 
     @field_validator("date_from", "date_to")
     @classmethod
@@ -53,6 +56,8 @@ class ExchangeRateHistoryQueryParams(BaseModel):
     include_excluded: bool = False
     date_from: datetime | None = None
     date_to: datetime | None = None
+    tags: TagList | None = None
+    untagged: bool = False
 
     @field_validator("date_from", "date_to")
     @classmethod

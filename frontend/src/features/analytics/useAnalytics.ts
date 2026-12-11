@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { toTagQueryParams } from "@/features/tags/tagFilter";
 import { useCurrentWorkspaceId } from "@/features/workspaces/WorkspaceContext";
 import { useApiClient } from "@/shared/api";
 import type { AnalyticsFilters, AnalyticsResult } from "./Analytics";
@@ -22,6 +23,7 @@ export function useAnalytics(filters: AnalyticsFilters) {
           type: filters.type,
           wallet_ids: filters.walletIds?.join(","),
           category_ids: filters.categoryIds?.join(","),
+          ...toTagQueryParams(filters),
         },
         signal,
       }),

@@ -5,7 +5,8 @@ from uuid import UUID, uuid4
 import pytest
 
 from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, Wallet, Workspace
-from core.exceptions import ClientError, NotFoundError
+from core.exceptions import ClientError, ConflictError, NotFoundError
+from core.schemas.tags import TagFilter
 from core.services.topup import TopupService
 from core.services.topup_legs import CrossCurrencyTopupLegs, SameCurrencyTopupLegs
 from tests.fakes import (
@@ -457,3 +458,125 @@ async def test_delete_unknown_or_foreign_topup_raises_not_found() -> None:
         await env.service.delete_topup(uuid4(), workspace_id)
     with pytest.raises(NotFoundError):
         await env.service.delete_topup(topup.id, uuid4())
+
+
+async def test_topup_tags_lifecycle_validation_and_linked_protection() -> None:
+    env = Environment()
+    cny = await env.currency("CNY")
+    workspace_id = await env.workspace(cny)
+    wallet = await env.wallet(workspace_id, cny)
+    category = await env.category(workspace_id)
+
+    created = await env.service.create_topup(
+        workspace_id,
+        wallet_id=wallet.id,
+        category_id=category.id,
+        legs=[leg(cny, "10")],
+        occurred_at=None,
+        tags=["  Обмен ", "Наличные", "обмен"],
+    )
+    assert created.tags == ("обмен", "наличные")
+
+    updated = await env.service.update_topup(
+        created.id,
+        workspace_id,
+        wallet_id=wallet.id,
+        category_id=category.id,
+        legs=[leg(cny, "10")],
+        occurred_at=None,
+        tags=["обмен"],
+    )
+    assert updated.tags == ("обмен",)
+
+    cleared = await env.service.update_topup(
+        created.id,
+        workspace_id,
+        wallet_id=wallet.id,
+        category_id=category.id,
+        legs=[leg(cny, "10")],
+        occurred_at=None,
+    )
+    assert cleared.tags == ()
+
+    with pytest.raises(ClientError):
+        await env.service.create_topup(
+            workspace_id,
+            wallet_id=wallet.id,
+            category_id=category.id,
+            legs=[leg(cny, "10")],
+            occurred_at=None,
+            tags=["#обмен"],
+        )
+
+    linked = await env.transactions.add(
+        Transaction(
+            id=uuid4(),
+            workspace_id=workspace_id,
+            wallet_id=wallet.id,
+            category_id=category.id,
+            legs=(leg(cny, "5"),),
+            occurred_at=datetime(2026, 1, 10, 12),
+            linked_expense_id=uuid4(),
+            tags=("авто",),
+            created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+    )
+    with pytest.raises(ConflictError):
+        await env.service.update_topup(
+            linked.id,
+            workspace_id,
+            wallet_id=wallet.id,
+            category_id=category.id,
+            legs=[leg(cny, "5")],
+            occurred_at=None,
+            tags=["новый"],
+        )
+
+
+async def test_list_topups_supports_all_tag_filter_states() -> None:
+    env = Environment()
+    cny = await env.currency("CNY")
+    workspace_id = await env.workspace(cny)
+    wallet = await env.wallet(workspace_id, cny)
+    category = await env.category(workspace_id)
+
+    t1 = await env.service.create_topup(
+        workspace_id,
+        wallet_id=wallet.id,
+        category_id=category.id,
+        legs=[leg(cny, "1")],
+        occurred_at=None,
+        tags=["обмен"],
+    )
+    t2 = await env.service.create_topup(
+        workspace_id,
+        wallet_id=wallet.id,
+        category_id=category.id,
+        legs=[leg(cny, "2")],
+        occurred_at=None,
+        tags=["бонус"],
+    )
+    t3 = await env.service.create_topup(
+        workspace_id, wallet_id=wallet.id, category_id=category.id, legs=[leg(cny, "3")], occurred_at=None
+    )
+
+    base_kwargs = {"wallet_id": None, "category_id": None, "date_from": None, "date_to": None}
+    items, total = await env.service.list_topups(
+        workspace_id, **base_kwargs, tag_filter=TagFilter(tags=("обмен", "бонус")), limit=20, offset=0
+    )
+    assert total == 2 and {t.id for t in items} == {t1.id, t2.id}
+
+    items, total = await env.service.list_topups(
+        workspace_id, **base_kwargs, tag_filter=TagFilter(untagged=True), limit=20, offset=0
+    )
+    assert total == 1 and [t.id for t in items] == [t3.id]
+
+    items, total = await env.service.list_topups(
+        workspace_id, **base_kwargs, tag_filter=TagFilter(tags=("обмен",), untagged=True), limit=20, offset=0
+    )
+    assert total == 2 and {t.id for t in items} == {t1.id, t3.id}
+
+    items, total = await env.service.list_topups(
+        workspace_id, **base_kwargs, tag_filter=TagFilter(tags=(), untagged=False), limit=20, offset=0
+    )
+    assert total == 0 and items == []

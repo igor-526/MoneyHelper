@@ -5,6 +5,8 @@ import { useSearchParams } from "react-router-dom";
 import { useCurrentWorkspace } from "@/features/workspaces/useCurrentWorkspace";
 import { CategorySelect } from "@/features/categories/CategorySelect";
 import { useCategories } from "@/features/categories/useCategories";
+import { TagInput, validateTags } from "@/features/tags/TagInput";
+import { useTags } from "@/features/tags/useTags";
 import { useWallets } from "@/features/wallets/useWallets";
 import { WalletRateCard } from "@/features/wallets/WalletRateCard";
 import { EmptyState, Icon, SplitIconButton, toLocalDateTime, useCurrencies } from "@/shared/ui";
@@ -49,14 +51,17 @@ export function OperationsTab({ kind, filters, page, onPageChange }: OperationsT
   const [selectionFilters, setSelectionFilters] = useState(filters);
   const [selected, setSelected] = useState<string[]>([]);
   const [selectionMode, setSelectionMode] = useState(false);
-  const [action, setAction] = useState<"move" | "delete">();
+  const [action, setAction] = useState<"move" | "tags" | "delete">();
   const [categoryId, setCategoryId] = useState<string>();
+  const [batchTags, setBatchTags] = useState<string[]>([]);
+  const batchTagsError = validateTags(batchTags);
   const batch = useOperationBatch(kind.categoryType);
   const clearSelection = () => {
     setSelected([]);
     setSelectionMode(false);
     setAction(undefined);
     setCategoryId(undefined);
+    setBatchTags([]);
   };
   if (scope !== selectionScope || selectionFilters !== filters) {
     setScope(selectionScope);
@@ -72,16 +77,22 @@ export function OperationsTab({ kind, filters, page, onPageChange }: OperationsT
     setSelected((ids) => (ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]));
   };
   const submitBatch = () => {
-    if (!selected.length || (action === "move" && !categoryId)) return;
-    batch.mutate(
-      { ids: selected, category_id: action === "move" ? categoryId : undefined },
-      {
-        onSuccess: () => {
-          clearSelection();
-          onPageChange(1);
-        },
-      },
-    );
+    if (!selected.length || !action) return;
+    const onSuccess = () => {
+      clearSelection();
+      onPageChange(1);
+    };
+    if (action === "move") {
+      if (!categoryId) return;
+      batch.mutate({ kind: "move", ids: selected, category_id: categoryId }, { onSuccess });
+      return;
+    }
+    if (action === "tags") {
+      if (batchTags.length === 0 || batchTagsError) return;
+      batch.mutate({ kind: "tags", ids: selected, tags: batchTags }, { onSuccess });
+      return;
+    }
+    batch.mutate({ kind: "delete", ids: selected }, { onSuccess });
   };
   const expenseId =
     kind.categoryType === "expense" && searchParams.get("tab") === "expense"
@@ -92,6 +103,7 @@ export function OperationsTab({ kind, filters, page, onPageChange }: OperationsT
   const { data: wallets = [] } = useWallets();
   const { data: categories = [] } = useCategories(kind.categoryType);
   const { data: currencies = [] } = useCurrencies();
+  const { data: tagSuggestions = [] } = useTags(undefined, action === "tags");
 
   const dateFrom = filters.dateRange
     ? toLocalDateTime(filters.dateRange[0].startOf("day"))
@@ -102,6 +114,8 @@ export function OperationsTab({ kind, filters, page, onPageChange }: OperationsT
     {
       walletIds: filters.walletIds,
       categoryIds: filters.categoryIds,
+      tags: filters.tags,
+      untagged: filters.untagged,
       commentQuery: filters.commentQuery,
       dateFrom,
       dateTo,
@@ -174,6 +188,13 @@ export function OperationsTab({ kind, filters, page, onPageChange }: OperationsT
             icon={<Icon name="folder-input" />}
             disabled={!selected.length || batch.isPending}
             onClick={() => setAction("move")}
+          />
+          <Button
+            aria-label="Добавить теги"
+            title="Добавить теги"
+            icon={<Icon name="tag" />}
+            disabled={!selected.length || batch.isPending}
+            onClick={() => setAction("tags")}
           />
           <Button
             aria-label="Удалить"
@@ -254,8 +275,14 @@ export function OperationsTab({ kind, filters, page, onPageChange }: OperationsT
       {action ? (
         <Modal
           open
-          title={action === "move" ? "Перенести операции" : "Удалить операции"}
-          okText={action === "move" ? "Перенести" : "Удалить"}
+          title={
+            action === "move"
+              ? "Перенести операции"
+              : action === "tags"
+                ? "Добавить теги"
+                : "Удалить операции"
+          }
+          okText={action === "move" ? "Перенести" : action === "tags" ? "Добавить" : "Удалить"}
           cancelText="Отмена"
           confirmLoading={batch.isPending}
           closable={!batch.isPending}
@@ -264,12 +291,15 @@ export function OperationsTab({ kind, filters, page, onPageChange }: OperationsT
           cancelButtonProps={{ disabled: batch.isPending }}
           okButtonProps={{
             danger: action === "delete",
-            disabled: action === "move" && !categoryId,
+            disabled:
+              (action === "move" && !categoryId) ||
+              (action === "tags" && (batchTags.length === 0 || Boolean(batchTagsError))),
           }}
           onOk={submitBatch}
           onCancel={() => {
             setAction(undefined);
             setCategoryId(undefined);
+            setBatchTags([]);
           }}
         >
           {action === "move" ? (
@@ -282,6 +312,21 @@ export function OperationsTab({ kind, filters, page, onPageChange }: OperationsT
               onChange={setCategoryId}
               disabled={batch.isPending}
             />
+          ) : action === "tags" ? (
+            <Flex vertical gap={8} style={{ minWidth: 0 }}>
+              <TagInput
+                aria-label="Теги"
+                value={batchTags}
+                onChange={setBatchTags}
+                suggestions={tagSuggestions}
+                disabled={batch.isPending}
+              />
+              {batchTagsError ? (
+                <Typography.Text type="danger" role="alert">
+                  {batchTagsError}
+                </Typography.Text>
+              ) : null}
+            </Flex>
           ) : (
             <Typography.Text>Выбрано для удаления: {selected.length}</Typography.Text>
           )}

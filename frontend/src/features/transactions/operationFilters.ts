@@ -1,9 +1,12 @@
 import dayjs, { type Dayjs } from "dayjs";
+import { hasActiveTagFilter, parseTagFilterFromUrl } from "@/features/tags/tagFilter";
 
 /** Фильтры вкладки операций; `categoryIds` есть только у вкладок с категориями (расход, пополнение). */
 export interface OperationFiltersState {
   walletIds?: string[];
   categoryIds?: string[];
+  tags?: string[];
+  untagged?: boolean;
   commentQuery?: string;
   dateRange: [Dayjs, Dayjs] | null; // null = без фильтра
 }
@@ -12,7 +15,14 @@ export const EMPTY_OPERATION_FILTERS: OperationFiltersState = {
   dateRange: null,
 };
 
-export const URL_FILTER_PARAMS = ["category_ids", "wallet_ids", "date_from", "date_to"] as const;
+export const URL_FILTER_PARAMS = [
+  "category_ids",
+  "wallet_ids",
+  "tags",
+  "untagged",
+  "date_from",
+  "date_to",
+] as const;
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -52,12 +62,17 @@ export function parseOperationFiltersFromUrl(searchParams: URLSearchParams): Ope
   if (walletIds !== undefined) next.walletIds = walletIds;
   const categoryIds = parseIdList(searchParams.get("category_ids"));
   if (categoryIds !== undefined) next.categoryIds = categoryIds;
+  const tagFilter = parseTagFilterFromUrl(searchParams);
+  if (tagFilter.tags !== undefined) next.tags = tagFilter.tags;
+  if (tagFilter.untagged) next.untagged = true;
   return next;
 }
 
 /** Число заданных фильтров — для значка на кнопке «Фильтры». */
 export function countActiveFilters(filters: OperationFiltersState): number {
-  return [filters.walletIds, filters.categoryIds, filters.dateRange].filter(
-    (value) => value !== undefined && value !== null,
-  ).length;
+  return (
+    [filters.walletIds, filters.categoryIds, filters.dateRange].filter(
+      (value) => value !== undefined && value !== null,
+    ).length + (hasActiveTagFilter(filters) ? 1 : 0)
+  );
 }

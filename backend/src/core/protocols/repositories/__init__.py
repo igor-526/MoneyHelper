@@ -1,5 +1,6 @@
 from .category_repository import CategoryRepository
 from .currency_repository import CurrencyRepository
+from .tag_reader import TagReader
 from .transaction_repository import TransactionRepository
 from .user_repository import UserRepository
 from .wallet_counter import WalletCounter
@@ -12,6 +13,7 @@ from .workspace_repository import WorkspaceRepository
 __all__ = [
     "CategoryRepository",
     "CurrencyRepository",
+    "TagReader",
     "TransactionRepository",
     "UserRepository",
     "WalletCounter",

@@ -1,9 +1,10 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from core.entities import CategoryType
+from core.entities import CategoryType, Transaction
 from core.exceptions import ClientError, ConflictError, NotFoundError
 from core.protocols import CategoryRepository, Clock, TransactionRepository
+from core.services.tag import parse_operation_tags
 from core.services.transaction_kind import get_of_type
 
 
@@ -30,14 +31,37 @@ class OperationBatch:
             raise ClientError("Категория должна быть того же типа, что и операции")
         await self._transactions.move_operations(workspace_id, ids, category_id, self._clock.now())
 
+    async def add_tags(self, workspace_id: UUID, ids: Sequence[UUID], tags: Sequence[str]) -> None:
+        normalized_tags = parse_operation_tags(tags)
+        if not normalized_tags:
+            raise ClientError("Необходимо указать хотя бы один тег")
+        operations = await self._load_validated(workspace_id, ids)
+        updates: dict[UUID, tuple[str, ...]] = {}
+        for operation in operations:
+            merged = parse_operation_tags([*operation.tags, *normalized_tags])
+            if merged != operation.tags:
+                updates[operation.id] = merged
+        if updates:
+            await self._transactions.set_operations_tags(
+                workspace_id,
+                updates,
+                self._clock.now(),
+                sync_linked_topups=self._kind is CategoryType.EXPENSE,
+            )
+
     async def _validate(self, workspace_id: UUID, ids: Sequence[UUID]) -> list[UUID]:
+        return [operation.id for operation in await self._load_validated(workspace_id, ids)]
+
+    async def _load_validated(self, workspace_id: UUID, ids: Sequence[UUID]) -> list[Transaction]:
         unique_ids = sorted(set(ids))
         await self._categories.lock_tree(workspace_id)
         await self._transactions.lock_operations(workspace_id, unique_ids)
+        operations: list[Transaction] = []
         for operation_id in unique_ids:
             operation = await get_of_type(self._transactions, self._categories, operation_id, workspace_id, self._kind)
             if operation is None:
                 raise NotFoundError("Операция не найдена")
             if operation.linked_expense_id is not None:
                 raise ConflictError("Автопополнение изменяется через связанный расход")
-        return unique_ids
+            operations.append(operation)
+        return operations

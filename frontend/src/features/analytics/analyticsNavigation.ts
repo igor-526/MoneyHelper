@@ -1,4 +1,5 @@
 import type { Category } from "@/features/categories/Category";
+import { toTagQueryParams } from "@/features/tags/tagFilter";
 import type { DateRange } from "@/shared/ui";
 import type { AnalyticsDirection } from "./Analytics";
 
@@ -11,6 +12,8 @@ export interface BuildTransactionsUrlParams {
   direction: AnalyticsDirection;
   categoryIds: string[];
   walletIds?: string[];
+  tags?: string[];
+  untagged?: boolean;
   dateRange: DateRange | null;
 }
 
@@ -67,6 +70,8 @@ export function buildTransactionsUrl({
   direction,
   categoryIds,
   walletIds,
+  tags,
+  untagged,
   dateRange,
 }: BuildTransactionsUrlParams): string {
   const params = new URLSearchParams();
@@ -74,6 +79,13 @@ export function buildTransactionsUrl({
   params.set("category_ids", categoryIds.join(","));
   if (walletIds !== undefined) {
     params.set("wallet_ids", walletIds.join(","));
+  }
+  const tagQuery = toTagQueryParams({ tags, untagged });
+  if (tagQuery.tags !== undefined) {
+    params.set("tags", tagQuery.tags);
+  }
+  if (tagQuery.untagged) {
+    params.set("untagged", "true");
   }
   if (dateRange !== null) {
     params.set("date_from", dateRange[0].format("YYYY-MM-DD"));

@@ -11,6 +11,7 @@ from api.schemas.analytics import (
     ExchangeRateHistoryQueryParams,
     ExchangeRatePointOut,
 )
+from api.schemas.tag_filter import build_tag_filter
 from core.services.analytics import AnalyticsService
 from core.services.exchange_rate_history import ExchangeRateHistoryService
 from depends.analytics import get_analytics_service, get_exchange_rate_history_service
@@ -33,6 +34,7 @@ async def get_exchange_rate_history(
         date_to=params.date_to,
         include_excluded=params.include_excluded,
         wallet_id=params.wallet_id,
+        tag_filter=build_tag_filter(params.tags, params.untagged),
     )
     return ExchangeRateHistoryOut(
         base_currency_id=history.base_currency_id,
@@ -64,6 +66,7 @@ async def get_analytics(
         category_ids=params.category_ids,
         currency_id=params.currency_id,
         type=params.type,
+        tag_filter=build_tag_filter(params.tags, params.untagged),
     )
     return AnalyticsOut(
         display_currency_id=display_currency_id,

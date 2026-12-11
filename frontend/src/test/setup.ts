@@ -3,6 +3,12 @@ import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeEach } from "vitest";
 import { resetMatchMedia } from "./matchMedia";
 
+const jsdomGetComputedStyle = window.getComputedStyle.bind(window);
+const getElementComputedStyle: typeof window.getComputedStyle = (element) =>
+  jsdomGetComputedStyle(element);
+window.getComputedStyle = getElementComputedStyle;
+globalThis.getComputedStyle = getElementComputedStyle;
+
 // jsdom не реализует ResizeObserver, а antd (Menu, Segmented и др.) его использует
 class ResizeObserverStub {
   observe() {}

@@ -7,6 +7,7 @@ from uuid import UUID
 from core.entities import CategoryType
 from core.exceptions import ClientError, NotFoundError
 from core.protocols import CurrencyRepository, TransactionRepository, WalletCurrencyReader, WorkspaceCurrencyReader
+from core.schemas.tags import TagFilter
 from core.services.analytics_dimensions import DIMENSIONS
 from core.services.rate_averaging import average_rates
 
@@ -47,6 +48,7 @@ class AnalyticsService:
         wallet_ids: Sequence[UUID] | None = None,
         category_ids: Sequence[UUID] | None = None,
         include_excluded: bool = False,
+        tag_filter: TagFilter | None = None,
     ) -> tuple[UUID, list[tuple[UUID | date, Decimal, Decimal]], list[UUID]]:
         if date_from is not None and date_to is not None and date_from > date_to:
             raise ClientError(INVALID_DATE_RANGE_MESSAGE)
@@ -72,6 +74,7 @@ class AnalyticsService:
             currency_id=currency_id,
             type=type,
             include_excluded=include_excluded,
+            tag_filter=tag_filter,
         )
         legs = [leg for leg in legs if currency_id_by_wallet.get(leg.wallet_id) == leg.currency_id]
         needed = {leg.currency_id for leg in legs} - {display_currency_id}

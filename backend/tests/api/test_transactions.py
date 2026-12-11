@@ -899,3 +899,179 @@ async def test_analytics_exclusion_flag_round_trip() -> None:
     response = client.put(resource, json=payload)
     assert response.status_code == 200
     assert response.json()["exclude_from_analytics"] is False
+
+
+async def test_transaction_tags_crud_auto_topup_sync_and_validation() -> None:
+    workspace_id = uuid4()
+    wallets, categories, currencies, rub_wallet, expense_cat, rub = await make_environment(workspace_id)
+    income_cat = await make_category(categories, workspace_id, CategoryType.INCOME)
+    cny = await make_currency(currencies, code="CNY")
+    cny_wallet = await wallets.add(
+        Wallet(
+            id=uuid4(),
+            workspace_id=workspace_id,
+            name="CNY",
+            icon="wallet",
+            currency_id=cny.id,
+            auto_topup_category_id=income_cat.id,
+            created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+    )
+    client, _ = make_client(
+        wallets=wallets,
+        categories=categories,
+        currencies=currencies,
+        workspace_id=workspace_id,
+        workspace_currency_id=rub.id,
+    )
+    path = transactions_url(workspace_id)
+    topups_path = f"/api/workspaces/{workspace_id}/topups"
+
+    # Создание расхода с нормализацией тегов и синхронизацией в автопополнение
+    created = client.post(
+        path,
+        json={
+            **transaction_payload(wallet_id=cny_wallet.id, category_id=expense_cat.id, amount="10"),
+            "auto_topup_amount": "120",
+            "tags": ["  Пекин ", "такси", "ПЕКИН"],
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["tags"] == ["пекин", "такси"]
+    tx_id = created.json()["id"]
+    assert client.get(f"{path}/{tx_id}").json()["tags"] == ["пекин", "такси"]
+    linked_topups = client.get(topups_path).json()["items"]
+    assert len(linked_topups) == 1
+    assert linked_topups[0]["tags"] == ["пекин", "такси"]
+
+    # PUT без поля tags очищает теги и у расхода, и у связанного автопополнения
+    cleared = client.put(
+        f"{path}/{tx_id}",
+        json={
+            **transaction_payload(wallet_id=cny_wallet.id, category_id=expense_cat.id, amount="10"),
+            "auto_topup_amount": "120",
+        },
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["tags"] == []
+    assert client.get(topups_path).json()["items"][0]["tags"] == []
+
+    # Невалидные теги отклоняются с 400
+    for bad_tags in (["#такси"], ["a,b"], ["две части"], [""], ["a" * 51], [f"t{i}" for i in range(21)]):
+        resp = client.post(
+            path,
+            json={**transaction_payload(wallet_id=rub_wallet.id, category_id=expense_cat.id), "tags": bad_tags},
+        )
+        assert resp.status_code == 400
+        assert "detail" in resp.json()
+
+
+async def test_transactions_tag_filters_all_states_and_combined_with_other_filters() -> None:
+    workspace_id = uuid4()
+    wallets, categories, currencies, w1, cat, rub = await make_environment(workspace_id)
+    w2 = await make_wallet(wallets, workspace_id, rub.id)
+    client, _ = make_client(
+        wallets=wallets,
+        categories=categories,
+        currencies=currencies,
+        workspace_id=workspace_id,
+        workspace_currency_id=rub.id,
+    )
+    path = transactions_url(workspace_id)
+    id_cafe = client.post(
+        path, json={**transaction_payload(wallet_id=w1.id, category_id=cat.id), "tags": ["кафе"]}
+    ).json()["id"]
+    id_taxi = client.post(
+        path, json={**transaction_payload(wallet_id=w1.id, category_id=cat.id), "tags": ["такси"]}
+    ).json()["id"]
+    id_empty = client.post(path, json=transaction_payload(wallet_id=w1.id, category_id=cat.id)).json()["id"]
+    client.post(path, json={**transaction_payload(wallet_id=w2.id, category_id=cat.id), "tags": ["кафе"]})
+
+    # ИЛИ по тегам + И по кошельку + пагинация
+    resp = client.get(path, params={"tags": "Кафе,такси", "wallet_ids": str(w1.id), "limit": "1"})
+    assert resp.status_code == 200
+    assert resp.json()["total"] == 2
+    assert len(resp.json()["items"]) == 1
+    assert resp.json()["items"][0]["id"] in {id_cafe, id_taxi}
+
+    # Только без тегов
+    untagged = client.get(path, params={"untagged": "true"})
+    assert untagged.status_code == 200
+    assert untagged.json()["total"] == 1
+    assert [item["id"] for item in untagged.json()["items"]] == [id_empty]
+
+    # Теги ИЛИ без тегов + И по кошельку
+    combined = client.get(path, params={"tags": "кафе", "untagged": "true", "wallet_ids": str(w1.id)})
+    assert combined.status_code == 200
+    assert combined.json()["total"] == 2
+    assert {item["id"] for item in combined.json()["items"]} == {id_cafe, id_empty}
+
+    # Пустой выбор
+    empty = client.get(path, params={"tags": ""})
+    assert empty.status_code == 200
+    assert empty.json()["items"] == []
+    assert empty.json()["total"] == 0
+
+    # Невалидный тег -> 400, чужой воркспейс -> 404
+    assert client.get(path, params={"tags": "#еда"}).status_code == 400
+    assert client.get(transactions_url(uuid4()), params={"tags": "кафе"}).status_code == 404
+
+
+async def test_transactions_bulk_add_tags_endpoint() -> None:
+    workspace_id = uuid4()
+    wallets, categories, currencies, rub_wallet, expense_cat, rub = await make_environment(workspace_id)
+    income_cat = await make_category(categories, workspace_id, CategoryType.INCOME)
+    cny = await make_currency(currencies, code="CNY")
+    cny_wallet = await wallets.add(
+        Wallet(
+            id=uuid4(),
+            workspace_id=workspace_id,
+            name="CNY",
+            icon="wallet",
+            currency_id=cny.id,
+            auto_topup_category_id=income_cat.id,
+            created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+    )
+    client, _ = make_client(
+        wallets=wallets,
+        categories=categories,
+        currencies=currencies,
+        workspace_id=workspace_id,
+        workspace_currency_id=rub.id,
+    )
+    path = transactions_url(workspace_id)
+    topups_path = f"/api/workspaces/{workspace_id}/topups"
+
+    tx1 = client.post(
+        path,
+        json={
+            **transaction_payload(wallet_id=cny_wallet.id, category_id=expense_cat.id, amount="10"),
+            "auto_topup_amount": "120",
+            "tags": ["кафе"],
+        },
+    ).json()["id"]
+    tx2 = client.post(path, json=transaction_payload(wallet_id=rub_wallet.id, category_id=expense_cat.id)).json()["id"]
+
+    # Успешное добавление с дедупликацией и синхронизацией автопополнения
+    resp = client.post(f"{path}/bulk/tags", json={"ids": [tx1, tx2], "tags": ["Кафе", "поездка"]})
+    assert resp.status_code == 204
+    assert client.get(f"{path}/{tx1}").json()["tags"] == ["кафе", "поездка"]
+    assert client.get(f"{path}/{tx2}").json()["tags"] == ["кафе", "поездка"]
+    assert client.get(topups_path).json()["items"][0]["tags"] == ["кафе", "поездка"]
+
+    # Превышение лимита 20 тегов -> 400 и полная атомарность
+    tx_full = client.post(
+        path,
+        json={
+            **transaction_payload(wallet_id=rub_wallet.id, category_id=expense_cat.id),
+            "tags": [f"t{i}" for i in range(20)],
+        },
+    ).json()["id"]
+    over = client.post(f"{path}/bulk/tags", json={"ids": [tx2, tx_full], "tags": ["доп"]})
+    assert over.status_code == 400
+    assert client.get(f"{path}/{tx2}").json()["tags"] == ["кафе", "поездка"]
+
+    # Пустой список тегов / чужой ID -> 400 / 404
+    assert client.post(f"{path}/bulk/tags", json={"ids": [tx2], "tags": []}).status_code == 400
+    assert client.post(f"{path}/bulk/tags", json={"ids": [str(uuid4())], "tags": ["тест"]}).status_code == 404

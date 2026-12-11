@@ -128,6 +128,36 @@ describe("useTransactions", () => {
     });
   });
 
+  it("передаёт tags и untagged в query для всех состояний тегового фильтра", async () => {
+    const { api, wrapper } = setup(() => transactionsPage());
+
+    renderHook(
+      () =>
+        useTransactions(
+          { tags: ["кафе", "такси"], untagged: true },
+          { offset: 0, limit: DEFAULT_PAGE_SIZE },
+        ),
+      { wrapper },
+    );
+    await waitFor(() => expect(api.requests).toHaveLength(1));
+    expect(api.requests[0]?.query).toMatchObject({ tags: "кафе,такси", untagged: true });
+
+    renderHook(() => useTransactions({ untagged: true }, { offset: 0, limit: DEFAULT_PAGE_SIZE }), {
+      wrapper,
+    });
+    await waitFor(() => expect(api.requests).toHaveLength(2));
+    expect(api.requests[1]?.query?.tags).toBeUndefined();
+    expect(api.requests[1]?.query?.untagged).toBe(true);
+
+    renderHook(
+      () => useTransactions({ tags: [], untagged: false }, { offset: 0, limit: DEFAULT_PAGE_SIZE }),
+      { wrapper },
+    );
+    await waitFor(() => expect(api.requests).toHaveLength(3));
+    expect(api.requests[2]?.query?.tags).toBe("");
+    expect(api.requests[2]?.query?.untagged).toBeUndefined();
+  });
+
   it("разные offset/limit кешируются раздельными ключами (оба запроса выполняются)", async () => {
     const { api, wrapper } = setup(() => transactionsPage());
     const { rerender, result } = renderHook(

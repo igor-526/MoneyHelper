@@ -7,8 +7,8 @@ interface Props {
   onChange: (value: string[]) => void;
 }
 
-const SELECT_ALL = "select-all";
-const INVERT = "invert";
+const SELECT_ALL = "#select-all";
+const INVERT = "#invert";
 
 export function FilterMultiSelect({ label, options, value, onChange }: Props) {
   const available = options.map((option) => option.value);

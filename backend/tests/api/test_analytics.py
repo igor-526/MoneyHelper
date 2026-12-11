@@ -96,6 +96,7 @@ class Environment:
         legs: dict[UUID, str],
         occurred_at: datetime = IN_RANGE,
         linked_expense_id: UUID | None = None,
+        tags: tuple[str, ...] = (),
     ) -> UUID:
         transaction = await self.transactions.add(
             Transaction(
@@ -106,6 +107,7 @@ class Environment:
                 legs=tuple(TransactionLeg(currency_id=c, amount=Decimal(a)) for c, a in legs.items()),
                 occurred_at=occurred_at,
                 linked_expense_id=linked_expense_id,
+                tags=tags,
                 created_at=occurred_at,
             )
         )
@@ -454,3 +456,48 @@ async def test_income_analytics_excludes_linked_and_rate_only_topups() -> None:
 
     assert response.status_code == 200
     assert response.json()["buckets"] == [{"group_key": str(env.income), "income": "500.00", "expense": "0.00"}]
+
+
+async def test_analytics_tag_filters_preserve_conversion_rate_and_validate() -> None:
+    env = Environment()
+    await env.setup()
+    # Пополнение CNY без тегов (курс 10)
+    await env.topup_cny()
+    # Расход CNY с тегом "кафе": 20 CNY -> 200 RUB
+    await env.add_operation(env.cny_wallet, env.expense, {env.cny.id: "20"}, tags=("кафе",))
+    # Расход RUB без тегов: 50 RUB
+    await env.add_operation(env.rub_wallet, env.expense, {env.rub.id: "50"})
+    # Ручное пополнение RUB без тегов: 100 RUB + связанное автопополнение без тегов
+    await env.add_operation(env.rub_wallet, env.income, {env.rub.id: "100"})
+    exp_id = await env.add_operation(env.rub_wallet, env.expense, {env.rub.id: "30"}, tags=("такси",))
+    await env.add_operation(env.rub_wallet, env.income, {env.rub.id: "30"}, linked_expense_id=exp_id)
+
+    # Расход с тегом "кафе" конвертируется по общему курсу воркспейса
+    resp = env.get("category", type="expense", tags="Кафе")
+    assert resp.status_code == 200
+    assert resp.json()["unconverted_currencies"] == []
+    assert resp.json()["buckets"] == [{"group_key": str(env.expense), "income": "0.00", "expense": "200.00"}]
+
+    # Доходы без тегов: 100 RUB + 1000 RUB (пополнение CNY), автопополнение исключено
+    untagged = env.get("day", type="income", untagged="true")
+    assert untagged.status_code == 200
+    assert untagged.json()["buckets"] == [{"group_key": "2026-01-15", "income": "1100.00", "expense": "0.00"}]
+
+    # Тег ИЛИ без тегов
+    combined = env.get("category", type="expense", tags="кафе", untagged="true")
+    assert combined.status_code == 200
+    assert combined.json()["buckets"] == [{"group_key": str(env.expense), "income": "0.00", "expense": "250.00"}]
+
+    # Пустой выбор -> 200 с пустыми buckets и unconverted_currencies
+    empty = env.get("wallet", tags="")
+    assert empty.status_code == 200
+    assert empty.json()["buckets"] == []
+    assert empty.json()["unconverted_currencies"] == []
+
+    # Невалидный тег -> 400, чужой воркспейс -> 404
+    assert env.get("category", tags="#поездка").status_code == 400
+    other = env.client.get(
+        f"/api/workspaces/{uuid4()}/analytics",
+        params={"date_from": DATE_FROM, "date_to": DATE_TO, "group_by": "category", "tags": "кафе"},
+    )
+    assert other.status_code == 404

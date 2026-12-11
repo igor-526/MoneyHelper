@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
@@ -8,6 +8,7 @@ from uuid import UUID
 
 from core.entities import CategoryType, DatedTopupLegRecord, LegRecord, TopupLegRecord, Transaction, TransactionLeg
 from core.protocols.exchange_rate_history_reader import TopupHistoryBaseline
+from core.schemas.tags import TagFilter
 from tests.fakes.category_repository import InMemoryCategoryRepository
 
 if TYPE_CHECKING:
@@ -21,6 +22,9 @@ class _RateOnlyTopup:
     legs: tuple[TransactionLeg, ...]
     occurred_at: datetime
     exclude_from_analytics: bool
+    workspace_id: UUID | None = None
+    is_rate_only: bool = True
+    tags: tuple[str, ...] = ()
 
 
 class InMemoryTransactionRepository:
@@ -60,6 +64,9 @@ class InMemoryTransactionRepository:
                 legs=transaction.legs,
                 occurred_at=transaction.occurred_at,
                 exclude_from_analytics=transaction.exclude_from_analytics,
+                workspace_id=None,
+                is_rate_only=True,
+                tags=(),
             )
 
     def delete_workspace_transactions(self, workspace_id: UUID, wallet_ids: set[UUID] | None = None) -> None:
@@ -126,6 +133,9 @@ class InMemoryTransactionRepository:
                     legs=transaction.legs,
                     occurred_at=transaction.occurred_at,
                     exclude_from_analytics=transaction.exclude_from_analytics,
+                    workspace_id=transaction.workspace_id,
+                    is_rate_only=False,
+                    tags=transaction.tags,
                 )
             )
         if linked_wallets is not None:
@@ -149,6 +159,7 @@ class InMemoryTransactionRepository:
         wallet_ids: Sequence[UUID] | None = None,
         category_ids: Sequence[UUID] | None = None,
         comment_query: str | None = None,
+        tag_filter: TagFilter | None = None,
     ) -> list[Transaction]:
         result = []
         for transaction in self._transactions.values():
@@ -172,6 +183,8 @@ class InMemoryTransactionRepository:
                 continue
             if comment_query and comment_query.lower() not in (transaction.comment or "").lower():
                 continue
+            if tag_filter is not None and not tag_filter.matches(transaction.tags):
+                continue
             result.append(transaction)
         return result
 
@@ -193,6 +206,18 @@ class InMemoryTransactionRepository:
                 linked[expense_id] = transaction
         return linked
 
+    async def list_tags(self, workspace_id: UUID, *, type: CategoryType | None = None) -> list[str]:
+        found: set[str] = set()
+        for transaction in self._transactions.values():
+            if transaction.workspace_id != workspace_id:
+                continue
+            if type is not None:
+                category = await self._categories.get_by_id(transaction.category_id, workspace_id)
+                if category is None or category.type is not type:
+                    continue
+            found.update(transaction.tags)
+        return sorted(found)
+
     async def list_legs_for_analytics(
         self,
         workspace_id: UUID,
@@ -206,6 +231,7 @@ class InMemoryTransactionRepository:
         wallet_ids: Sequence[UUID] | None = None,
         category_ids: Sequence[UUID] | None = None,
         include_excluded: bool = False,
+        tag_filter: TagFilter | None = None,
     ) -> list[LegRecord]:
         records = []
         for transaction in self._transactions.values():
@@ -226,6 +252,8 @@ class InMemoryTransactionRepository:
             if wallet_ids is not None and transaction.wallet_id not in wallet_ids:
                 continue
             if category_ids is not None and transaction.category_id not in category_ids:
+                continue
+            if tag_filter is not None and not tag_filter.matches(transaction.tags):
                 continue
             category = await self._categories.get_by_id(transaction.category_id, workspace_id)
             if category is None:
@@ -280,6 +308,7 @@ class InMemoryTransactionRepository:
         include_excluded: bool = False,
         wallet_ids: Sequence[UUID] | None = None,
         baseline: TopupHistoryBaseline | None = None,
+        tag_filter: TagFilter | None = None,
     ) -> list[DatedTopupLegRecord]:
         topups, window = await self._shared_topups(workspace_id)
         if window is None:
@@ -288,6 +317,9 @@ class InMemoryTransactionRepository:
         matching: list[_RateOnlyTopup] = []
         prior: dict[UUID, _RateOnlyTopup] = {}
         for topup in topups:
+            if tag_filter is not None and tag_filter.is_active:
+                if topup.is_rate_only or topup.workspace_id != workspace_id or not tag_filter.matches(topup.tags):
+                    continue
             if wallet_ids is not None and topup.wallet_id not in wallet_ids:
                 continue
             if date_to is not None and topup.occurred_at > date_to:
@@ -331,6 +363,7 @@ class InMemoryTransactionRepository:
         wallet_ids: Sequence[UUID] | None = None,
         category_ids: Sequence[UUID] | None = None,
         comment_query: str | None = None,
+        tag_filter: TagFilter | None = None,
         limit: int,
         offset: int,
     ) -> list[Transaction]:
@@ -344,6 +377,7 @@ class InMemoryTransactionRepository:
                 wallet_ids=wallet_ids,
                 category_ids=category_ids,
                 comment_query=comment_query,
+                tag_filter=tag_filter,
                 date_to=date_to,
             ),
             key=lambda transaction: (transaction.occurred_at, transaction.id),
@@ -363,6 +397,7 @@ class InMemoryTransactionRepository:
         wallet_ids: Sequence[UUID] | None = None,
         category_ids: Sequence[UUID] | None = None,
         comment_query: str | None = None,
+        tag_filter: TagFilter | None = None,
     ) -> int:
         return len(
             await self._filter(
@@ -374,6 +409,7 @@ class InMemoryTransactionRepository:
                 wallet_ids=wallet_ids,
                 category_ids=category_ids,
                 comment_query=comment_query,
+                tag_filter=tag_filter,
                 date_to=date_to,
             )
         )
@@ -390,6 +426,7 @@ class InMemoryTransactionRepository:
         comment: str | None,
         now: datetime,
         exclude_from_analytics: bool = False,
+        tags: Sequence[str] = (),
     ) -> Transaction | None:
         transaction = self._transactions.get(transaction_id)
         if transaction is None or transaction.workspace_id != workspace_id:
@@ -401,6 +438,7 @@ class InMemoryTransactionRepository:
                 "legs": tuple(legs),
                 "occurred_at": occurred_at,
                 "comment": comment,
+                "tags": tuple(tags),
                 "updated_at": now,
                 "exclude_from_analytics": exclude_from_analytics,
             }
@@ -418,6 +456,24 @@ class InMemoryTransactionRepository:
                 self._transactions[transaction_id] = operation.model_copy(
                     update={"category_id": category_id, "updated_at": now}
                 )
+
+    async def set_operations_tags(
+        self,
+        workspace_id: UUID,
+        updates: Mapping[UUID, Sequence[str]],
+        now: datetime,
+        *,
+        sync_linked_topups: bool = False,
+    ) -> None:
+        for operation_id, operation_tags in updates.items():
+            tags_tuple = tuple(operation_tags)
+            operation = await self.get_by_id(operation_id, workspace_id)
+            if operation is not None:
+                self._transactions[operation_id] = operation.model_copy(update={"tags": tags_tuple, "updated_at": now})
+            if sync_linked_topups:
+                linked = (await self.list_linked_topups(workspace_id, [operation_id])).get(operation_id)
+                if linked is not None:
+                    self._transactions[linked.id] = linked.model_copy(update={"tags": tags_tuple, "updated_at": now})
 
     async def delete(self, transaction_id: UUID, workspace_id: UUID) -> bool:
         transaction = self._transactions.get(transaction_id)

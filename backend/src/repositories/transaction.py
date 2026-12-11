@@ -1,16 +1,17 @@
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Row, Select, and_, func, insert, or_, select
+from sqlalchemy import ColumnElement, Row, Select, and_, false, func, insert, or_, select
 from sqlalchemy import delete as sa_delete
 from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.entities import CategoryType, DatedTopupLegRecord, LegRecord, TopupLegRecord, Transaction, TransactionLeg
 from core.protocols.exchange_rate_history_reader import TopupHistoryBaseline
+from core.schemas.tags import TagFilter
 from models import categories, currencies, transaction_legs, transactions, wallets, workspace_wallets, workspaces
 
 
@@ -51,6 +52,19 @@ def shared_topup_ids(workspace_id: UUID, *, range_start: datetime | None = None)
     return query
 
 
+def _apply_tag_filter(query: Any, tag_filter: TagFilter | None) -> Any:
+    if tag_filter is None or not tag_filter.is_active:
+        return query
+    if tag_filter.is_empty_match:
+        return query.where(false())
+    conditions: list[ColumnElement[bool]] = []
+    if tag_filter.tags:
+        conditions.append(transactions.c.tags.overlap(list(tag_filter.tags)))
+    if tag_filter.untagged:
+        conditions.append(func.cardinality(transactions.c.tags) == 0)
+    return query.where(or_(*conditions))
+
+
 def _map_row(row: Row[Any], legs: tuple[TransactionLeg, ...]) -> Transaction:
     return Transaction(
         id=row.id,
@@ -60,6 +74,7 @@ def _map_row(row: Row[Any], legs: tuple[TransactionLeg, ...]) -> Transaction:
         legs=legs,
         occurred_at=row.occurred_at,
         comment=row.comment,
+        tags=tuple(row.tags),
         exclude_from_analytics=row.exclude_from_analytics,
         linked_expense_id=row.linked_expense_id,
         created_at=row.created_at,
@@ -68,7 +83,11 @@ def _map_row(row: Row[Any], legs: tuple[TransactionLeg, ...]) -> Transaction:
 
 
 def _prior_topups(
-    workspace_id: UUID, date_from: datetime, baseline: TopupHistoryBaseline, include_excluded: bool
+    workspace_id: UUID,
+    date_from: datetime,
+    baseline: TopupHistoryBaseline,
+    include_excluded: bool,
+    tag_filter: TagFilter | None = None,
 ) -> Select[tuple[UUID]]:
     workspace_leg = transaction_legs.alias("baseline_workspace_leg")
     wallet_leg = transaction_legs.alias("baseline_wallet_leg")
@@ -102,6 +121,12 @@ def _prior_topups(
     )
     if not include_excluded:
         query = query.where(transactions.c.exclude_from_analytics.is_(False))
+    if tag_filter is not None and tag_filter.is_active:
+        query = query.where(
+            transactions.c.workspace_id == workspace_id,
+            transactions.c.is_rate_only.is_(False),
+        )
+        query = _apply_tag_filter(query, tag_filter)
     return query
 
 
@@ -118,6 +143,7 @@ class TransactionRepository:
                 category_id=transaction.category_id,
                 occurred_at=transaction.occurred_at,
                 comment=transaction.comment,
+                tags=list(transaction.tags),
                 exclude_from_analytics=transaction.exclude_from_analytics,
                 linked_expense_id=transaction.linked_expense_id,
                 created_at=transaction.created_at,
@@ -157,11 +183,26 @@ class TransactionRepository:
         legs = await self._load_legs_map([row.id for row in rows])
         return {row.linked_expense_id: _map_row(row, legs[row.id]) for row in rows}
 
-    # `list_legs_for_analytics`/`list_topup_legs_for_rates` объявлены раньше `list`/`count` в теле класса:
+    # Методы с возвращаемым типом `list[...]` объявлены раньше `list`/`count` в теле класса:
     # имя `list` внутри тела класса начинает ссылаться на одноимённый метод сразу после его определения
-    # (Python вычисляет аннотации `def` эагерно в пространстве имён класса), поэтому бare-аннотация
+    # (Python вычисляет аннотации `def` эагерно в пространстве имён класса), поэтому bare-аннотация
     # `-> list[LegRecord]` ниже перестала бы резолвиться к встроенному generic-типу, если бы шла после
     # `async def list(...)` (тот же приём уже применён в `tests/fakes/transaction_repository.py`).
+    async def list_tags(self, workspace_id: UUID, *, type: CategoryType | None = None) -> list[str]:
+        joined: Any = transactions
+        if type is not None:
+            joined = joined.join(categories, categories.c.id == transactions.c.category_id)
+        inner = (
+            select(func.unnest(transactions.c.tags).label("tag"))
+            .select_from(joined)
+            .where(transactions.c.workspace_id == workspace_id, transactions.c.is_rate_only.is_(False))
+        )
+        if type is not None:
+            inner = inner.where(categories.c.type == type)
+        tags_subq = inner.subquery()
+        query = select(tags_subq.c.tag).distinct().order_by(tags_subq.c.tag.asc())
+        return list((await self._session.execute(query)).scalars())
+
     async def list_legs_for_analytics(
         self,
         workspace_id: UUID,
@@ -175,6 +216,7 @@ class TransactionRepository:
         wallet_ids: Sequence[UUID] | None = None,
         category_ids: Sequence[UUID] | None = None,
         include_excluded: bool = False,
+        tag_filter: TagFilter | None = None,
     ) -> list[LegRecord]:
         query = (
             select(
@@ -214,6 +256,7 @@ class TransactionRepository:
             query = query.where(categories.c.type == type)
         if not include_excluded:
             query = query.where(transactions.c.exclude_from_analytics.is_(False))
+        query = _apply_tag_filter(query, tag_filter)
         rows = await self._session.execute(query)
         return [
             LegRecord(
@@ -261,6 +304,7 @@ class TransactionRepository:
         include_excluded: bool = False,
         wallet_ids: Sequence[UUID] | None = None,
         baseline: TopupHistoryBaseline | None = None,
+        tag_filter: TagFilter | None = None,
     ) -> list[DatedTopupLegRecord]:
         query = (
             select(
@@ -273,10 +317,16 @@ class TransactionRepository:
             .select_from(transaction_legs.join(transactions, transactions.c.id == transaction_legs.c.transaction_id))
             .where(transactions.c.id.in_(shared_topup_ids(workspace_id)))
         )
+        if tag_filter is not None and tag_filter.is_active:
+            query = query.where(
+                transactions.c.workspace_id == workspace_id,
+                transactions.c.is_rate_only.is_(False),
+            )
+            query = _apply_tag_filter(query, tag_filter)
         if date_from is not None:
             start: ColumnElement[bool] = transactions.c.occurred_at >= date_from
             if baseline is not None:
-                prior = _prior_topups(workspace_id, date_from, baseline, include_excluded)
+                prior = _prior_topups(workspace_id, date_from, baseline, include_excluded, tag_filter)
                 start = or_(start, transactions.c.id.in_(prior))
             query = query.where(start)
         if date_to is not None:
@@ -309,6 +359,7 @@ class TransactionRepository:
         wallet_ids: Sequence[UUID] | None = None,
         category_ids: Sequence[UUID] | None = None,
         comment_query: str | None = None,
+        tag_filter: TagFilter | None = None,
         limit: int,
         offset: int,
     ) -> list[Transaction]:
@@ -321,6 +372,7 @@ class TransactionRepository:
             wallet_ids=wallet_ids,
             category_ids=category_ids,
             comment_query=comment_query,
+            tag_filter=tag_filter,
             date_to=date_to,
         )
         rows = (
@@ -345,6 +397,7 @@ class TransactionRepository:
         wallet_ids: Sequence[UUID] | None = None,
         category_ids: Sequence[UUID] | None = None,
         comment_query: str | None = None,
+        tag_filter: TagFilter | None = None,
     ) -> int:
         joined: Any = transactions
         if type is not None:
@@ -363,6 +416,7 @@ class TransactionRepository:
             wallet_ids=wallet_ids,
             category_ids=category_ids,
             comment_query=comment_query,
+            tag_filter=tag_filter,
             date_to=date_to,
         )
         return (await self._session.execute(query)).scalar_one()
@@ -379,6 +433,7 @@ class TransactionRepository:
         comment: str | None,
         now: datetime,
         exclude_from_analytics: bool = False,
+        tags: Sequence[str] = (),
     ) -> Transaction | None:
         result = await self._session.execute(
             sa_update(transactions)
@@ -392,6 +447,7 @@ class TransactionRepository:
                 category_id=category_id,
                 occurred_at=occurred_at,
                 comment=comment,
+                tags=list(tags),
                 updated_at=now,
                 exclude_from_analytics=exclude_from_analytics,
             )
@@ -427,6 +483,36 @@ class TransactionRepository:
             )
             .values(category_id=category_id, updated_at=now)
         )
+
+    async def set_operations_tags(
+        self,
+        workspace_id: UUID,
+        updates: Mapping[UUID, Sequence[str]],
+        now: datetime,
+        *,
+        sync_linked_topups: bool = False,
+    ) -> None:
+        for operation_id, operation_tags in updates.items():
+            tags_list = list(operation_tags)
+            await self._session.execute(
+                sa_update(transactions)
+                .where(
+                    transactions.c.workspace_id == workspace_id,
+                    transactions.c.id == operation_id,
+                    transactions.c.is_rate_only.is_(False),
+                )
+                .values(tags=tags_list, updated_at=now)
+            )
+            if sync_linked_topups:
+                await self._session.execute(
+                    sa_update(transactions)
+                    .where(
+                        transactions.c.workspace_id == workspace_id,
+                        transactions.c.linked_expense_id == operation_id,
+                        transactions.c.is_rate_only.is_(False),
+                    )
+                    .values(tags=tags_list, updated_at=now)
+                )
 
     async def delete(self, transaction_id: UUID, workspace_id: UUID) -> bool:
         result = await self._session.execute(
@@ -484,6 +570,7 @@ class TransactionRepository:
         wallet_ids: Sequence[UUID] | None = None,
         category_ids: Sequence[UUID] | None = None,
         comment_query: str | None = None,
+        tag_filter: TagFilter | None = None,
     ) -> Any:
         joined: Any = transactions
         if type is not None:
@@ -502,6 +589,7 @@ class TransactionRepository:
             wallet_ids=wallet_ids,
             category_ids=category_ids,
             comment_query=comment_query,
+            tag_filter=tag_filter,
             date_to=date_to,
         )
 
@@ -517,6 +605,7 @@ class TransactionRepository:
         wallet_ids: Sequence[UUID] | None = None,
         category_ids: Sequence[UUID] | None = None,
         comment_query: str | None = None,
+        tag_filter: TagFilter | None = None,
     ) -> Any:
         if wallet_id is not None:
             query = query.where(transactions.c.wallet_id == wallet_id)
@@ -534,4 +623,4 @@ class TransactionRepository:
             query = query.where(transactions.c.category_id.in_(category_ids))
         if comment_query:
             query = query.where(transactions.c.comment.icontains(comment_query, autoescape=True))
-        return query
+        return _apply_tag_filter(query, tag_filter)

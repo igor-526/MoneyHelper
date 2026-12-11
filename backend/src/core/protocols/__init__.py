@@ -18,6 +18,7 @@ from .password_hasher import PasswordHasher
 from .repositories import (
     CategoryRepository,
     CurrencyRepository,
+    TagReader,
     TransactionRepository,
     UserRepository,
     WalletCounter,
@@ -45,6 +46,7 @@ __all__ = [
     "ObjectStorage",
     "OperationClock",
     "PasswordHasher",
+    "TagReader",
     "TokenIssuer",
     "TokenVerifier",
     "TopupLegsRule",

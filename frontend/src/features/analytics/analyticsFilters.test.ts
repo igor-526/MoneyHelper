@@ -11,5 +11,16 @@ describe("countAnalyticsFilters", () => {
     expect(countAnalyticsFilters({ categoryIds: [] })).toBe(1);
     expect(countAnalyticsFilters({ walletIds: [], categoryIds: [] })).toBe(2);
     expect(countAnalyticsFilters({ walletIds: ["w1", "w2"], categoryIds: ["c2"] })).toBe(2);
+    expect(countAnalyticsFilters({ tags: ["кафе"] })).toBe(1);
+    expect(countAnalyticsFilters({ untagged: true })).toBe(1);
+    expect(countAnalyticsFilters({ tags: [], untagged: false })).toBe(1);
+    expect(
+      countAnalyticsFilters({
+        walletIds: ["w1"],
+        categoryIds: ["c2"],
+        tags: ["кафе"],
+        untagged: true,
+      }),
+    ).toBe(3);
   });
 });

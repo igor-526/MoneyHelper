@@ -8,6 +8,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, User, Wallet, Workspace
+from core.protocols.exchange_rate_history_reader import TopupHistoryBaseline
+from core.schemas.tags import TagFilter
 from models import categories as categories_table
 from models import currencies as currencies_table
 from models import transaction_legs as transaction_legs_table
@@ -102,6 +104,7 @@ def make_transaction(
     amount: Decimal = Decimal("100.00"),
     occurred_at: datetime = DEFAULT_OCCURRED_AT,
     linked_expense_id: UUID | None = None,
+    tags: tuple[str, ...] = (),
 ) -> Transaction:
     return Transaction(
         id=uuid4(),
@@ -111,6 +114,7 @@ def make_transaction(
         legs=(TransactionLeg(currency_id=currency_id, amount=amount),),
         occurred_at=occurred_at,
         linked_expense_id=linked_expense_id,
+        tags=tags,
         created_at=DEFAULT_CREATED_AT,
     )
 
@@ -122,6 +126,7 @@ def make_topup(
     legs: tuple[TransactionLeg, ...],
     *,
     occurred_at: datetime = DEFAULT_OCCURRED_AT,
+    tags: tuple[str, ...] = (),
 ) -> Transaction:
     return Transaction(
         id=uuid4(),
@@ -130,6 +135,7 @@ def make_topup(
         category_id=category_id,
         legs=legs,
         occurred_at=occurred_at,
+        tags=tags,
         created_at=DEFAULT_CREATED_AT,
     )
 
@@ -1075,3 +1081,384 @@ async def test_list_legs_for_analytics_income_excludes_linked_and_rate_only_topu
 
     assert len(legs) == 1
     assert legs[0].amount == Decimal("200.00")
+
+
+async def test_tags_persistence_list_tags_filters_and_bulk_set_in_postgres(db_session: AsyncSession) -> None:
+    owner = await make_user(db_session)
+    ws = await make_workspace(db_session, owner)
+    other_ws = await make_workspace(db_session, owner)
+    rub = await make_currency(db_session, "RUB")
+    wallet = await make_wallet(db_session, ws.id, rub.id)
+    other_wallet = await make_wallet(db_session, other_ws.id, rub.id)
+    exp_cat = await make_category(db_session, ws.id, CategoryType.EXPENSE)
+    inc_cat = await make_category(db_session, ws.id, CategoryType.INCOME)
+    other_exp_cat = await make_category(db_session, other_ws.id, CategoryType.EXPENSE)
+    repo = TransactionRepository(db_session)
+
+    tx_cafe = await repo.add(
+        make_transaction(ws.id, wallet.id, exp_cat.id, rub.id, amount=Decimal("10"), tags=("кафе", "обед"))
+    )
+    tx_taxi = await repo.add(
+        make_transaction(ws.id, wallet.id, exp_cat.id, rub.id, amount=Decimal("20"), tags=("такси",))
+    )
+    linked_topup = await repo.add(
+        make_transaction(
+            ws.id,
+            wallet.id,
+            inc_cat.id,
+            rub.id,
+            amount=Decimal("20"),
+            linked_expense_id=tx_taxi.id,
+            tags=("такси",),
+        )
+    )
+    tx_empty = await repo.add(make_transaction(ws.id, wallet.id, exp_cat.id, rub.id, amount=Decimal("30")))
+    await repo.add(make_transaction(ws.id, wallet.id, inc_cat.id, rub.id, amount=Decimal("50"), tags=("зарплата",)))
+    await repo.add(
+        make_transaction(other_ws.id, other_wallet.id, other_exp_cat.id, rub.id, amount=Decimal("40"), tags=("чужой",))
+    )
+    await db_session.flush()
+
+    # list_tags: общий словарь и по типам + изоляция воркспейсов
+    assert await repo.list_tags(ws.id) == ["зарплата", "кафе", "обед", "такси"]
+    assert await repo.list_tags(ws.id, type=CategoryType.EXPENSE) == ["кафе", "обед", "такси"]
+    assert await repo.list_tags(ws.id, type=CategoryType.INCOME) == ["зарплата", "такси"]
+
+    # Все 5 состояний TagFilter в list/count
+    total_all = await repo.count(
+        ws.id, wallet_id=None, category_id=None, type=CategoryType.EXPENSE, date_from=None, date_to=None
+    )
+    assert total_all == 3
+    by_tags = await repo.list(
+        ws.id,
+        wallet_id=None,
+        category_id=None,
+        type=CategoryType.EXPENSE,
+        date_from=None,
+        date_to=None,
+        tag_filter=TagFilter(tags=("кафе", "такси")),
+        limit=20,
+        offset=0,
+    )
+    assert {t.id for t in by_tags} == {tx_cafe.id, tx_taxi.id}
+    total_by_tags = await repo.count(
+        ws.id,
+        wallet_id=None,
+        category_id=None,
+        type=CategoryType.EXPENSE,
+        date_from=None,
+        date_to=None,
+        tag_filter=TagFilter(tags=("кафе", "такси")),
+    )
+    assert total_by_tags == 2
+
+    untagged = await repo.list(
+        ws.id,
+        wallet_id=None,
+        category_id=None,
+        type=CategoryType.EXPENSE,
+        date_from=None,
+        date_to=None,
+        tag_filter=TagFilter(untagged=True),
+        limit=20,
+        offset=0,
+    )
+    assert [t.id for t in untagged] == [tx_empty.id]
+    total_untagged = await repo.count(
+        ws.id,
+        wallet_id=None,
+        category_id=None,
+        type=CategoryType.EXPENSE,
+        date_from=None,
+        date_to=None,
+        tag_filter=TagFilter(untagged=True),
+    )
+    assert total_untagged == 1
+
+    both = await repo.list(
+        ws.id,
+        wallet_id=None,
+        category_id=None,
+        type=CategoryType.EXPENSE,
+        date_from=None,
+        date_to=None,
+        tag_filter=TagFilter(tags=("кафе",), untagged=True),
+        limit=20,
+        offset=0,
+    )
+    assert {t.id for t in both} == {tx_cafe.id, tx_empty.id}
+
+    empty = await repo.list(
+        ws.id,
+        wallet_id=None,
+        category_id=None,
+        type=CategoryType.EXPENSE,
+        date_from=None,
+        date_to=None,
+        tag_filter=TagFilter(tags=(), untagged=False),
+        limit=20,
+        offset=0,
+    )
+    assert empty == []
+    total_empty = await repo.count(
+        ws.id,
+        wallet_id=None,
+        category_id=None,
+        type=CategoryType.EXPENSE,
+        date_from=None,
+        date_to=None,
+        tag_filter=TagFilter(tags=(), untagged=False),
+    )
+    assert total_empty == 0
+
+    # set_operations_tags синхронизирует связанные автопополнения
+    await repo.set_operations_tags(
+        ws.id,
+        {tx_taxi.id: ("такси", "поездка"), tx_empty.id: ("поездка",)},
+        DEFAULT_CREATED_AT,
+        sync_linked_topups=True,
+    )
+    await db_session.flush()
+    reloaded_taxi = await repo.get_by_id(tx_taxi.id, ws.id)
+    reloaded_linked = await repo.get_by_id(linked_topup.id, ws.id)
+    assert reloaded_taxi is not None and reloaded_taxi.tags == ("такси", "поездка")
+    assert reloaded_linked is not None and reloaded_linked.tags == ("такси", "поездка")
+    assert await repo.list_tags(ws.id, type=CategoryType.INCOME) == ["зарплата", "поездка", "такси"]
+
+    # list_legs_for_analytics с TagFilter
+    analytics_legs = await repo.list_legs_for_analytics(
+        ws.id,
+        date_from=None,
+        date_to=None,
+        wallet_id=None,
+        category_id=None,
+        currency_id=None,
+        type=CategoryType.EXPENSE,
+        tag_filter=TagFilter(tags=("кафе",)),
+    )
+    assert [leg.amount for leg in analytics_legs] == [Decimal("10.00000000")]
+    empty_analytics_legs = await repo.list_legs_for_analytics(
+        ws.id,
+        date_from=None,
+        date_to=None,
+        wallet_id=None,
+        category_id=None,
+        currency_id=None,
+        type=CategoryType.EXPENSE,
+        tag_filter=TagFilter(tags=(), untagged=False),
+    )
+    assert empty_analytics_legs == []
+
+
+async def test_rate_only_clears_tags_on_wallet_detach_and_workspace_delete(db_session: AsyncSession) -> None:
+    owner = await make_user(db_session)
+    ws_a = await make_workspace(db_session, owner)
+    ws_b = Workspace(
+        id=uuid4(),
+        user_id=owner.id,
+        name="B",
+        currency_id=ws_a.currency_id,
+        created_at=DEFAULT_CREATED_AT,
+    )
+    ws_repo = WorkspaceRepository(db_session)
+    await ws_repo.add(ws_b)
+    cny = await make_currency(db_session, "CNY")
+    wallet_repo = WalletRepository(db_session)
+    tx_repo = TransactionRepository(db_session)
+
+    # Общий кошелёк 1: отвязываем от ws_a (остаётся ws_b) -> пополнение становится is_rate_only с tags=[]
+    shared_1 = await make_wallet(db_session, ws_a.id, cny.id)
+    await wallet_repo.attach(shared_1.id, ws_b.id, auto_topup_category_id=None)
+    inc_a = await make_category(db_session, ws_a.id, CategoryType.INCOME)
+    topup_1 = await tx_repo.add(
+        make_topup(
+            ws_a.id,
+            shared_1.id,
+            inc_a.id,
+            (
+                TransactionLeg(currency_id=ws_a.currency_id, amount=Decimal("100")),
+                TransactionLeg(currency_id=cny.id, amount=Decimal("10")),
+            ),
+            tags=("личный",),
+        )
+    )
+    await db_session.flush()
+    assert await wallet_repo.delete(shared_1.id, ws_a.id) is True
+    await db_session.flush()
+    row_1 = (
+        await db_session.execute(
+            select(transactions_table.c.is_rate_only, transactions_table.c.tags).where(
+                transactions_table.c.id == topup_1.id
+            )
+        )
+    ).one()
+    assert row_1.is_rate_only is True
+    assert list(row_1.tags) == []
+
+    # Общий кошелёк 2: удаляем ws_a целиком (остаётся ws_b) -> пополнение становится is_rate_only с tags=[]
+    shared_2 = await make_wallet(db_session, ws_a.id, cny.id)
+    await wallet_repo.attach(shared_2.id, ws_b.id, auto_topup_category_id=None)
+    topup_2 = await tx_repo.add(
+        make_topup(
+            ws_a.id,
+            shared_2.id,
+            inc_a.id,
+            (
+                TransactionLeg(currency_id=ws_a.currency_id, amount=Decimal("200")),
+                TransactionLeg(currency_id=cny.id, amount=Decimal("10")),
+            ),
+            tags=("удаляемый",),
+        )
+    )
+    await db_session.flush()
+    assert await ws_repo.delete(ws_a.id, owner.id) is True
+    await db_session.flush()
+    row_2 = (
+        await db_session.execute(
+            select(transactions_table.c.is_rate_only, transactions_table.c.tags).where(
+                transactions_table.c.id == topup_2.id
+            )
+        )
+    ).one()
+    assert row_2.is_rate_only is True
+    assert list(row_2.tags) == []
+    assert await tx_repo.list_tags(ws_b.id) == []
+
+
+async def test_list_dated_topup_legs_with_tag_filter_and_baseline_isolation_in_postgres(
+    db_session: AsyncSession,
+) -> None:
+    owner = await make_user(db_session)
+    ws_a = await make_workspace(db_session, owner)
+    ws_b = Workspace(
+        id=uuid4(),
+        user_id=owner.id,
+        name="B",
+        currency_id=ws_a.currency_id,
+        created_at=DEFAULT_CREATED_AT,
+    )
+    await WorkspaceRepository(db_session).add(ws_b)
+    cny = await make_currency(db_session, "CNY")
+    wallet_repo = WalletRepository(db_session)
+    tx_repo = TransactionRepository(db_session)
+
+    shared = await make_wallet(db_session, ws_a.id, cny.id)
+    await wallet_repo.attach(shared.id, ws_b.id, auto_topup_category_id=None)
+    exp_a = await make_category(db_session, ws_a.id, CategoryType.EXPENSE)
+    inc_a = await make_category(db_session, ws_a.id, CategoryType.INCOME)
+    inc_b = await make_category(db_session, ws_b.id, CategoryType.INCOME)
+
+    # Окно использования ws_a: 2026-01-01..2026-01-20
+    await tx_repo.add(make_transaction(ws_a.id, shared.id, exp_a.id, cny.id, occurred_at=datetime(2026, 1, 1, 10)))
+    await tx_repo.add(make_transaction(ws_a.id, shared.id, exp_a.id, cny.id, occurred_at=datetime(2026, 1, 20, 10)))
+
+    # Два пополнения до date_from (2026-01-05): раннее с тегом "карта", позднее с тегом "прочее"
+    t_card_prior = await tx_repo.add(
+        make_topup(
+            ws_a.id,
+            shared.id,
+            inc_a.id,
+            (
+                TransactionLeg(currency_id=ws_a.currency_id, amount=Decimal("100")),
+                TransactionLeg(currency_id=cny.id, amount=Decimal("10")),
+            ),
+            occurred_at=datetime(2026, 1, 2, 10),
+            tags=("карта",),
+        )
+    )
+    await tx_repo.add(
+        make_topup(
+            ws_a.id,
+            shared.id,
+            inc_a.id,
+            (
+                TransactionLeg(currency_id=ws_a.currency_id, amount=Decimal("200")),
+                TransactionLeg(currency_id=cny.id, amount=Decimal("10")),
+            ),
+            occurred_at=datetime(2026, 1, 4, 10),
+            tags=("прочее",),
+        )
+    )
+    # Пополнение ws_a внутри диапазона без тегов
+    t_untagged = await tx_repo.add(
+        make_topup(
+            ws_a.id,
+            shared.id,
+            inc_a.id,
+            (
+                TransactionLeg(currency_id=ws_a.currency_id, amount=Decimal("150")),
+                TransactionLeg(currency_id=cny.id, amount=Decimal("10")),
+            ),
+            occurred_at=datetime(2026, 1, 10, 10),
+        )
+    )
+    # Пополнение ws_b того же общего кошелька с тегом "секрет" и без тегов
+    t_foreign_secret = await tx_repo.add(
+        make_topup(
+            ws_b.id,
+            shared.id,
+            inc_b.id,
+            (
+                TransactionLeg(currency_id=ws_a.currency_id, amount=Decimal("300")),
+                TransactionLeg(currency_id=cny.id, amount=Decimal("10")),
+            ),
+            occurred_at=datetime(2026, 1, 11, 10),
+            tags=("секрет",),
+        )
+    )
+    # Запись is_rate_only (tags=[])
+    rate_only_id = uuid4()
+    await db_session.execute(
+        insert(transactions_table).values(
+            id=rate_only_id,
+            workspace_id=None,
+            wallet_id=shared.id,
+            category_id=None,
+            occurred_at=datetime(2026, 1, 12, 10),
+            is_rate_only=True,
+            tags=[],
+            created_at=DEFAULT_CREATED_AT,
+        )
+    )
+    await db_session.execute(
+        insert(transaction_legs_table).values(
+            [
+                {"transaction_id": rate_only_id, "currency_id": ws_a.currency_id, "amount": Decimal("400")},
+                {"transaction_id": rate_only_id, "currency_id": cny.id, "amount": Decimal("10")},
+            ]
+        )
+    )
+    await db_session.flush()
+
+    # Без TagFilter: видна вся общая история (включая ws_b и is_rate_only)
+    all_legs = await tx_repo.list_dated_topup_legs(ws_a.id, date_from=datetime(2026, 1, 5), date_to=None)
+    assert {leg.transaction_id for leg in all_legs} == {t_untagged.id, t_foreign_secret.id, rate_only_id}
+
+    # С TagFilter(tags=("карта",)) и baseline: выбирается именно baseline с тегом "карта" (t_card_prior)
+    baseline = TopupHistoryBaseline(workspace_currency_id=ws_a.currency_id, wallet_currencies={shared.id: cny.id})
+    card_legs = await tx_repo.list_dated_topup_legs(
+        ws_a.id,
+        date_from=datetime(2026, 1, 5),
+        date_to=None,
+        baseline=baseline,
+        tag_filter=TagFilter(tags=("карта",)),
+    )
+    assert {leg.transaction_id for leg in card_legs} == {t_card_prior.id}
+
+    # Чужой тег не раскрывается
+    foreign_legs = await tx_repo.list_dated_topup_legs(
+        ws_a.id, date_from=None, date_to=None, tag_filter=TagFilter(tags=("секрет",))
+    )
+    assert foreign_legs == []
+
+    # untagged=True отбирает только локальное пополнение ws_a (не is_rate_only!)
+    untagged_legs = await tx_repo.list_dated_topup_legs(
+        ws_a.id, date_from=None, date_to=None, tag_filter=TagFilter(untagged=True)
+    )
+    assert {leg.transaction_id for leg in untagged_legs} == {t_untagged.id}
+
+    # Пустой выбор -> []
+    empty_rate_legs = await tx_repo.list_dated_topup_legs(
+        ws_a.id, date_from=None, date_to=None, tag_filter=TagFilter(tags=(), untagged=False)
+    )
+    assert empty_rate_legs == []

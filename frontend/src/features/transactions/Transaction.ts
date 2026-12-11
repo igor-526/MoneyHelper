@@ -18,6 +18,7 @@ export interface Transaction {
   occurred_at: string;
   exclude_from_analytics?: boolean;
   comment: string | null;
+  tags: string[];
   created_at: string;
   updated_at: string | null;
   workspace_amount?: string | null;
@@ -35,6 +36,7 @@ export interface TransactionFormValues {
   occurred_at?: string;
   exclude_from_analytics?: boolean;
   comment?: string;
+  tags?: string[];
   file_ids?: string[];
 }
 
@@ -46,5 +48,6 @@ export interface TopupFormValues {
   occurred_at?: string;
   exclude_from_analytics?: boolean;
   comment?: string;
+  tags?: string[];
   file_ids?: string[];
 }

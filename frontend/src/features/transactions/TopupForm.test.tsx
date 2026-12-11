@@ -73,11 +73,15 @@ const TOPUP: Transaction = {
   ],
   occurred_at: "2026-02-01T10:00:00Z",
   comment: "Обмен",
+  tags: [],
   created_at: "2026-02-01T10:00:00Z",
   updated_at: null,
 };
 
-function withFixtures(handler: FakeHandler): FakeHandler {
+function withFixtures(
+  handler: FakeHandler,
+  tagSuggestions: string[] = ["обмен", "кафе"],
+): FakeHandler {
   return (request) => {
     if (request.path === "/api/workspaces") return page([WORKSPACE]);
     if (request.path === `/api/workspaces/${TEST_WORKSPACE_ID}/wallets`) return page(WALLETS);
@@ -86,12 +90,15 @@ function withFixtures(handler: FakeHandler): FakeHandler {
       expect(request.query?.type).toBe("income");
       return page(INCOME_CATEGORIES);
     }
+    if (request.path === `/api/workspaces/${TEST_WORKSPACE_ID}/tags`) {
+      return { items: tagSuggestions };
+    }
     return handler(request);
   };
 }
 
-function setup(handler: FakeHandler) {
-  const api = new FakeApiClient(withFixtures(handler));
+function setup(handler: FakeHandler, tagSuggestions?: string[]) {
+  const api = new FakeApiClient(withFixtures(handler, tagSuggestions));
   const client = createQueryClient(createToastSpy());
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
@@ -515,5 +522,95 @@ describe("TopupForm: вложения", () => {
     expect(
       screen.queryByRole("button", { name: "Подключить существующий кошелёк" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("TopupForm: теги", () => {
+  it("выбирает общие подсказки без type, добавляет теги через пробел и отправляет tags", async () => {
+    const { api, wrapper } = setup(() => TOPUP, ["поездка", "обмен"]);
+    const onClose = vi.fn();
+    render(<TopupForm open onClose={onClose} />, { wrapper });
+
+    await selectOption("Кошелёк", "Основной");
+    await userEvent.type(await screen.findByLabelText("Сумма (USD)"), "10");
+    await selectOption("Категория", "Зарплата");
+
+    const tagsInput = formControl("Теги");
+    await userEvent.click(tagsInput);
+    const dropdown = await waitFor(() => {
+      const match = [
+        ...document.querySelectorAll<HTMLElement>(
+          ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+        ),
+      ].at(-1);
+      if (!match) throw new Error("Выпадающий список подсказок не открыт");
+      return match;
+    });
+    await userEvent.click(
+      dropdown.querySelector('.ant-select-item-option[title="поездка"]') as HTMLElement,
+    );
+    await userEvent.type(tagsInput, "Обмен ");
+
+    await userEvent.click(screen.getByRole("button", { name: "Создать" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+
+    const tagsRequest = api.requests.find(
+      (r) => r.path === `/api/workspaces/${TEST_WORKSPACE_ID}/tags`,
+    );
+    expect(tagsRequest?.query).toBeUndefined();
+    const postRequest = api.requests.find(
+      (r) => r.method === "POST" && r.path === `/api/workspaces/${TEST_WORKSPACE_ID}/topups`,
+    );
+    expect(postRequest?.body).toMatchObject({ tags: ["поездка", "обмен"] });
+  });
+
+  it("валидирует запрещённый символ «#» и отображает серверную ошибку 400 по tags", async () => {
+    const { api, wrapper } = setup(() => {
+      throw new ApiError({
+        kind: "validation",
+        status: 400,
+        fieldErrors: { tags: ["Ошибка тегов сервера"] },
+      });
+    });
+    render(<TopupForm open onClose={vi.fn()} />, { wrapper });
+
+    await selectOption("Кошелёк", "Основной");
+    await userEvent.type(await screen.findByLabelText("Сумма (USD)"), "10");
+    await selectOption("Категория", "Зарплата");
+
+    const tagsInput = formControl("Теги");
+    await userEvent.type(tagsInput, "#бонус{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Создать" }));
+
+    expect(await screen.findByText("Теги указываются без символа «#»")).toBeInTheDocument();
+    expect(api.requests.some((r) => r.method === "POST")).toBe(false);
+
+    const closeIcon = document.querySelector(".ant-tag-close-icon") as HTMLElement;
+    await userEvent.click(closeIcon);
+    await userEvent.type(tagsInput, "бонус ");
+    await userEvent.click(screen.getByRole("button", { name: "Создать" }));
+
+    expect(await screen.findByText("Ошибка тегов сервера")).toBeInTheDocument();
+  });
+
+  it("«Добавить ещё» очищает поле «Теги» после создания пополнения", async () => {
+    const { api, wrapper } = setup(() => TOPUP);
+    render(<TopupForm open onClose={vi.fn()} />, { wrapper });
+
+    await selectOption("Кошелёк", "Основной");
+    await userEvent.type(await screen.findByLabelText("Сумма (USD)"), "10");
+    await selectOption("Категория", "Зарплата");
+    await userEvent.type(formControl("Теги"), "премия ");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Добавить ещё" }));
+    await userEvent.click(screen.getByRole("button", { name: "Создать" }));
+
+    await waitFor(() =>
+      expect(
+        api.requests.some(
+          (r) => r.method === "POST" && r.path === `/api/workspaces/${TEST_WORKSPACE_ID}/topups`,
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() => expect(document.querySelectorAll(".ant-tag")).toHaveLength(0));
   });
 });

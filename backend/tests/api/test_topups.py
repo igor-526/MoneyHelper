@@ -1,9 +1,10 @@
 from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 
-from core.entities import Category, CategoryType, Currency, Wallet, Workspace
+from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, Wallet, Workspace
 from depends.auth import get_current_user
 from depends.category import get_category_repository
 from depends.currency import get_currency_repository
@@ -464,3 +465,70 @@ async def test_exclusion_flag_is_saved_and_reset() -> None:
     response = client.put(resource, json={**payload, "exclude_from_analytics": False})
     assert response.status_code == 200
     assert response.json()["exclude_from_analytics"] is False
+
+
+async def test_topup_tags_crud_linked_protection_filters_and_bulk_tags() -> None:
+    env = Environment()
+    await env.setup()
+    client = env.client()
+
+    # Создание, чтение, обновление и очистка при PUT без tags
+    created = client.post(
+        env.url(),
+        json={**payload(env.cny_wallet, env.income, [leg(env.cny, "10")]), "tags": ["  Обмен ", "Наличные", "обмен"]},
+    )
+    assert created.status_code == 201
+    assert created.json()["tags"] == ["обмен", "наличные"]
+    t1_id = created.json()["id"]
+
+    updated = client.put(
+        env.url(f"/{t1_id}"),
+        json={**payload(env.cny_wallet, env.income, [leg(env.cny, "10")]), "tags": ["обмен"]},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["tags"] == ["обмен"]
+
+    t2_id = client.post(env.url(), json=payload(env.cny_wallet, env.income, [leg(env.cny, "20")])).json()["id"]
+
+    # Связанное автопополнение защищено 409 при PUT и bulk/tags
+    linked = await env.transactions.add(
+        Transaction(
+            id=uuid4(),
+            workspace_id=env.workspace_id,
+            wallet_id=env.cny_wallet.id,
+            category_id=env.income.id,
+            legs=(TransactionLeg(currency_id=env.cny.id, amount=Decimal("5")),),
+            occurred_at=datetime(2026, 1, 10, 12),
+            linked_expense_id=uuid4(),
+            tags=("авто",),
+            created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+    )
+    linked_put = client.put(
+        env.url(f"/{linked.id}"),
+        json={**payload(env.cny_wallet, env.income, [leg(env.cny, "5")]), "tags": ["новое"]},
+    )
+    assert linked_put.status_code == 409
+
+    # Все состояния тегового фильтра
+    assert client.get(env.url(), params={"tags": "обмен"}).json()["total"] == 1
+    assert client.get(env.url(), params={"untagged": "true"}).json()["total"] == 1
+    assert client.get(env.url(), params={"tags": "обмен", "untagged": "true"}).json()["total"] == 2
+    assert client.get(env.url(), params={"tags": ""}).json()["total"] == 0
+    assert client.get(env.url(), params={"tags": "#bad"}).status_code == 400
+
+    # Массовое добавление тегов к ручным пополнениям
+    bulk_ok = client.post(env.url("/bulk/tags"), json={"ids": [t1_id, t2_id], "tags": ["Обмен", "весна"]})
+    assert bulk_ok.status_code == 204
+    assert client.get(env.url(f"/{t1_id}")).json()["tags"] == ["обмен", "весна"]
+    assert client.get(env.url(f"/{t2_id}")).json()["tags"] == ["обмен", "весна"]
+
+    # Попытка bulk/tags со связанным автопополнением -> 409 и вся группа без изменений
+    bulk_conflict = client.post(env.url("/bulk/tags"), json={"ids": [t2_id, str(linked.id)], "tags": ["другой"]})
+    assert bulk_conflict.status_code == 409
+    assert client.get(env.url(f"/{t2_id}")).json()["tags"] == ["обмен", "весна"]
+
+    # PUT без поля tags очищает теги
+    cleared = client.put(env.url(f"/{t1_id}"), json=payload(env.cny_wallet, env.income, [leg(env.cny, "10")]))
+    assert cleared.status_code == 200
+    assert cleared.json()["tags"] == []

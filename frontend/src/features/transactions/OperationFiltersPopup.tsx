@@ -5,6 +5,12 @@ import { useState } from "react";
 import type { CategoryType } from "@/features/categories/Category";
 import { categoryOptions } from "@/features/categories/categoryTree";
 import { useCategories } from "@/features/categories/useCategories";
+import {
+  buildTagFilterOptions,
+  fromTagSelectValue,
+  toTagSelectValue,
+} from "@/features/tags/tagFilter";
+import { useTags } from "@/features/tags/useTags";
 import { useWallets } from "@/features/wallets/useWallets";
 import { FiltersDialog } from "@/shared/ui";
 import { EMPTY_OPERATION_FILTERS, type OperationFiltersState } from "./operationFilters";
@@ -25,6 +31,7 @@ function FiltersForm({ onClose, value, categoryType, onApply }: FiltersFormProps
   const [draft, setDraft] = useState(value);
   const { data: wallets = [] } = useWallets();
   const { data: categories = [] } = useCategories(categoryType);
+  const { data: availableTags = [] } = useTags(categoryType, categoryType !== undefined);
 
   const apply = (next: OperationFiltersState) => {
     onApply(next);
@@ -40,12 +47,23 @@ function FiltersForm({ onClose, value, categoryType, onApply }: FiltersFormProps
         onChange={(walletIds) => setDraft({ ...draft, walletIds })}
       />
       {categoryType !== undefined ? (
-        <FilterMultiSelect
-          label="Категория"
-          value={draft.categoryIds}
-          options={categoryOptions(categories)}
-          onChange={(categoryIds) => setDraft({ ...draft, categoryIds })}
-        />
+        <>
+          <FilterMultiSelect
+            label="Категория"
+            value={draft.categoryIds}
+            options={categoryOptions(categories)}
+            onChange={(categoryIds) => setDraft({ ...draft, categoryIds })}
+          />
+          <FilterMultiSelect
+            label="Теги"
+            value={toTagSelectValue(draft)}
+            options={buildTagFilterOptions(availableTags)}
+            onChange={(selected) => {
+              const nextTags = fromTagSelectValue(selected);
+              setDraft({ ...draft, tags: nextTags.tags, untagged: nextTags.untagged });
+            }}
+          />
+        </>
       ) : null}
       <MobileDateRange
         value={draft.dateRange}

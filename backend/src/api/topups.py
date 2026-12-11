@@ -3,7 +3,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
 
-from api.schemas.operation_batch import OperationBatchDelete, OperationBatchMove
+from api.schemas.operation_batch import OperationBatchDelete, OperationBatchMove, OperationBatchTags
+from api.schemas.tag_filter import build_tag_filter
 from api.schemas.topup import TopupCreate, TopupListParams, TopupOut, TopupUpdate
 from core.entities import TransactionLeg
 from core.schemas import Page
@@ -27,6 +28,7 @@ async def create_topup(
         legs=[TransactionLeg(currency_id=leg.currency_id, amount=leg.amount) for leg in body.legs],
         occurred_at=body.occurred_at,
         comment=body.comment,
+        tags=body.tags,
         exclude_from_analytics=body.exclude_from_analytics,
         file_ids=body.file_ids,
     )
@@ -44,6 +46,7 @@ async def list_topups(
         wallet_ids=params.wallet_ids,
         category_ids=params.category_ids,
         comment_query=params.comment_query,
+        tag_filter=build_tag_filter(params.tags, params.untagged),
         wallet_id=params.wallet_id,
         category_id=params.category_id,
         date_from=params.date_from,
@@ -77,6 +80,15 @@ async def bulk_move_topups(
     await service.batch.move(workspace_id, body.ids, body.category_id)
 
 
+@router.post("/bulk/tags", status_code=status.HTTP_204_NO_CONTENT)
+async def bulk_add_topup_tags(
+    body: OperationBatchTags,
+    workspace_id: Annotated[UUID, Depends(require_workspace)],
+    service: Annotated[TopupService, Depends(get_topup_service)],
+) -> None:
+    await service.batch.add_tags(workspace_id, body.ids, body.tags)
+
+
 @router.get("/{topup_id}", response_model=TopupOut)
 async def get_topup(
     topup_id: UUID,
@@ -102,6 +114,7 @@ async def update_topup(
         legs=[TransactionLeg(currency_id=leg.currency_id, amount=leg.amount) for leg in body.legs],
         occurred_at=body.occurred_at,
         comment=body.comment,
+        tags=body.tags,
         exclude_from_analytics=body.exclude_from_analytics,
         file_ids=body.file_ids,
     )

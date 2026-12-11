@@ -116,4 +116,29 @@ describe("buildTransactionsUrl", () => {
     const parsed = new URL(url, "http://test");
     expect(parsed.searchParams.get("wallet_ids")).toBe("");
   });
+
+  it("передаёт tags и untagged при переходе из аналитики в операции", () => {
+    const url = buildTransactionsUrl({
+      direction: "expense",
+      categoryIds: ["cafe"],
+      walletIds: ["w1", "w2"],
+      tags: ["кафе"],
+      untagged: true,
+      dateRange: [dayjs("2026-12-01"), dayjs("2026-12-10")],
+    });
+    const parsed = new URL(url, "http://test");
+    expect(parsed.searchParams.get("tags")).toBe("кафе");
+    expect(parsed.searchParams.get("untagged")).toBe("true");
+
+    const emptyTagsUrl = buildTransactionsUrl({
+      direction: "income",
+      categoryIds: ["other1"],
+      tags: [],
+      untagged: false,
+      dateRange: null,
+    });
+    const parsedEmpty = new URL(emptyTagsUrl, "http://test");
+    expect(parsedEmpty.searchParams.get("tags")).toBe("");
+    expect(parsedEmpty.searchParams.has("untagged")).toBe(false);
+  });
 });

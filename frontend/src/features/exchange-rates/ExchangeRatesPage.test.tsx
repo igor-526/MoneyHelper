@@ -63,6 +63,7 @@ function setup(currencies = SOURCES, path = "/exchange-rates") {
       if (requestPath === "/api/currencies") return page(CURRENCIES);
       if (requestPath === `${ROOT}/wallets`) return page([]);
       if (requestPath === `${ROOT}/fixed-rates`) return page([]);
+      if (requestPath === `${ROOT}/tags`) return { items: ["обмен"] };
       if (requestPath === `${ROOT}/analytics/rates`) {
         return {
           base_currency_id: query?.currency_id,

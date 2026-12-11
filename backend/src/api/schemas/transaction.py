@@ -7,7 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_valida
 
 from api.schemas.file import FileAttachmentOut
 from api.schemas.operation_filter import OperationIds
-from core.schemas import Money, PageParams
+from api.schemas.tag_filter import TagList
+from core.schemas import Money, PageParams, normalize_tags
 
 COMMENT_MAX_LENGTH = 1000
 MAX_ATTACHED_FILES = 20
@@ -30,12 +31,18 @@ class TransactionCreate(BaseModel):
     occurred_at: datetime | None = None
     exclude_from_analytics: bool = False
     comment: str | None = Field(default=None, max_length=COMMENT_MAX_LENGTH)
+    tags: list[str] = Field(default_factory=list)
     file_ids: list[UUID] = Field(default_factory=list, max_length=MAX_ATTACHED_FILES)
 
     @field_validator("comment")
     @classmethod
     def normalize_comment(cls, value: str | None) -> str | None:
         return normalize_comment_text(value)
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, value: list[str]) -> list[str]:
+        return list(normalize_tags(value))
 
     @field_validator("occurred_at")
     @classmethod
@@ -68,6 +75,7 @@ class TransactionOut(BaseModel):
     occurred_at: datetime
     exclude_from_analytics: bool
     comment: str | None
+    tags: list[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime | None
     auto_topup_amount: Money | None = None
@@ -87,6 +95,8 @@ class TransactionListParams(PageParams):
     wallet_ids: OperationIds | None = None
     category_ids: OperationIds | None = None
     comment_query: str | None = Field(default=None, max_length=1000)
+    tags: TagList | None = None
+    untagged: bool = False
     date_from: datetime | None = None
     date_to: datetime | None = None
 

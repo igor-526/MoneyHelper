@@ -66,6 +66,7 @@ const TRANSACTION: Transaction = {
   legs: [{ currency_id: "cur2", amount: "25.00" }],
   occurred_at: "2026-02-01T10:00:00Z",
   comment: null,
+  tags: [],
   created_at: "2026-02-01T10:00:00Z",
   updated_at: null,
 };
@@ -74,7 +75,11 @@ function page(items: unknown[]) {
   return { items, total: items.length, limit: 100, offset: 0 };
 }
 
-function withFixtures(handler: FakeHandler, autoTopup = false): FakeHandler {
+function withFixtures(
+  handler: FakeHandler,
+  autoTopup = false,
+  tagSuggestions: string[] = ["поездка", "обмен"],
+): FakeHandler {
   return (request) => {
     if (request.path === "/api/workspaces")
       return page([{ id: TEST_WORKSPACE_ID, currency_id: "cur1" }]);
@@ -88,13 +93,16 @@ function withFixtures(handler: FakeHandler, autoTopup = false): FakeHandler {
       const items = type ? CATEGORIES.filter((c) => c.type === type) : CATEGORIES;
       return page(items);
     }
+    if (request.path === `/api/workspaces/${TEST_WORKSPACE_ID}/tags`) {
+      return { items: tagSuggestions };
+    }
     return handler(request);
   };
 }
 
 /** Настоящий `ToastProvider`, чтобы проверять видимые уведомления, как использует их компонент. */
-function setup(handler: FakeHandler, autoTopup = false) {
-  const api = new FakeApiClient(withFixtures(handler, autoTopup));
+function setup(handler: FakeHandler, autoTopup = false, tagSuggestions?: string[]) {
+  const api = new FakeApiClient(withFixtures(handler, autoTopup, tagSuggestions));
   const client = createQueryClient(createToastSpy());
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
@@ -560,5 +568,118 @@ describe("TransactionForm: вложения", () => {
     expect(
       screen.queryByRole("button", { name: "Подключить существующий кошелёк" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("TransactionForm: теги", () => {
+  it("выбирает общие подсказки без type, добавляет теги через пробел и отправляет tags", async () => {
+    const { api, wrapper } = setup(() => TRANSACTION, false, ["поездка", "обмен"]);
+    const onClose = vi.fn();
+    render(<TransactionForm open onClose={onClose} />, { wrapper });
+
+    await fillMinimalForm();
+
+    const tagsInput = formControl("Теги");
+    await userEvent.click(tagsInput);
+    const dropdown = await waitFor(() => {
+      const match = [
+        ...document.querySelectorAll<HTMLElement>(
+          ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+        ),
+      ].at(-1);
+      if (!match) throw new Error("Выпадающий список подсказок не открыт");
+      return match;
+    });
+    await userEvent.click(
+      dropdown.querySelector('.ant-select-item-option[title="поездка"]') as HTMLElement,
+    );
+    await userEvent.type(tagsInput, "Кафе ");
+
+    await userEvent.click(screen.getByRole("button", { name: "Создать" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+
+    const tagsRequest = api.requests.find(
+      (r) => r.path === `/api/workspaces/${TEST_WORKSPACE_ID}/tags`,
+    );
+    expect(tagsRequest?.query).toBeUndefined();
+    const postRequest = api.requests.find(
+      (r) => r.method === "POST" && r.path === `/api/workspaces/${TEST_WORKSPACE_ID}/transactions`,
+    );
+    expect(postRequest?.body).toMatchObject({ tags: ["поездка", "кафе"] });
+  });
+
+  it("показывает ошибку валидации при вводе «#» и не отправляет запрос", async () => {
+    const { api, wrapper } = setup(() => TRANSACTION);
+    render(<TransactionForm open onClose={vi.fn()} />, { wrapper });
+
+    await fillMinimalForm();
+    const tagsInput = formControl("Теги");
+    await userEvent.type(tagsInput, "#такси{Enter}");
+
+    await userEvent.click(screen.getByRole("button", { name: "Создать" }));
+
+    expect(await screen.findByText("Теги указываются без символа «#»")).toBeInTheDocument();
+    expect(api.requests.some((r) => r.method === "POST")).toBe(false);
+  });
+
+  it("отображает серверную ошибку 400 по полю tags рядом с полем", async () => {
+    const { wrapper } = setup(() => {
+      throw new ApiError({
+        kind: "validation",
+        status: 400,
+        fieldErrors: { tags: ["Некорректный тег"] },
+      });
+    });
+    const onClose = vi.fn();
+    render(<TransactionForm open onClose={onClose} />, { wrapper });
+
+    await fillMinimalForm();
+    await userEvent.click(screen.getByRole("button", { name: "Создать" }));
+
+    expect(await screen.findByText("Некорректный тег")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("при редактировании удаляет последний тег и отправляет tags: []", async () => {
+    const { api, wrapper } = setup(() => ({ ...TRANSACTION, tags: [] }));
+    const onClose = vi.fn();
+    render(
+      <TransactionForm
+        open
+        onClose={onClose}
+        transaction={{ ...TRANSACTION, tags: ["разовый"] }}
+      />,
+      { wrapper },
+    );
+
+    const closeIcon = document.querySelector(".ant-tag-close-icon") as HTMLElement;
+    expect(closeIcon).toBeInTheDocument();
+    await userEvent.click(closeIcon);
+
+    await userEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+
+    const putRequest = api.requests.find((r) => r.method === "PUT");
+    expect(putRequest?.body).toMatchObject({ tags: [] });
+  });
+
+  it("«Добавить ещё» очищает поле «Теги» после создания расхода", async () => {
+    const { api, wrapper } = setup(() => TRANSACTION);
+    render(<TransactionForm open onClose={vi.fn()} />, { wrapper });
+
+    await fillMinimalForm();
+    await userEvent.type(formControl("Теги"), "обед ");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Добавить ещё" }));
+    await userEvent.click(screen.getByRole("button", { name: "Создать" }));
+
+    await waitFor(() =>
+      expect(
+        api.requests.some(
+          (r) =>
+            r.method === "POST" && r.path === `/api/workspaces/${TEST_WORKSPACE_ID}/transactions`,
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() => expect(document.querySelectorAll(".ant-tag")).toHaveLength(0));
   });
 });

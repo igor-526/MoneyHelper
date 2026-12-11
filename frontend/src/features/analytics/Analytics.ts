@@ -28,4 +28,6 @@ export interface AnalyticsFilters extends AnalyticsRange {
   type?: AnalyticsDirection;
   walletIds?: string[];
   categoryIds?: string[];
+  tags?: string[];
+  untagged?: boolean;
 }

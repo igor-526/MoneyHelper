@@ -112,6 +112,37 @@ describe("useAnalytics", () => {
     });
   });
 
+  it("передаёт tags и untagged в query /analytics", async () => {
+    const { api, wrapper } = setup(() => RESULT);
+
+    const first = renderHook(
+      () =>
+        useAnalytics({
+          groupBy: "category",
+          type: "expense",
+          tags: ["кафе", "такси"],
+          untagged: true,
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
+    expect(api.requests[0]?.query).toMatchObject({ tags: "кафе,такси", untagged: true });
+
+    const second = renderHook(
+      () =>
+        useAnalytics({
+          groupBy: "day",
+          type: "income",
+          tags: [],
+          untagged: false,
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(second.result.current.isSuccess).toBe(true));
+    expect(api.requests[1]?.query?.tags).toBe("");
+    expect(api.requests[1]?.query?.untagged).toBeUndefined();
+  });
+
   it("ошибка показывается toast общим обработчиком", async () => {
     const { toast, wrapper } = setup(() => {
       throw new ApiError({ kind: "not_found", status: 404, detail: "Не найдено" });

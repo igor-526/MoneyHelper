@@ -3,6 +3,7 @@ import { exchangeRateHistoryQueryKey } from "@/features/exchange-rates/useExchan
 import { analyticsQueryKey } from "@/features/analytics/useAnalytics";
 import { exchangeRatesQueryKey } from "@/features/exchange-rates/useExchangeRates";
 import { walletRatesQueryKey } from "@/features/wallets/useWalletRates";
+import { tagsQueryKey } from "@/features/tags/useTags";
 import { topupsQueryKey } from "./useTopups";
 import { transactionsQueryKey } from "./useTransactions";
 import { invalidateSharedWalletCaches } from "@/features/wallets/invalidateSharedWalletCaches";
@@ -17,6 +18,7 @@ export function invalidateOperationCaches(queryClient: QueryClient, workspaceId:
     analyticsQueryKey(workspaceId),
     exchangeRateHistoryQueryKey(workspaceId),
     exchangeRatesQueryKey(workspaceId),
+    tagsQueryKey(workspaceId),
   ]) {
     queryClient.invalidateQueries({ queryKey });
   }

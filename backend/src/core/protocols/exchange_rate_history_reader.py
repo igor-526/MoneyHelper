@@ -6,6 +6,7 @@ from uuid import UUID
 
 from core.entities import DatedTopupLegRecord
 from core.entities.fixed_rate import FixedRateObservation
+from core.schemas.tags import TagFilter
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class ExchangeRateHistoryReader(Protocol):
         include_excluded: bool = False,
         wallet_ids: Sequence[UUID] | None = None,
         baseline: TopupHistoryBaseline | None = None,
+        tag_filter: TagFilter | None = None,
     ) -> list[DatedTopupLegRecord]: ...
 
 

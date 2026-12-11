@@ -17,6 +17,7 @@ const TRANSACTION: Transaction = {
   legs: [{ currency_id: "cur1", amount: "150.00" }],
   occurred_at: "2026-03-05T12:30:00Z",
   comment: null,
+  tags: [],
   created_at: "2026-03-05T12:30:00Z",
   updated_at: null,
 };
@@ -277,5 +278,93 @@ describe("TransactionCard: вложения", () => {
     );
 
     expect(screen.queryByLabelText(/Вложений:/)).not.toBeInTheDocument();
+  });
+
+  it("отображает чипы тегов без «#» и не рендерит блок при пустом списке тегов", () => {
+    const { rerender } = render(
+      <TransactionCard
+        transaction={{ ...TRANSACTION, tags: ["поездка", "кафе"] }}
+        walletName="Наличные"
+        category={{ name: "Зарплата", icon: "banknote" }}
+        currencyCodeById={CURRENCY_CODE_BY_ID}
+        onEdit={vi.fn()}
+      />,
+    );
+
+    const tagsGroup = screen.getByLabelText("Теги");
+    expect(tagsGroup).toHaveTextContent("поездка");
+    expect(tagsGroup).toHaveTextContent("кафе");
+    expect(tagsGroup).not.toHaveTextContent("#");
+
+    rerender(
+      <TransactionCard
+        transaction={{ ...TRANSACTION, tags: [] }}
+        walletName="Наличные"
+        category={{ name: "Зарплата", icon: "banknote" }}
+        currencyCodeById={CURRENCY_CODE_BY_ID}
+        onEdit={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByLabelText("Теги")).not.toBeInTheDocument();
+  });
+
+  it("клик по чипу тега не мешает редактированию и выделению карточки", async () => {
+    const onEdit = vi.fn();
+    const onSelect = vi.fn();
+    const { rerender } = render(
+      <TransactionCard
+        transaction={{ ...TRANSACTION, tags: ["поездка"] }}
+        walletName="Наличные"
+        category={{ name: "Зарплата", icon: "banknote" }}
+        currencyCodeById={CURRENCY_CODE_BY_ID}
+        onEdit={onEdit}
+      />,
+    );
+
+    await userEvent.click(screen.getByText("поездка"));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <TransactionCard
+        transaction={{ ...TRANSACTION, tags: ["поездка"] }}
+        walletName="Наличные"
+        category={{ name: "Зарплата", icon: "banknote" }}
+        currencyCodeById={CURRENCY_CODE_BY_ID}
+        selectionMode
+        selected={false}
+        onSelect={onSelect}
+        onEdit={onEdit}
+      />,
+    );
+
+    await userEvent.click(screen.getByText("поездка"));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it("ограничивает ширину и переносит длинный тег (50 символов) внутри карточки", () => {
+    const longTag = "а".repeat(50);
+    render(
+      <TransactionCard
+        transaction={{ ...TRANSACTION, tags: [longTag] }}
+        walletName="Наличные"
+        category={{ name: "Зарплата", icon: "banknote" }}
+        currencyCodeById={CURRENCY_CODE_BY_ID}
+        onEdit={vi.fn()}
+      />,
+    );
+
+    const tagsGroup = screen.getByLabelText("Теги");
+    expect(tagsGroup).toHaveStyle({ minWidth: "0" });
+
+    const chip = tagsGroup.querySelector<HTMLElement>(".ant-tag");
+    expect(chip).not.toBeNull();
+    expect(chip).toHaveTextContent(longTag);
+    expect(chip).toHaveStyle({
+      maxWidth: "100%",
+      whiteSpace: "normal",
+      overflowWrap: "anywhere",
+    });
   });
 });

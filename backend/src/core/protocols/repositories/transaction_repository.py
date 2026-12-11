@@ -1,10 +1,11 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
 from core.entities import CategoryType, LegRecord, TopupLegRecord, Transaction, TransactionLeg
 from core.protocols.exchange_rate_history_reader import ExchangeRateHistoryReader
+from core.schemas.tags import TagFilter
 
 
 class ExpenseEquivalentReader(ExchangeRateHistoryReader, Protocol):
@@ -33,6 +34,7 @@ class TransactionRepository(ExpenseEquivalentReader, Protocol):
         wallet_ids: Sequence[UUID] | None = None,
         category_ids: Sequence[UUID] | None = None,
         include_excluded: bool = False,
+        tag_filter: TagFilter | None = None,
     ) -> list[LegRecord]: ...
 
     async def list_topup_legs_for_rates(
@@ -57,6 +59,7 @@ class TransactionRepository(ExpenseEquivalentReader, Protocol):
         wallet_ids: Sequence[UUID] | None = None,
         category_ids: Sequence[UUID] | None = None,
         comment_query: str | None = None,
+        tag_filter: TagFilter | None = None,
         limit: int,
         offset: int,
     ) -> list[Transaction]: ...
@@ -73,6 +76,7 @@ class TransactionRepository(ExpenseEquivalentReader, Protocol):
         wallet_ids: Sequence[UUID] | None = None,
         category_ids: Sequence[UUID] | None = None,
         comment_query: str | None = None,
+        tag_filter: TagFilter | None = None,
     ) -> int: ...
 
     async def update(
@@ -87,12 +91,22 @@ class TransactionRepository(ExpenseEquivalentReader, Protocol):
         comment: str | None,
         now: datetime,
         exclude_from_analytics: bool = False,
+        tags: Sequence[str] = (),
     ) -> Transaction | None: ...
 
     async def lock_operations(self, workspace_id: UUID, ids: Sequence[UUID]) -> None: ...
 
     async def move_operations(
         self, workspace_id: UUID, ids: Sequence[UUID], category_id: UUID, now: datetime
+    ) -> None: ...
+
+    async def set_operations_tags(
+        self,
+        workspace_id: UUID,
+        updates: Mapping[UUID, Sequence[str]],
+        now: datetime,
+        *,
+        sync_linked_topups: bool = False,
     ) -> None: ...
 
     async def delete(self, transaction_id: UUID, workspace_id: UUID) -> bool: ...

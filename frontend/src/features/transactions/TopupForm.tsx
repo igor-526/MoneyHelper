@@ -5,6 +5,8 @@ import { CategorySelect } from "@/features/categories/CategorySelect";
 import type { FileAttachment } from "@/features/files/FileAttachment";
 import { FileAttachmentsField } from "@/features/files/FileAttachmentsField";
 import { useCategories } from "@/features/categories/useCategories";
+import { TagInput, validateTags } from "@/features/tags/TagInput";
+import { useTags } from "@/features/tags/useTags";
 import { useWallets } from "@/features/wallets/useWallets";
 import { useCurrentWorkspace } from "@/features/workspaces/useCurrentWorkspace";
 import { applyFieldErrors, resolveErrorMessage, toApiError } from "@/shared/errors";
@@ -39,6 +41,7 @@ interface TopupFormFields {
   amounts: Record<string, string>;
   occurred_at?: Dayjs;
   comment?: string;
+  tags?: string[];
   exclude_from_analytics?: boolean;
   files?: FileAttachment[];
 }
@@ -49,6 +52,7 @@ const KNOWN_FIELDS = [
   "category_id",
   "occurred_at",
   "comment",
+  "tags",
   "exclude_from_analytics",
 ] as const;
 
@@ -66,6 +70,7 @@ export function TopupForm({ open, onClose, transaction }: TopupFormProps) {
   const { data: wallets = [] } = useWallets();
   const { data: categories = [] } = useCategories("income");
   const { data: currencies = [] } = useCurrencies();
+  const { data: tagSuggestions = [] } = useTags(undefined, open);
 
   const workspace = useCurrentWorkspace();
 
@@ -90,6 +95,7 @@ export function TopupForm({ open, onClose, transaction }: TopupFormProps) {
       category_id: transaction?.category_id,
       occurred_at: dayjs(transaction?.occurred_at),
       comment: transaction?.comment ?? undefined,
+      tags: transaction?.tags ?? [],
       exclude_from_analytics: transaction?.exclude_from_analytics ?? false,
       files: transaction?.files ?? [],
     });
@@ -123,6 +129,7 @@ export function TopupForm({ open, onClose, transaction }: TopupFormProps) {
       })),
       occurred_at: fields.occurred_at && toOccurredAt(fields.occurred_at, transaction?.occurred_at),
       comment: fields.comment,
+      tags: fields.tags ?? [],
       exclude_from_analytics: fields.exclude_from_analytics ?? false,
       file_ids: (fields.files ?? []).map((file) => file.id),
     };
@@ -144,7 +151,7 @@ export function TopupForm({ open, onClose, transaction }: TopupFormProps) {
     const onSuccess = () => {
       toast.success(transaction ? "Пополнение обновлено" : "Пополнение создано");
       if (!transaction && fields.add_another) {
-        form.setFieldsValue({ comment: undefined, files: [] });
+        form.setFieldsValue({ comment: undefined, tags: [], files: [] });
         form.setFieldValue("amounts", {});
         setIsUploadingFiles(false);
         setAttachmentsResetCount((count) => count + 1);
@@ -206,6 +213,20 @@ export function TopupForm({ open, onClose, transaction }: TopupFormProps) {
         rules={[{ max: 1000, message: "Не более 1000 символов" }]}
       >
         <Input.TextArea rows={2} maxLength={1000} showCount />
+      </Form.Item>
+      <Form.Item
+        name="tags"
+        label="Теги"
+        rules={[
+          {
+            validator: (_, value: string[] | undefined) => {
+              const error = validateTags(value);
+              return error ? Promise.reject(new Error(error)) : Promise.resolve();
+            },
+          },
+        ]}
+      >
+        <TagInput suggestions={tagSuggestions} disabled={mutation.isPending} />
       </Form.Item>
       <Form.Item name="files" label="Вложения" valuePropName="files">
         <FileAttachmentsField

@@ -5,6 +5,8 @@ import { CategorySelect } from "@/features/categories/CategorySelect";
 import type { FileAttachment } from "@/features/files/FileAttachment";
 import { FileAttachmentsField } from "@/features/files/FileAttachmentsField";
 import { useCategories } from "@/features/categories/useCategories";
+import { TagInput, validateTags } from "@/features/tags/TagInput";
+import { useTags } from "@/features/tags/useTags";
 import { useCurrentWorkspace } from "@/features/workspaces/useCurrentWorkspace";
 import { useWallets } from "@/features/wallets/useWallets";
 import { applyFieldErrors, resolveErrorMessage, toApiError } from "@/shared/errors";
@@ -40,6 +42,7 @@ interface TransactionFormFields {
   auto_topup_amount?: string;
   occurred_at?: Dayjs;
   comment?: string;
+  tags?: string[];
   exclude_from_analytics?: boolean;
   files?: FileAttachment[];
 }
@@ -51,6 +54,7 @@ const KNOWN_FIELDS = [
   "auto_topup_amount",
   "occurred_at",
   "comment",
+  "tags",
   "exclude_from_analytics",
 ] as const;
 
@@ -65,6 +69,7 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
   const { data: wallets = [] } = useWallets();
   const { data: categories = [] } = useCategories("expense");
   const { data: currencies = [] } = useCurrencies();
+  const { data: tagSuggestions = [] } = useTags(undefined, open);
 
   const createTransaction = useCreateTransaction();
   const updateTransaction = useUpdateTransaction();
@@ -89,6 +94,7 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
       auto_topup_amount: formatAmount(transaction?.auto_topup_amount ?? ""),
       occurred_at: dayjs(transaction?.occurred_at),
       comment: transaction?.comment ?? undefined,
+      tags: transaction?.tags ?? [],
       exclude_from_analytics: transaction?.exclude_from_analytics ?? false,
       files: transaction?.files ?? [],
     });
@@ -111,6 +117,7 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
         : {}),
       occurred_at: fields.occurred_at && toOccurredAt(fields.occurred_at, transaction?.occurred_at),
       comment: fields.comment,
+      tags: fields.tags ?? [],
       exclude_from_analytics: fields.exclude_from_analytics ?? false,
       file_ids: (fields.files ?? []).map((file) => file.id),
     };
@@ -132,7 +139,13 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
     const onSuccess = () => {
       toast.success(transaction ? "Расход обновлён" : "Расход создан");
       if (!transaction && fields.add_another) {
-        form.setFieldsValue({ amount: "", auto_topup_amount: "", comment: undefined, files: [] });
+        form.setFieldsValue({
+          amount: "",
+          auto_topup_amount: "",
+          comment: undefined,
+          tags: [],
+          files: [],
+        });
         setIsUploadingFiles(false);
         setAttachmentsResetCount((count) => count + 1);
         return;
@@ -209,6 +222,20 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
         rules={[{ max: 1000, message: "Не более 1000 символов" }]}
       >
         <Input.TextArea rows={2} maxLength={1000} showCount />
+      </Form.Item>
+      <Form.Item
+        name="tags"
+        label="Теги"
+        rules={[
+          {
+            validator: (_, value: string[] | undefined) => {
+              const error = validateTags(value);
+              return error ? Promise.reject(new Error(error)) : Promise.resolve();
+            },
+          },
+        ]}
+      >
+        <TagInput suggestions={tagSuggestions} disabled={mutation.isPending} />
       </Form.Item>
       <Form.Item name="files" label="Вложения" valuePropName="files">
         <FileAttachmentsField

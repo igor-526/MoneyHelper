@@ -11,6 +11,7 @@ const SHARED_WALLET_KEYS = [
   "exchange-rate-history",
   "exchange-rates",
   "categories",
+  "tags",
   "ai-expense-job-result",
 ] as const;
 

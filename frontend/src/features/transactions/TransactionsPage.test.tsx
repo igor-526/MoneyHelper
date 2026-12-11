@@ -91,6 +91,7 @@ function operation(
     category_id: categoryId,
     legs,
     comment: null,
+    tags: [] as string[],
     occurred_at: "2026-03-01T12:00:00Z",
     created_at: "2026-03-01T12:00:00Z",
     updated_at: null,
@@ -160,6 +161,11 @@ function withFixtures(handler: FakeHandler): FakeHandler {
       const type = request.query?.type as string | undefined;
       const items = type ? CATEGORIES.filter((c) => c.type === type) : CATEGORIES;
       return page(items, { limit: 100 });
+    }
+    if (request.path === `/api/workspaces/${TEST_WORKSPACE_ID}/tags`) {
+      if (request.query?.type === "expense") return { items: ["поездка", "обед"] };
+      if (request.query?.type === "income") return { items: ["обмен", "бонус"] };
+      return { items: ["бонус", "обед", "обмен", "поездка"] };
     }
     if (request.path.endsWith("/rates")) {
       return { workspace_currency_id: "cur1", wallet_currency_id: "cur1", rate: "1" };
@@ -844,12 +850,16 @@ it("иконки управляют выбором, а снятие послед
   await userEvent.click(enterSelection);
 
   const move = screen.getByRole("button", { name: "Перенести" });
+  const addTags = screen.getByRole("button", { name: "Добавить теги" });
   const remove = screen.getByRole("button", { name: "Удалить" });
   const cancel = screen.getByRole("button", { name: "Отменить выбор" });
   expect(move).toHaveTextContent(/^$/);
+  expect(addTags).toHaveTextContent(/^$/);
+  expect(addTags.querySelector('[data-icon="tag"]')).toBeInTheDocument();
   expect(remove).toHaveTextContent(/^$/);
   expect(cancel).toHaveTextContent(/^$/);
   expect(move).toBeDisabled();
+  expect(addTags).toBeDisabled();
   expect(remove).toBeDisabled();
   await userEvent.click(cancel);
   await userEvent.click(screen.getByRole("button", { name: "Выбрать операции" }));
@@ -1648,5 +1658,199 @@ describe("инициализация фильтров из URL", () => {
     const query = requestsTo(api, EXPENSES_PATH)[0]?.query;
     expect(query?.date_from).toBeUndefined();
     expect(query?.date_to).toBeUndefined();
+  });
+});
+
+describe("массовое добавление тегов", () => {
+  it("добавляет теги выбранным расходам с общими подсказками, валидацией и обновлением списка и словаря тегов", async () => {
+    const expenses = [
+      ...EXPENSES,
+      operation("e2", "c2", [{ currency_id: "cur1", amount: "9.00" }]),
+    ];
+    const fallback = defaultHandler({ expenses });
+    const { api, wrapper } = setup((request) => {
+      if (request.path.endsWith("/bulk/tags")) return undefined;
+      return fallback(request);
+    }, "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Выбрать операции" }));
+    await userEvent.click(screen.getByText("5.00 USD"));
+    await userEvent.click(screen.getByText("9.00 USD"));
+
+    await userEvent.click(screen.getByRole("button", { name: "Добавить теги" }));
+    const dialog = await screen.findByRole("dialog", { name: "Добавить теги" });
+    const submit = within(dialog).getByRole("button", { name: "Добавить" });
+    expect(submit).toBeDisabled();
+
+    // Общие подсказки запрашиваются без type
+    await waitFor(() =>
+      expect(api.requests).toContainEqual(
+        expect.objectContaining({
+          method: "GET",
+          path: `/api/workspaces/${TEST_WORKSPACE_ID}/tags`,
+          query: undefined,
+        }),
+      ),
+    );
+
+    const input = within(dialog).getByRole("combobox", { name: "Теги" });
+    await userEvent.type(input, "#ошибка");
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter", keyCode: 13, which: 13 });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Теги указываются без символа «#»",
+    );
+    expect(submit).toBeDisabled();
+
+    // Убираем невалидный тег, выбираем подсказку «обмен» и вводим «Кофе »
+    await userEvent.click(dialog.querySelector(".ant-tag-close-icon") as HTMLElement);
+    await userEvent.click(input);
+    const dropdown = await waitFor(() => {
+      const match = [
+        ...document.querySelectorAll<HTMLElement>(
+          ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+        ),
+      ].at(-1);
+      if (!match) throw new Error("Выпадающий список подсказок не открыт");
+      return match;
+    });
+    await userEvent.click(
+      dropdown.querySelector('.ant-select-item-option[title="обмен"]') as HTMLElement,
+    );
+    await userEvent.type(input, "Кофе ");
+    expect(submit).toBeEnabled();
+
+    const expensesGetsBefore = requestsTo(api, EXPENSES_PATH).length;
+    await userEvent.click(submit);
+
+    await waitFor(() =>
+      expect(api.requests).toContainEqual(
+        expect.objectContaining({
+          method: "POST",
+          path: `${EXPENSES_PATH}/bulk/tags`,
+          body: { ids: ["e1", "e2"], tags: ["обмен", "кофе"] },
+        }),
+      ),
+    );
+    await waitFor(() => expect(dialog).not.toBeVisible());
+    expect(screen.queryByText(/Выбрано:/)).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(requestsTo(api, EXPENSES_PATH).length).toBeGreaterThan(expensesGetsBefore),
+    );
+  });
+
+  it("добавляет теги выбранным пополнениям через POST /topups/bulk/tags", async () => {
+    const fallback = defaultHandler();
+    const { api, wrapper } = setup((request) => {
+      if (request.path.endsWith("/bulk/tags")) return undefined;
+      return fallback(request);
+    }, "/transactions?tab=topup");
+    render(<TransactionsPage />, { wrapper });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Выбрать операции" }));
+    await userEvent.click(screen.getByText("10.00 USD"));
+    await userEvent.click(screen.getByRole("button", { name: "Добавить теги" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Добавить теги" });
+    const input = within(dialog).getByRole("combobox", { name: "Теги" });
+    await userEvent.type(input, "премия ");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Добавить" }));
+
+    await waitFor(() =>
+      expect(api.requests).toContainEqual(
+        expect.objectContaining({
+          method: "POST",
+          path: `${TOPUPS_PATH}/bulk/tags`,
+          body: { ids: ["p1"], tags: ["премия"] },
+        }),
+      ),
+    );
+  });
+});
+
+describe("фильтрация по тегам и URL-параметры тегов", () => {
+  it("применяет типизированный фильтр тегов с «Без тега», обновляет Badge и изолирует вкладки", async () => {
+    const { api, wrapper } = setup(defaultHandler(), "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    await waitFor(() => expect(requestsTo(api, EXPENSES_PATH)).not.toHaveLength(0));
+
+    const dialog = await openFilters();
+    const combobox = within(dialog).getByRole("combobox", { name: "Теги" });
+    await userEvent.click(combobox);
+    const dropdown = await waitFor(() => {
+      const match = [
+        ...document.querySelectorAll<HTMLElement>(
+          ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+        ),
+      ].at(-1);
+      if (!match) throw new Error("Выпадающий список тегов не открыт");
+      return match;
+    });
+    await waitFor(() => expect(within(dropdown).getByText("поездка")).toBeInTheDocument());
+    expect(within(dropdown).queryByText("обмен")).not.toBeInTheDocument();
+
+    await userEvent.click(within(dropdown).getByText("Выбрать всё"));
+    await userEvent.click(within(dropdown).getByText("поездка"));
+    await userEvent.click(within(dropdown).getByText("Без тега"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));
+    await waitFor(() => expect(dialog).not.toBeVisible());
+
+    await waitFor(() =>
+      expect(requestsTo(api, EXPENSES_PATH).at(-1)?.query).toMatchObject({
+        tags: "поездка",
+        untagged: true,
+        offset: 0,
+      }),
+    );
+
+    const badge = screen
+      .getByRole("button", { name: "Фильтры" })
+      .closest(".ant-badge") as HTMLElement;
+    expect(await within(badge).findByText("1")).toBeInTheDocument();
+
+    // На вкладке «Пополнение» фильтр тегов не задан
+    await openTab("Пополнение");
+    await waitFor(() => expect(requestsTo(api, TOPUPS_PATH)).not.toHaveLength(0));
+    expect(requestsTo(api, TOPUPS_PATH).at(-1)?.query?.tags).toBeUndefined();
+    expect(requestsTo(api, TOPUPS_PATH).at(-1)?.query?.untagged).toBeUndefined();
+  });
+
+  it("инициализирует tags и untagged из URL и очищает их при сбросе фильтров (replace: true)", async () => {
+    const { api, wrapper } = setup(
+      defaultHandler(),
+      "/transactions?tab=expense&tags=поездка&untagged=true",
+    );
+    render(<TransactionsPage />, { wrapper });
+
+    await waitFor(() =>
+      expect(requestsTo(api, EXPENSES_PATH)[0]?.query).toMatchObject({
+        tags: "поездка",
+        untagged: true,
+      }),
+    );
+
+    const badge = screen
+      .getByRole("button", { name: "Фильтры" })
+      .closest(".ant-badge") as HTMLElement;
+    expect(await within(badge).findByText("1")).toBeInTheDocument();
+
+    const dialog = await openFilters();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Сбросить" }));
+    await waitFor(() => expect(dialog).not.toBeVisible());
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/transactions?tab=expense");
+    await waitFor(() => {
+      const last = requestsTo(api, EXPENSES_PATH).at(-1)?.query;
+      expect(last?.tags).toBeUndefined();
+      expect(last?.untagged).toBeUndefined();
+    });
+  });
+
+  it("пустой tags='' в URL интерпретируется как пустой выбор", async () => {
+    const { api, wrapper } = setup(defaultHandler(), "/transactions?tab=expense&tags=");
+    render(<TransactionsPage />, { wrapper });
+
+    await waitFor(() => expect(requestsTo(api, EXPENSES_PATH)[0]?.query?.tags).toBe(""));
+    expect(requestsTo(api, EXPENSES_PATH)[0]?.query?.untagged).toBeUndefined();
   });
 });

@@ -1,7 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import dayjs from "dayjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { CategoryType } from "@/features/categories/Category";
+import type { TagFilterValue } from "@/features/tags/tagFilter";
 import type * as SharedUi from "@/shared/ui";
 import type { DateRangeQuery } from "@/shared/ui";
 import { RateHistoryTab } from "./RateHistoryTab";
@@ -11,6 +13,9 @@ const state = vi.hoisted(() => ({
   workspaceId: "test-workspace",
   workspaceCurrency: { id: "rub", code: "RUB" },
   requestedPair: vi.fn(),
+  requestedTagFilter: vi.fn(),
+  requestedTagsType: vi.fn(),
+  incomeTags: ["обмен", "бонус"] as string[],
   groups: [] as CurrencySources[],
   currencies: [
     { id: "rub", code: "RUB", name: "Рубль", decimalPlaces: 2 },
@@ -38,9 +43,21 @@ vi.mock("@/shared/ui", async (importOriginal) => ({
   ...(await importOriginal<typeof SharedUi>()),
   useCurrencies: () => ({ data: state.currencies, isPending: false }),
 }));
+vi.mock("@/features/tags/useTags", () => ({
+  useTags: (type?: CategoryType) => {
+    state.requestedTagsType(type);
+    return { data: state.incomeTags, isPending: false };
+  },
+}));
 vi.mock("./useExchangeRateHistory", () => ({
-  useExchangeRateHistory: (base: string, range: DateRangeQuery, walletId: string) => {
+  useExchangeRateHistory: (
+    base: string,
+    range: DateRangeQuery,
+    walletId: string,
+    tagFilter?: TagFilterValue,
+  ) => {
     state.requestedPair(base, walletId, range);
+    state.requestedTagFilter(tagFilter);
     return {
       data: {
         base_currency_id: base,
@@ -58,6 +75,9 @@ describe("RateHistoryTab", () => {
     state.workspaceId = "test-workspace";
     state.workspaceCurrency = { id: "rub", code: "RUB" };
     state.requestedPair.mockClear();
+    state.requestedTagFilter.mockClear();
+    state.requestedTagsType.mockClear();
+    state.incomeTags = ["обмен", "бонус"];
     state.groups = [
       {
         currency: { id: "cny", code: "CNY" },
@@ -184,5 +204,68 @@ describe("RateHistoryTab", () => {
       expect.objectContaining({ includeExcluded: false }),
     );
     expect(screen.getByRole("img", { name: "График курса VND к CNY" })).toBeInTheDocument();
+  });
+
+  it("фильтрует историю курса по тегам пополнений и «Без тега» и сбрасывает при смене воркспейса", async () => {
+    const { rerender } = render(<RateHistoryTab />);
+
+    expect(state.requestedTagsType).toHaveBeenCalledWith("income");
+    expect(state.requestedTagFilter).toHaveBeenLastCalledWith({});
+
+    const tagsCombobox = screen.getByRole("combobox", { name: "Теги" });
+    await userEvent.click(tagsCombobox);
+    const dropdown = await waitFor(() => {
+      const match = [
+        ...document.querySelectorAll<HTMLElement>(
+          ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+        ),
+      ].at(-1);
+      if (!match) throw new Error("Выпадающий список тегов не открыт");
+      return match;
+    });
+
+    const optionLabels = [
+      ...dropdown.querySelectorAll<HTMLElement>(".ant-select-item-option-content"),
+    ].map((node) => node.textContent);
+    expect(optionLabels).toEqual([
+      "Выбрать всё",
+      "Инвертировать выбор",
+      "обмен",
+      "бонус",
+      "Без тега",
+    ]);
+
+    // Снимаем все и выбираем только «обмен»
+    await userEvent.click(within(dropdown).getByText("Выбрать всё"));
+    expect(state.requestedTagFilter).toHaveBeenLastCalledWith({ tags: [], untagged: false });
+
+    await userEvent.click(within(dropdown).getByText("обмен"));
+    expect(state.requestedTagFilter).toHaveBeenLastCalledWith({ tags: ["обмен"], untagged: false });
+
+    // Смена воркспейса сбрасывает выбранный фильтр тегов
+    state.workspaceId = "other-workspace";
+    rerender(<RateHistoryTab />);
+    expect(state.requestedTagFilter).toHaveBeenLastCalledWith({});
+  });
+
+  it("при выборе только «Без тега» и отсутствии точек показывает пустое состояние графика", async () => {
+    state.points = [];
+    render(<RateHistoryTab />);
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Теги" }));
+    const dropdown = await waitFor(() => {
+      const match = [
+        ...document.querySelectorAll<HTMLElement>(
+          ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+        ),
+      ].at(-1);
+      if (!match) throw new Error("Выпадающий список тегов не открыт");
+      return match;
+    });
+    await userEvent.click(within(dropdown).getByText("Выбрать всё"));
+    await userEvent.click(within(dropdown).getByText("Без тега"));
+
+    expect(state.requestedTagFilter).toHaveBeenLastCalledWith({ untagged: true });
+    expect(screen.getByText("Нет данных о курсе за выбранный период")).toBeInTheDocument();
   });
 });

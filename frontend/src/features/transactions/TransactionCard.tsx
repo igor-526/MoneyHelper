@@ -1,4 +1,4 @@
-import { Button, Card, Flex, Typography, theme } from "antd";
+import { Button, Card, Flex, Tag, Typography, theme } from "antd";
 import dayjs from "dayjs";
 import { type KeyboardEvent, useState } from "react";
 import { FileAttachmentsViewer } from "@/features/files/FileAttachmentsViewer";
@@ -46,6 +46,7 @@ export function TransactionCard({
     formatAmount(amount, Math.min(decimalPlacesById?.get(currencyId) ?? 2, 2));
   const hasWorkspaceLeg = transaction.legs.some((leg) => leg.currency_id === workspaceCurrencyId);
   const files = transaction.files ?? [];
+  const tags = transaction.tags ?? [];
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -63,7 +64,7 @@ export function TransactionCard({
         tabIndex={0}
         aria-pressed={selectionMode && onSelect ? Boolean(selected) : undefined}
         aria-disabled={selectionMode && !onSelect ? true : undefined}
-        style={onSelect ? { userSelect: "none" } : undefined}
+        style={onSelect ? { userSelect: "none", minWidth: 0 } : { minWidth: 0 }}
         {...pointerHandlers}
         onContextMenu={(event) => {
           if (onSelect) event.preventDefault();
@@ -73,7 +74,7 @@ export function TransactionCard({
         }}
         onKeyDown={handleKeyDown}
       >
-        <Flex vertical gap={4}>
+        <Flex vertical gap={4} style={{ minWidth: 0 }}>
           <Flex align="center" justify="space-between" gap={8}>
             <Flex align="center" gap={8} style={{ minWidth: 0 }}>
               {selectionMode && onSelect ? <span aria-hidden>{selected ? "☑" : "☐"}</span> : null}
@@ -152,6 +153,26 @@ export function TransactionCard({
             <Typography.Text type="secondary" ellipsis>
               {transaction.comment}
             </Typography.Text>
+          ) : null}
+          {tags.length > 0 ? (
+            <Flex wrap gap={4} aria-label="Теги" style={{ minWidth: 0 }}>
+              {tags.map((tag) => (
+                <Tag
+                  key={tag}
+                  style={{
+                    marginInlineEnd: 0,
+                    maxWidth: "100%",
+                    whiteSpace: "normal",
+                    overflowWrap: "anywhere",
+                    backgroundColor: token.colorFillSecondary,
+                    borderColor: token.colorBorderSecondary,
+                    color: token.colorTextSecondary,
+                  }}
+                >
+                  {tag}
+                </Tag>
+              ))}
+            </Flex>
           ) : null}
         </Flex>
       </Card>
