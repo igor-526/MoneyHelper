@@ -197,7 +197,14 @@ async function selectOnlyInFilters(comboboxName: string, optionLabels: string[])
   const dialog = await screen.findByRole("dialog");
   const combobox = within(dialog).getByRole("combobox", { name: comboboxName });
   const dropdown = await openSelectDropdown(combobox);
-  await userEvent.click(within(dropdown).getByText("Выбрать всё"));
+  const selectedOptions = [
+    ...dropdown.querySelectorAll<HTMLElement>(
+      ".ant-select-item-option-selected .ant-select-item-option-content",
+    ),
+  ];
+  for (const option of selectedOptions) {
+    await userEvent.click(option);
+  }
   for (const label of optionLabels) {
     await userEvent.click(within(dropdown).getByText(label));
   }
@@ -206,6 +213,95 @@ async function selectOnlyInFilters(comboboxName: string, optionLabels: string[])
 }
 
 describe("AnalyticsPage", () => {
+  it.each([
+    {
+      direction: "Расход",
+      mode: "Категории",
+      category: "Продукты",
+      tag: "поездка",
+      type: "expense",
+      groupBy: "category",
+    },
+    {
+      direction: "Расход",
+      mode: "Трата",
+      category: "Продукты",
+      tag: "поездка",
+      type: "expense",
+      groupBy: "day",
+    },
+    {
+      direction: "Доход",
+      mode: "Категории",
+      category: "Зарплата",
+      tag: "обмен",
+      type: "income",
+      groupBy: "category",
+    },
+    {
+      direction: "Доход",
+      mode: "Пополнения",
+      category: "Зарплата",
+      tag: "обмен",
+      type: "income",
+      groupBy: "day",
+    },
+  ])(
+    "очищает запрос и Badge после снятия выбора: $direction / $mode",
+    async ({ direction, mode, category, tag, type, groupBy }) => {
+      const { api, wrapper } = setup(() => analyticsResult([]));
+      render(<AnalyticsPage />, { wrapper });
+      await userEvent.click(
+        within(screen.getByRole("radiogroup", { name: "Направление" })).getByText(direction),
+      );
+      await userEvent.click(
+        within(screen.getByRole("radiogroup", { name: "Режим" })).getByText(mode),
+      );
+      await waitFor(() =>
+        expect(analyticsRequests(api).at(-1)?.query).toMatchObject({ type, group_by: groupBy }),
+      );
+      const initialQuery = analyticsRequests(api).at(-1)?.query;
+      expect(initialQuery?.wallet_ids).toBeUndefined();
+      expect(initialQuery?.category_ids).toBeUndefined();
+      expect(initialQuery).not.toHaveProperty("tags");
+      expect(initialQuery).not.toHaveProperty("untagged");
+      await selectOnlyInFilters("Кошелёк", ["Наличные"]);
+      await selectOnlyInFilters("Категория", [category]);
+      await selectOnlyInFilters("Теги", [tag, "Без тега"]);
+      const badge = screen
+        .getByRole("button", { name: "Фильтры" })
+        .closest(".ant-badge") as HTMLElement;
+      expect(within(badge).getByText("3")).toBeInTheDocument();
+      const before = analyticsRequests(api).length;
+      await userEvent.click(screen.getByRole("button", { name: "Фильтры" }));
+      const dialog = await screen.findByRole("dialog");
+      for (const [label, option] of [
+        ["Кошелёк", "Наличные"],
+        ["Категория", category],
+        ["Теги", tag],
+        ["Теги", "Без тега"],
+      ] as const) {
+        const dropdown = await openSelectDropdown(
+          within(dialog).getByRole("combobox", { name: label }),
+        );
+        await userEvent.click(await within(dropdown).findByText(option));
+      }
+      expect(analyticsRequests(api)).toHaveLength(before);
+      expect(within(badge).getByText("3")).toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));
+      await waitFor(() => expect(dialog).not.toBeVisible());
+      await waitFor(() => {
+        const query = analyticsRequests(api).at(-1)?.query;
+        expect(query).toMatchObject({ type, group_by: groupBy });
+        expect(query?.wallet_ids).toBeUndefined();
+        expect(query?.category_ids).toBeUndefined();
+        expect(query).not.toHaveProperty("tags");
+        expect(query).not.toHaveProperty("untagged");
+      });
+      expect(badge.querySelector('.ant-badge-count[data-show="true"]')).not.toBeInTheDocument();
+    },
+  );
+
   it("отображает верхние вкладки «Расход» / «Доход» и нижние вкладки режимов", async () => {
     const { api, wrapper } = setup((request) =>
       analyticsResult(request.query?.type === "income" ? INCOME_BUCKETS : BUCKETS),
@@ -416,9 +512,9 @@ describe("AnalyticsPage", () => {
     expect(await screen.findByText("Нет расходов за выбранный период")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Фильтры" })).toBeInTheDocument();
 
-    // Пустой выбор [] в мультиселекте отправляет wallet_ids="" и оставляет доступ к сбросу
+    await selectOnlyInFilters("Кошелёк", ["Наличные"]);
     await selectOnlyInFilters("Кошелёк", []);
-    await waitFor(() => expect(analyticsRequests(api).at(-1)?.query?.wallet_ids).toBe(""));
+    await waitFor(() => expect(analyticsRequests(api).at(-1)?.query?.wallet_ids).toBeUndefined());
 
     await userEvent.click(
       within(screen.getByRole("radiogroup", { name: "Направление" })).getByText("Доход"),
@@ -709,7 +805,6 @@ describe("AnalyticsPage", () => {
       ).toEqual(["Выбрать всё", "Инвертировать выбор", "поездка", "обед", "Без тега"]);
       expect(within(dropdown).queryByText("обмен")).not.toBeInTheDocument();
 
-      await userEvent.click(within(dropdown).getByText("Выбрать всё"));
       await userEvent.click(within(dropdown).getByText("поездка"));
       await userEvent.click(within(dropdown).getByText("Без тега"));
       await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));

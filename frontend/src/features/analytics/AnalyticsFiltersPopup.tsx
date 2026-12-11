@@ -42,13 +42,17 @@ function FiltersForm({ onClose, value, categoryType, onApply }: FiltersFormProps
         label="Кошелёк"
         value={draft.walletIds}
         options={wallets.map((wallet) => ({ value: wallet.id, label: wallet.name }))}
-        onChange={(walletIds) => setDraft({ ...draft, walletIds })}
+        onChange={(walletIds) =>
+          setDraft({ ...draft, walletIds: walletIds.length > 0 ? walletIds : undefined })
+        }
       />
       <FilterMultiSelect
         label="Категория"
         value={draft.categoryIds}
         options={categoryOptions(categories)}
-        onChange={(categoryIds) => setDraft({ ...draft, categoryIds })}
+        onChange={(categoryIds) =>
+          setDraft({ ...draft, categoryIds: categoryIds.length > 0 ? categoryIds : undefined })
+        }
       />
       <FilterMultiSelect
         label="Теги"

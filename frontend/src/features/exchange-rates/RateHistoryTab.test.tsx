@@ -235,12 +235,22 @@ describe("RateHistoryTab", () => {
       "Без тега",
     ]);
 
-    // Снимаем все и выбираем только «обмен»
-    await userEvent.click(within(dropdown).getByText("Выбрать всё"));
-    expect(state.requestedTagFilter).toHaveBeenLastCalledWith({ tags: [], untagged: false });
-
     await userEvent.click(within(dropdown).getByText("обмен"));
     expect(state.requestedTagFilter).toHaveBeenLastCalledWith({ tags: ["обмен"], untagged: false });
+
+    await userEvent.click(within(dropdown).getByText("Без тега"));
+    expect(state.requestedTagFilter).toHaveBeenLastCalledWith({ tags: ["обмен"], untagged: true });
+    await userEvent.click(within(dropdown).getByText("обмен"));
+    expect(state.requestedTagFilter).toHaveBeenLastCalledWith({ untagged: true });
+    await userEvent.click(within(dropdown).getByText("Без тега"));
+    expect(state.requestedTagFilter).toHaveBeenLastCalledWith({});
+    expect(state.requestedPair).toHaveBeenLastCalledWith(
+      "cny",
+      undefined,
+      expect.objectContaining({ includeExcluded: false }),
+    );
+    expect(screen.getByRole("img", { name: "График курса CNY к RUB" })).toBeInTheDocument();
+    await userEvent.click(within(dropdown).getByText("обмен"));
 
     // Смена воркспейса сбрасывает выбранный фильтр тегов
     state.workspaceId = "other-workspace";
@@ -262,7 +272,6 @@ describe("RateHistoryTab", () => {
       if (!match) throw new Error("Выпадающий список тегов не открыт");
       return match;
     });
-    await userEvent.click(within(dropdown).getByText("Выбрать всё"));
     await userEvent.click(within(dropdown).getByText("Без тега"));
 
     expect(state.requestedTagFilter).toHaveBeenLastCalledWith({ untagged: true });

@@ -52,7 +52,7 @@ describe("tagFilter", () => {
       tags: ["кафе", "такси"],
       untagged: false,
     });
-    expect(fromTagSelectValue([])).toEqual({ tags: [], untagged: false });
+    expect(fromTagSelectValue([])).toEqual({});
   });
 
   it("toTagQueryParams формирует query-параметры API для всех 5 состояний", () => {

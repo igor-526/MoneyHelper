@@ -39,6 +39,7 @@ export function toTagSelectValue(filter: TagFilterValue): string[] | undefined {
 
 /** Преобразует выбор из `FilterMultiSelect` в состояние тегового фильтра. */
 export function fromTagSelectValue(selected: readonly string[]): TagFilterValue {
+  if (selected.length === 0) return {};
   const untagged = selected.includes(UNTAGGED_FILTER_VALUE);
   const tags = selected.filter((item) => item !== UNTAGGED_FILTER_VALUE);
   if (untagged) {

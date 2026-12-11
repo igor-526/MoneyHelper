@@ -247,10 +247,6 @@ async function chooseOption(comboboxName: string, optionLabel: string) {
   const dialog = await openFilters();
   await chooseFromDropdown(
     within(dialog).getByRole("combobox", { name: comboboxName }),
-    "Выбрать всё",
-  );
-  await chooseFromDropdown(
-    within(dialog).getByRole("combobox", { name: comboboxName }),
     optionLabel,
   );
   await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));
@@ -449,10 +445,6 @@ describe("TransactionsPage", () => {
     const before = requestsTo(api, TOPUPS_PATH).length;
 
     const dialog = await openFilters();
-    await chooseFromDropdown(
-      within(dialog).getByRole("combobox", { name: "Кошелёк" }),
-      "Выбрать всё",
-    );
     await chooseFromDropdown(within(dialog).getByRole("combobox", { name: "Кошелёк" }), "Карта");
     expect(requestsTo(api, TOPUPS_PATH)).toHaveLength(before);
 
@@ -469,10 +461,6 @@ describe("TransactionsPage", () => {
     await screen.findByText("Зарплата");
 
     const dialog = await openFilters();
-    await chooseFromDropdown(
-      within(dialog).getByRole("combobox", { name: "Кошелёк" }),
-      "Выбрать всё",
-    );
     await chooseFromDropdown(within(dialog).getByRole("combobox", { name: "Кошелёк" }), "Карта");
     await userEvent.click(within(dialog).getByRole("button", { name: /Close|Закрыть/ }));
 
@@ -605,10 +593,6 @@ describe("TransactionsPage", () => {
     await screen.findByText("Продукты");
 
     const dialog = await openFilters();
-    await chooseFromDropdown(
-      within(dialog).getByRole("combobox", { name: "Категория" }),
-      "Выбрать всё",
-    );
     await chooseFromDropdown(
       within(dialog).getByRole("combobox", { name: "Категория" }),
       "Продукты",
@@ -1769,6 +1753,104 @@ describe("массовое добавление тегов", () => {
 });
 
 describe("фильтрация по тегам и URL-параметры тегов", () => {
+  it.each([
+    {
+      tab: "expense",
+      path: EXPENSES_PATH,
+      categoryId: "c2",
+      categoryName: "Продукты",
+      tag: "поездка",
+    },
+    { tab: "topup", path: TOPUPS_PATH, categoryId: "c1", categoryName: "Зарплата", tag: "обмен" },
+  ])(
+    "снимает ограничения кошелька, категории и тегов на вкладке $tab",
+    async ({ tab, path, categoryId, categoryName, tag }) => {
+      const { api, wrapper } = setup(
+        defaultHandler(),
+        `/transactions?tab=${tab}&wallet_ids=w1&category_ids=${categoryId}&tags=${tag}&untagged=true&date_from=2026-03-01&date_to=2026-03-10`,
+      );
+      render(<TransactionsPage />, { wrapper });
+      await waitFor(() =>
+        expect(requestsTo(api, path).at(-1)?.query).toMatchObject({
+          wallet_ids: "w1",
+          category_ids: categoryId,
+          tags: tag,
+          untagged: true,
+        }),
+      );
+      const badge = screen
+        .getByRole("button", { name: "Фильтры" })
+        .closest(".ant-badge") as HTMLElement;
+      expect(within(badge).getByText("4")).toBeInTheDocument();
+      const before = requestsTo(api, path).length;
+      const dialog = await openFilters();
+      await chooseFromDropdown(
+        within(dialog).getByRole("combobox", { name: "Кошелёк" }),
+        "Наличные",
+      );
+      await chooseFromDropdown(
+        within(dialog).getByRole("combobox", { name: "Категория" }),
+        categoryName,
+      );
+      await chooseFromDropdown(within(dialog).getByRole("combobox", { name: "Теги" }), tag);
+      await chooseFromDropdown(within(dialog).getByRole("combobox", { name: "Теги" }), "Без тега");
+      expect(requestsTo(api, path)).toHaveLength(before);
+      expect(within(badge).getByText("4")).toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));
+      await waitFor(() => {
+        const query = requestsTo(api, path).at(-1)?.query;
+        expect(query).toMatchObject({
+          offset: 0,
+          date_from: expect.any(String),
+          date_to: expect.any(String),
+        });
+        expect(query?.wallet_ids).toBeUndefined();
+        expect(query?.category_ids).toBeUndefined();
+        expect(query).not.toHaveProperty("tags");
+        expect(query).not.toHaveProperty("untagged");
+      });
+      expect(within(badge).getByText("1")).toBeInTheDocument();
+      await waitFor(() => expect(dialog).not.toBeVisible());
+      const reopened = await openFilters();
+      for (const label of ["Кошелёк", "Категория", "Теги"]) {
+        const input = within(reopened).getByRole("combobox", { name: label });
+        expect(
+          input.closest(".ant-select")?.querySelectorAll(".ant-select-selection-item"),
+        ).toHaveLength(0);
+      }
+    },
+  );
+
+  it("сохраняет старые явные пустые URL-фильтры при закрытии и изменении соседнего поля", async () => {
+    const { api, wrapper } = setup(
+      defaultHandler(),
+      "/transactions?tab=expense&wallet_ids=&category_ids=&tags=",
+    );
+    render(<TransactionsPage />, { wrapper });
+    await waitFor(() =>
+      expect(requestsTo(api, EXPENSES_PATH).at(-1)?.query).toMatchObject({
+        wallet_ids: "",
+        category_ids: "",
+        tags: "",
+      }),
+    );
+    const before = requestsTo(api, EXPENSES_PATH).length;
+    let dialog = await openFilters();
+    await userEvent.click(within(dialog).getByRole("button", { name: /Close|Закрыть/ }));
+    await waitFor(() => expect(dialog).not.toBeVisible());
+    expect(requestsTo(api, EXPENSES_PATH)).toHaveLength(before);
+    dialog = await openFilters();
+    await chooseFromDropdown(within(dialog).getByRole("combobox", { name: "Кошелёк" }), "Наличные");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));
+    await waitFor(() =>
+      expect(requestsTo(api, EXPENSES_PATH).at(-1)?.query).toMatchObject({
+        wallet_ids: "w1",
+        category_ids: "",
+        tags: "",
+      }),
+    );
+  });
+
   it("применяет типизированный фильтр тегов с «Без тега», обновляет Badge и изолирует вкладки", async () => {
     const { api, wrapper } = setup(defaultHandler(), "/transactions?tab=expense");
     render(<TransactionsPage />, { wrapper });
@@ -1789,7 +1871,6 @@ describe("фильтрация по тегам и URL-параметры тег�
     await waitFor(() => expect(within(dropdown).getByText("поездка")).toBeInTheDocument());
     expect(within(dropdown).queryByText("обмен")).not.toBeInTheDocument();
 
-    await userEvent.click(within(dropdown).getByText("Выбрать всё"));
     await userEvent.click(within(dropdown).getByText("поездка"));
     await userEvent.click(within(dropdown).getByText("Без тега"));
     await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));
