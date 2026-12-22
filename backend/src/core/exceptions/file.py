@@ -1,4 +1,4 @@
-from core.exceptions.base import AppError
+from .base import AppError
 
 
 class FileTooLargeError(AppError):

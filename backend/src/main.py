@@ -1,3 +1,4 @@
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -18,21 +19,18 @@ from api.transactions import router as transactions_router
 from api.wallet_rates import wallet_rates_router
 from api.wallets import router as wallets_router
 from api.workspaces import router as workspaces_router
+from middlewares import FileUploadLimitMiddleware, OriginCheckMiddleware, UnhandledErrorMiddleware, configure_cors
 from seeds import SEED_DEFINITIONS
 from settings import settings
-from utils.configure_cors import configure_cors
 from utils.configure_sentry import configure_sentry
 from utils.database import close_database, engine
-from utils.file_upload_limit_middleware import FileUploadLimitMiddleware
-from utils.origin_check_middleware import OriginCheckMiddleware
 from utils.seeding import run_seeding
-from utils.unhandled_error_middleware import UnhandledErrorMiddleware
 
 configure_sentry()
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
     if settings.seeding_enabled:
         await run_seeding(engine, SEED_DEFINITIONS)
     yield

@@ -1,9 +1,13 @@
+import json
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
-from main import app
+from depends.repositories import get_icon_repository
+from main import app, create_app
+from seeds.icons import ICON_SEED_SOURCE
+from tests.fakes import InMemoryIconRepository
 
 pytestmark = pytest.mark.smoke
 
@@ -53,12 +57,27 @@ def test_auth_routes_are_registered() -> None:
 
 
 def test_icons_endpoint_returns_full_sorted_list_without_auth() -> None:
-    response = TestClient(app).get("/api/icons")
+    application = create_app()
+    icons = InMemoryIconRepository()
+    application.dependency_overrides[get_icon_repository] = lambda: icons
+    response = TestClient(application).get("/api/icons")
 
     assert response.status_code == 200
     body = response.json()
-    assert body == sorted(body)
+    seed = json.loads(ICON_SEED_SOURCE.path.read_text(encoding="utf-8"))
+    assert body == sorted(icon["name"] for icon in seed)
     assert "wallet" in body
+
+
+def test_icons_endpoint_uses_repository_instead_of_static_list() -> None:
+    application = create_app()
+    icons = InMemoryIconRepository(names=["wallet", "banknote"])
+    application.dependency_overrides[get_icon_repository] = lambda: icons
+
+    response = TestClient(application).get("/api/icons")
+
+    assert response.status_code == 200
+    assert response.json() == ["banknote", "wallet"]
 
 
 def test_workspace_schemas_expose_currency_id() -> None:

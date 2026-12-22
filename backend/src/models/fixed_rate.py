@@ -1,7 +1,7 @@
 from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, Numeric, Table
 from sqlalchemy.dialects.postgresql import UUID
 
-from core.schemas.rate import RATE_DECIMAL_PLACES, RATE_MAX_DIGITS
+from core.schemas import RATE_DECIMAL_PLACES, RATE_MAX_DIGITS
 from utils.basemodel import metadata
 
 fixed_rates = Table(

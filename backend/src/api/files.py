@@ -1,14 +1,11 @@
-from typing import Annotated
-from uuid import UUID
-
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Request, status
 from starlette.datastructures import UploadFile
 
-from api.schemas.file import FileAttachmentOut
 from core.exceptions import ClientError, FileTooLargeError
-from core.services.file import FileService
-from depends.file import get_file_max_bytes, get_file_service
-from depends.workspace import require_workspace
+from core.schemas.api import FileAttachmentOut
+from depends.auth import WorkspaceIdDep
+from depends.services import FileServiceDep
+from depends.utils import FileMaxBytesDep
 
 CHUNK_SIZE = 64 * 1024
 
@@ -34,9 +31,9 @@ async def _read_upload_limited(upload: UploadFile, max_bytes: int) -> bytes:
 @router.post("", response_model=FileAttachmentOut, status_code=status.HTTP_201_CREATED)
 async def upload_file(
     request: Request,
-    workspace_id: Annotated[UUID, Depends(require_workspace)],
-    file_service: Annotated[FileService, Depends(get_file_service)],
-    max_bytes: Annotated[int, Depends(get_file_max_bytes)],
+    workspace_id: WorkspaceIdDep,
+    file_service: FileServiceDep,
+    max_bytes: FileMaxBytesDep,
 ) -> FileAttachmentOut:
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "multipart/form-data":
         raise ClientError("Ожидается файл в формате multipart/form-data")

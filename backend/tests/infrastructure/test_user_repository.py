@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.entities import User
 from core.exceptions import AlreadyExistsError
-from repositories.user import UserRepository
+from repositories import UserRepository
 
 pytestmark = pytest.mark.infrastructure
 

@@ -1,7 +1,7 @@
 import { Outlet } from "react-router-dom";
-import { useIsMobile } from "@/shared/ui/useIsMobile";
 import { DesktopShell } from "./DesktopShell";
 import { MobileShell } from "./MobileShell";
+import { useIsMobile } from "@/hooks/useIsMobile";
 
 export function AppLayout() {
   const isMobile = useIsMobile();

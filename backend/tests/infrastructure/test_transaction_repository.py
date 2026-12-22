@@ -8,19 +8,20 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, User, Wallet, Workspace
-from core.protocols.exchange_rate_history_reader import TopupHistoryBaseline
-from core.schemas.tags import TagFilter
+from core.schemas import TagFilter, TopupHistoryBaseline
 from models import categories as categories_table
 from models import currencies as currencies_table
 from models import transaction_legs as transaction_legs_table
 from models import transactions as transactions_table
 from models import wallets as wallets_table
-from repositories.category import CategoryRepository
-from repositories.currency import CurrencyRepository
-from repositories.transaction import TransactionRepository
-from repositories.user import UserRepository
-from repositories.wallet import WalletRepository
-from repositories.workspace import WorkspaceRepository
+from repositories import (
+    CategoryRepository,
+    CurrencyRepository,
+    TransactionRepository,
+    UserRepository,
+    WalletRepository,
+    WorkspaceRepository,
+)
 from tests.infrastructure.factories import make_workspace_currency
 
 pytestmark = pytest.mark.infrastructure

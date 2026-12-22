@@ -1,5 +1,5 @@
 import { useRouteError } from "react-router-dom";
-import { FatalError } from "@/shared/errors";
+import { FatalError } from "./ErrorBoundary";
 
 /** Ошибка рендеринга внутри маршрута: react-router перехватывает её раньше корневого error boundary. */
 export function RouteErrorElement() {

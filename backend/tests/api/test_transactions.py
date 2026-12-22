@@ -6,26 +6,32 @@ from fastapi.testclient import TestClient
 
 from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, Wallet, Workspace
 from depends.auth import get_current_user
-from depends.category import get_category_repository
-from depends.currency import get_currency_repository
-from depends.file import get_file_reader, get_file_url_builder, get_transaction_file_repository
-from depends.fixed_rate import get_fixed_rate_repository
-from depends.transaction import get_transaction_repository
-from depends.wallet import get_wallet_repository
-from depends.workspace import get_workspace_repository
+from depends.repositories import (
+    get_category_repository,
+    get_currency_repository,
+    get_file_repository,
+    get_fixed_rate_repository,
+    get_icon_repository,
+    get_transaction_file_repository,
+    get_transaction_repository,
+    get_wallet_repository,
+    get_workspace_repository,
+)
+from depends.utils import get_s3_url_builder
 from main import create_app
 from seeds.currencies import CURRENCY_SEED_SOURCE
 from tests.fakes import (
-    FakeFileUrlBuilder,
+    FakeS3UrlBuilder,
     InMemoryCategoryRepository,
     InMemoryCurrencyRepository,
     InMemoryFileRepository,
+    InMemoryFixedRateRepository,
+    InMemoryIconRepository,
     InMemoryTransactionFileRepository,
     InMemoryTransactionRepository,
     InMemoryWalletRepository,
     InMemoryWorkspaceRepository,
 )
-from tests.fakes.fixed_rate_repository import InMemoryFixedRateRepository
 from utils.seeding import seed_from_json
 
 
@@ -38,7 +44,7 @@ def make_client(
     workspaces: InMemoryWorkspaceRepository | None = None,
     files: InMemoryFileRepository | None = None,
     transaction_files: InMemoryTransactionFileRepository | None = None,
-    url_builder: FakeFileUrlBuilder | None = None,
+    url_builder: FakeS3UrlBuilder | None = None,
     user_id: UUID | None = None,
     workspace_id: UUID | None = None,
     authenticated: bool = True,
@@ -53,7 +59,7 @@ def make_client(
     transaction_files = (
         transaction_files if transaction_files is not None else InMemoryTransactionFileRepository(files)
     )
-    url_builder = url_builder if url_builder is not None else FakeFileUrlBuilder()
+    url_builder = url_builder if url_builder is not None else FakeS3UrlBuilder()
     user_id = user_id if user_id is not None else uuid4()
     workspace_id = workspace_id if workspace_id is not None else uuid4()
     workspaces.seed(
@@ -68,13 +74,15 @@ def make_client(
     app = create_app()
     app.dependency_overrides[get_wallet_repository] = lambda: wallets
     app.dependency_overrides[get_fixed_rate_repository] = lambda: InMemoryFixedRateRepository(wallets)
+    icons = InMemoryIconRepository()
+    app.dependency_overrides[get_icon_repository] = lambda: icons
     app.dependency_overrides[get_category_repository] = lambda: categories
     app.dependency_overrides[get_currency_repository] = lambda: currencies
     app.dependency_overrides[get_transaction_repository] = lambda: transactions
     app.dependency_overrides[get_workspace_repository] = lambda: workspaces
-    app.dependency_overrides[get_file_reader] = lambda: files
+    app.dependency_overrides[get_file_repository] = lambda: files
     app.dependency_overrides[get_transaction_file_repository] = lambda: transaction_files
-    app.dependency_overrides[get_file_url_builder] = lambda: url_builder
+    app.dependency_overrides[get_s3_url_builder] = lambda: url_builder
     if authenticated:
         app.dependency_overrides[get_current_user] = lambda: user_id
     return TestClient(app), workspace_id

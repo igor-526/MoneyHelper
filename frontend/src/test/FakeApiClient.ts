@@ -1,4 +1,5 @@
-import { type ApiRequest, BaseApiClient } from "@/shared/api";
+import { BaseApiClient } from "@/api";
+import type { ApiRequest } from "@/types/ApiClient";
 
 export type FakeHandler = (request: ApiRequest) => unknown | Promise<unknown>;
 

@@ -1,28 +1,42 @@
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from core.entities.base import Entity, TimestampMixin
-from core.entities.file import FileAttachment
+from .base import Entity, TimestampMixin
+from .file import FileAttachment
+
+OPERATION_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
 
 class TransactionLeg(BaseModel):
-    currency_id: UUID
-    amount: Decimal
+    """Нога операции: сумма в одной из валют."""
+
+    currency_id: UUID = Field(description="Идентификатор валюты суммы")
+    amount: Decimal = Field(description="Сумма в этой валюте")
 
 
 class Transaction(Entity, TimestampMixin):
-    workspace_id: UUID
-    wallet_id: UUID
-    category_id: UUID
-    legs: tuple[TransactionLeg, ...]
-    occurred_at: datetime
-    comment: str | None = None
-    tags: tuple[str, ...] = ()
-    exclude_from_analytics: bool = False
-    linked_expense_id: UUID | None = None
-    auto_topup_amount: Decimal | None = None
-    workspace_amount: Decimal | None = None
-    files: tuple[FileAttachment, ...] = ()
+    """Операция по кошельку: расход или пополнение."""
+
+    workspace_id: UUID = Field(description="Идентификатор воркспейса")
+    wallet_id: UUID = Field(description="Идентификатор кошелька")
+    category_id: UUID = Field(description="Идентификатор категории")
+    legs: tuple[TransactionLeg, ...] = Field(description="Суммы операции по валютам")
+    occurred_at: datetime = Field(description="Момент совершения операции")
+    comment: str | None = Field(default=None, description="Комментарий к операции")
+    tags: tuple[str, ...] = Field(default=(), description="Нормализованные теги операции")
+    exclude_from_analytics: bool = Field(default=False, description="Исключить операцию из аналитики")
+    linked_expense_id: UUID | None = Field(
+        default=None, description="Идентификатор расхода, для которого создано автопополнение"
+    )
+    auto_topup_amount: Decimal | None = Field(
+        default=None, description="Сумма связанного автопополнения в валюте воркспейса"
+    )
+    workspace_amount: Decimal | None = Field(default=None, description="Сумма операции в валюте воркспейса")
+    files: tuple[FileAttachment, ...] = Field(default=(), description="Прикреплённые файлы")
+
+    def amount_in(self, currency_id: UUID) -> Decimal | None:
+        return next((leg.amount for leg in self.legs if leg.currency_id == currency_id), None)

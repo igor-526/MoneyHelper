@@ -78,7 +78,7 @@ ps:
 	docker ps -a --filter label=com.docker.compose.project=moneyhelper
 
 # =====QUALITY GATE=====
-# Порядок: format -> lint -> test (см. AGENTS.md)
+# Порядок: format -> lint -> test (см. agents/quality_gate.md)
 
 test:
 	$(MAKE) -C backend test

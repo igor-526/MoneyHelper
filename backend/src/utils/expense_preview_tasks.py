@@ -1,21 +1,19 @@
 import asyncio
 import logging
+from datetime import UTC, datetime
 from uuid import UUID
 
 from celery import Celery
 from celery.exceptions import SoftTimeLimitExceeded
 
-from core.exceptions.expense_preview import ExpensePreviewTimeoutError
-from core.protocols.expense_recognizer import RecognitionImage
-from core.protocols.file import ObjectStorage
-from core.protocols.receipt_extractor import ReceiptExtractor
-from core.schemas.expense_preview_job import ExpensePreviewJobError, ExpensePreviewJobInput, ExpensePreviewOut
-from core.schemas.receipt_extraction import PhotoExtraction
-from core.services.receipt_extraction import build_receipt_preview
-from depends.expense_preview import get_expense_recognizer
-from depends.file import get_object_storage
-from depends.providers import get_clock
-from repositories.expense_preview_job import ExpensePreviewJobRepository
+from core.entities import ExpensePreviewJobError
+from core.exceptions import ExpensePreviewTimeoutError
+from core.protocols.utils import ReceiptExtractorProtocol, S3ObjectReaderProtocol
+from core.schemas import ExpensePreviewJobInput, PhotoExtraction, RecognitionImage
+from core.schemas.api import ExpensePreviewOut
+from depends.repositories import get_expense_preview_job_repository
+from depends.services import get_receipt_preview_service
+from depends.utils import get_receipt_extractor, get_s3_storage
 from settings import settings
 from utils.database import SessionFactory, close_database
 
@@ -41,8 +39,8 @@ app.conf.update(
 
 async def recognize_preview(
     data: ExpensePreviewJobInput,
-    recognizer: ReceiptExtractor,
-    storage: ObjectStorage,
+    recognizer: ReceiptExtractorProtocol,
+    storage: S3ObjectReaderProtocol,
     *,
     job_id: UUID | None = None,
 ) -> ExpensePreviewOut | None:
@@ -51,10 +49,10 @@ async def recognize_preview(
     for file_ref in data.files:
         if job_id is not None:
             async with SessionFactory() as session:
-                if not await ExpensePreviewJobRepository(session).is_running(job_id):
+                if not await get_expense_preview_job_repository(session).is_running(job_id):
                     return None
         raw = await storage.get_object(file_ref.storage_key)
-        image = RecognitionImage(file_ref.content_type, raw)
+        image = RecognitionImage(media_type=file_ref.content_type, data=raw)
         try:
             async with asyncio.timeout(settings.ai_expense_timeout):
                 response = await recognizer.extract(image, categories=categories)
@@ -62,17 +60,16 @@ async def recognize_preview(
             del raw
             del image
         receipts.extend(PhotoExtraction.model_validate(response).receipts)
-    return build_receipt_preview(data, receipts)
+    return get_receipt_preview_service().build(data, receipts)
 
 
 async def run_expense_preview(
     job_id: UUID,
-    recognizer: ReceiptExtractor,
-    storage: ObjectStorage,
+    recognizer: ReceiptExtractorProtocol,
+    storage: S3ObjectReaderProtocol,
 ) -> None:
-    clock = get_clock()
     async with SessionFactory.begin() as session:
-        data = await ExpensePreviewJobRepository(session).start(job_id, clock.now())
+        data = await get_expense_preview_job_repository(session).start(job_id, datetime.now(UTC))
     if data is None:
         return
 
@@ -89,7 +86,7 @@ async def run_expense_preview(
         logger.warning("Сбой распознавания задания %s: %s", job_id, type(exc).__name__)
 
     async with SessionFactory.begin() as session:
-        await ExpensePreviewJobRepository(session).finish(
+        await get_expense_preview_job_repository(session).finish(
             job_id,
             result=result,
             error=error,
@@ -98,7 +95,7 @@ async def run_expense_preview(
 
 async def _run_worker_task(job_id: UUID) -> None:
     try:
-        await run_expense_preview(job_id, get_expense_recognizer(), get_object_storage())
+        await run_expense_preview(job_id, get_receipt_extractor(), get_s3_storage())
     finally:
         await close_database()
 

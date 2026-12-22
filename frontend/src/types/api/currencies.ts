@@ -1,0 +1,14 @@
+/** Форма ответа backend (`CurrencyOut`) — только внутренний тип, наружу компонента не выходит. */
+export interface CurrencyDto {
+  id: string;
+  code: string;
+  name: string;
+  decimal_places: number;
+}
+
+export interface Currency {
+  id: string;
+  code: string;
+  name: string;
+  decimalPlaces: number;
+}

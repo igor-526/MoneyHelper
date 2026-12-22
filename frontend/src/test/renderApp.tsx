@@ -2,8 +2,8 @@ import { render } from "@testing-library/react";
 import { createMemoryRouter } from "react-router-dom";
 import { App } from "@/app/App";
 import { routes } from "@/app/routes";
-import type { ApiClient } from "@/shared/api";
-import { DESKTOP_QUERY } from "@/shared/ui/useIsMobile";
+import { DESKTOP_QUERY } from "@/hooks/useIsMobile";
+import type { ApiClient } from "@/types/ApiClient";
 import { setMedia } from "./matchMedia";
 
 interface Options {

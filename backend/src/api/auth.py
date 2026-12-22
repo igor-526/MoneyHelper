@@ -1,13 +1,13 @@
 from typing import Annotated
-from uuid import UUID
 
-from fastapi import APIRouter, Cookie, Depends, Response, status
+from fastapi import APIRouter, Cookie, Response, status
 
-from api.cookies import REFRESH_COOKIE_NAME, clear_session_cookies, set_session_cookies
-from api.schemas.auth import ChangePasswordRequest, LoginRequest, RegisterRequest, UserOut
 from core.exceptions import AuthenticationError
-from core.services.auth import INVALID_OR_EXPIRED_TOKEN_MESSAGE, AuthService
-from depends.auth import get_auth_service, get_current_user
+from core.schemas.api import ChangePasswordRequest, LoginRequest, RegisterRequest, UserOut
+from core.services import INVALID_OR_EXPIRED_TOKEN_MESSAGE
+from depends.auth import CurrentUserIdDep
+from depends.services import AuthServiceDep
+from utils.session_cookies import REFRESH_COOKIE_NAME, clear_session_cookies, set_session_cookies
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
 
@@ -15,7 +15,7 @@ router = APIRouter(prefix="/api/auth", tags=["Auth"])
 @router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 async def register(
     data: RegisterRequest,
-    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+    auth_service: AuthServiceDep,
 ) -> UserOut:
     user = await auth_service.register(email=data.email, password=data.password)
     return UserOut.model_validate(user)
@@ -25,7 +25,7 @@ async def register(
 async def login(
     data: LoginRequest,
     response: Response,
-    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+    auth_service: AuthServiceDep,
 ) -> UserOut:
     user, tokens = await auth_service.login(email=data.email, password=data.password)
     set_session_cookies(response, tokens.access_token, tokens.refresh_token)
@@ -35,7 +35,7 @@ async def login(
 @router.post("/refresh", status_code=status.HTTP_204_NO_CONTENT)
 async def refresh(
     response: Response,
-    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+    auth_service: AuthServiceDep,
     refresh_token: Annotated[str | None, Cookie(alias=REFRESH_COOKIE_NAME)] = None,
 ) -> None:
     if refresh_token is None:
@@ -47,7 +47,7 @@ async def refresh(
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 async def logout(
     response: Response,
-    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+    auth_service: AuthServiceDep,
     refresh_token: Annotated[str | None, Cookie(alias=REFRESH_COOKIE_NAME)] = None,
 ) -> None:
     # Не бросает ошибку без сессии/с недействительным refresh: logout всегда 204 и очищает cookies.
@@ -59,8 +59,8 @@ async def logout(
 async def change_password(
     data: ChangePasswordRequest,
     response: Response,
-    user_id: Annotated[UUID, Depends(get_current_user)],
-    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+    user_id: CurrentUserIdDep,
+    auth_service: AuthServiceDep,
 ) -> None:
     tokens = await auth_service.change_password(user_id, data.current_password, data.new_password)
     set_session_cookies(response, tokens.access_token, tokens.refresh_token)
@@ -68,8 +68,8 @@ async def change_password(
 
 @router.get("/me", response_model=UserOut)
 async def me(
-    user_id: Annotated[UUID, Depends(get_current_user)],
-    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+    user_id: CurrentUserIdDep,
+    auth_service: AuthServiceDep,
 ) -> UserOut:
     user = await auth_service.get_user(user_id)
     return UserOut.model_validate(user)

@@ -1,11 +1,11 @@
 import logging
 
 import pytest
+import sentry_sdk
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, field_validator
 
-import utils.unhandled_error_middleware as middleware_module
 from core.exceptions import (
     AlreadyExistsError,
     AuthenticationError,
@@ -101,7 +101,7 @@ def test_unexpected_exception_returns_500_without_details(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     captured: list[BaseException] = []
-    monkeypatch.setattr(middleware_module.sentry_sdk, "capture_exception", captured.append)
+    monkeypatch.setattr(sentry_sdk, "capture_exception", captured.append)
 
     with caplog.at_level(logging.ERROR):
         response = TestClient(_app(), raise_server_exceptions=False).get("/raise/unexpected")

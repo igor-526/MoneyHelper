@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.entities import Currency
-from repositories.currency import CurrencyRepository
+from repositories import CurrencyRepository
 
 pytestmark = pytest.mark.infrastructure
 

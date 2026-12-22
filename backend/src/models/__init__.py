@@ -9,6 +9,7 @@ from .expense_preview_job import (
 )
 from .file import files, transaction_files
 from .fixed_rate import fixed_rates
+from .icon import icons
 from .transaction import transaction_legs, transactions
 from .user import users
 from .wallet import wallets
@@ -25,6 +26,7 @@ __all__ = [
     "expense_preview_outbox",
     "files",
     "fixed_rates",
+    "icons",
     "transaction_files",
     "transaction_legs",
     "transactions",

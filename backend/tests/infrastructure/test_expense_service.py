@@ -10,21 +10,21 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, User, Wallet, Workspace
 from core.exceptions import ClientError, NotFoundError
-from core.protocols import IdGenerator
-from core.services.transaction import TransactionService
+from depends.services import get_transaction_service
 from models import currencies as currencies_table
 from models import transaction_legs as transaction_legs_table
 from models import users as users_table
-from repositories.category import CategoryRepository
-from repositories.currency import CurrencyRepository
-from repositories.file import FileRepository, TransactionFileRepository
-from repositories.transaction import TransactionRepository
-from repositories.user import UserRepository
-from repositories.wallet import WalletRepository
-from repositories.workspace import WorkspaceRepository
-from tests.fakes import FixedClock, FixedOperationClock, SequentialIdGenerator
-from utils.id_generator import UuidGenerator
-from utils.s3_storage import PublicFileUrlBuilder
+from repositories import (
+    CategoryRepository,
+    CurrencyRepository,
+    FileRepository,
+    TransactionFileRepository,
+    TransactionRepository,
+    UserRepository,
+    WalletRepository,
+    WorkspaceRepository,
+)
+from utils.s3 import S3UrlBuilder
 
 pytestmark = pytest.mark.infrastructure
 
@@ -34,7 +34,7 @@ CREATED_AT = datetime(2026, 1, 1, tzinfo=UTC)
 class Environment:
     """Сервис расходов на настоящих репозиториях: воркспейс в CNY, кошельки в CNY и RUB."""
 
-    def __init__(self, session: AsyncSession, ids: IdGenerator | None = None) -> None:
+    def __init__(self, session: AsyncSession) -> None:
         self.session = session
         self.transactions = TransactionRepository(session)
         self.categories = CategoryRepository(session)
@@ -42,15 +42,12 @@ class Environment:
         self.workspaces = WorkspaceRepository(session)
         self.files = FileRepository(session)
         self.transaction_files = TransactionFileRepository(session)
-        self.url_builder = PublicFileUrlBuilder("http://localhost:9000/moneyhelper")
-        self.service = TransactionService(
+        self.url_builder = S3UrlBuilder("http://localhost:9000/moneyhelper")
+        self.service = get_transaction_service(
             self.transactions,
             self.wallets,
             self.categories,
             CurrencyRepository(session),
-            FixedClock(),
-            FixedOperationClock(),
-            ids if ids is not None else SequentialIdGenerator(),
             self.workspaces,
             file_reader=self.files,
             transaction_files=self.transaction_files,
@@ -316,16 +313,17 @@ async def test_auto_topup_lifecycle_on_real_database(db_session: AsyncSession) -
     assert await env.transactions.get_by_id(linked.id, env.workspace.id) is None
 
 
-async def test_auto_topup_second_write_conflict_rolls_back_expense(db_session: AsyncSession) -> None:
+async def test_auto_topup_second_write_conflict_rolls_back_expense(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
     env = await make_env(db_session)
     wallet = await env.wallets.add(
         env.rub_wallet.model_copy(update={"id": uuid4(), "auto_topup_category_id": env.income.id})
     )
-    ids = SequentialIdGenerator()
-    conflicting_id = ids.new()
+    conflicting_id = uuid4()
     await env.transactions.add(
         Transaction(
-            id=ids.new(),
+            id=conflicting_id,
             workspace_id=env.workspace.id,
             category_id=env.income.id,
             wallet_id=wallet.id,
@@ -335,6 +333,17 @@ async def test_auto_topup_second_write_conflict_rolls_back_expense(db_session: A
         )
     )
 
+    add = env.transactions.add
+    expense_ids: list[UUID] = []
+
+    async def add_with_conflict(transaction: Transaction) -> Transaction:
+        if transaction.linked_expense_id is not None:
+            transaction = transaction.model_copy(update={"id": conflicting_id})
+        else:
+            expense_ids.append(transaction.id)
+        return await add(transaction)
+
+    monkeypatch.setattr(env.transactions, "add", add_with_conflict)
     with pytest.raises(IntegrityError):
         async with db_session.begin_nested():
             await env.service.create_transaction(
@@ -346,13 +355,14 @@ async def test_auto_topup_second_write_conflict_rolls_back_expense(db_session: A
                 occurred_at=datetime(2026, 1, 1),
             )
 
-    assert await env.transactions.get_by_id(conflicting_id, env.workspace.id) is None
+    (expense_id,) = expense_ids
+    assert await env.transactions.get_by_id(expense_id, env.workspace.id) is None
 
 
 async def test_concurrent_updates_keep_one_matching_auto_topup(engine: AsyncEngine) -> None:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     async with sessions.begin() as session:
-        env = Environment(session, UuidGenerator())
+        env = Environment(session)
         await env.setup()
         wallet = await env.wallets.add(
             env.rub_wallet.model_copy(update={"id": uuid4(), "auto_topup_category_id": env.income.id})
@@ -361,7 +371,7 @@ async def test_concurrent_updates_keep_one_matching_auto_topup(engine: AsyncEngi
 
     async def replace(amount: str, topup_amount: str) -> Transaction:
         async with sessions.begin() as session:
-            repository = Environment(session, UuidGenerator())
+            repository = Environment(session)
             return await repository.service.update_transaction(
                 expense.id,
                 env.workspace.id,

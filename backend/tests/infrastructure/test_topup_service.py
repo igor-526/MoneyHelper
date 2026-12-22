@@ -8,18 +8,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.entities import Category, CategoryType, Currency, TransactionLeg, User, Wallet, Workspace
 from core.exceptions import ClientError, NotFoundError
-from core.services.topup import TopupService
-from core.services.topup_legs import CrossCurrencyTopupLegs, SameCurrencyTopupLegs
+from depends.services import get_topup_service
 from models import transaction_legs as transaction_legs_table
-from repositories.category import CategoryRepository
-from repositories.currency import CurrencyRepository
-from repositories.file import FileRepository, TransactionFileRepository
-from repositories.transaction import TransactionRepository
-from repositories.user import UserRepository
-from repositories.wallet import WalletRepository
-from repositories.workspace import WorkspaceRepository
-from tests.fakes import FixedClock, FixedOperationClock, SequentialIdGenerator
-from utils.s3_storage import PublicFileUrlBuilder
+from repositories import (
+    CategoryRepository,
+    CurrencyRepository,
+    FileRepository,
+    TransactionFileRepository,
+    TransactionRepository,
+    UserRepository,
+    WalletRepository,
+    WorkspaceRepository,
+)
+from utils.s3 import S3UrlBuilder
 
 pytestmark = pytest.mark.infrastructure
 
@@ -37,17 +38,13 @@ class Environment:
         self.workspaces = WorkspaceRepository(session)
         self.files = FileRepository(session)
         self.transaction_files = TransactionFileRepository(session)
-        self.url_builder = PublicFileUrlBuilder("http://localhost:9000/moneyhelper")
-        self.service = TopupService(
+        self.url_builder = S3UrlBuilder("http://localhost:9000/moneyhelper")
+        self.service = get_topup_service(
             self.transactions,
             self.wallets,
             self.categories,
             CurrencyRepository(session),
             self.workspaces,
-            (SameCurrencyTopupLegs(), CrossCurrencyTopupLegs()),
-            FixedClock(),
-            FixedOperationClock(),
-            SequentialIdGenerator(),
             file_reader=self.files,
             transaction_files=self.transaction_files,
             url_builder=self.url_builder,

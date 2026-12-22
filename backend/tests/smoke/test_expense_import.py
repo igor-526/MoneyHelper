@@ -1,5 +1,5 @@
-from dataclasses import dataclass, replace
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import cast
 from uuid import UUID, uuid4
@@ -10,42 +10,42 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from pydantic import SecretStr
 
-from core.entities import CategoryType, Currency, StoredFile, Workspace
+from core.entities import CategoryType, Currency, ExpensePreviewJobStatus, StoredFile
 from core.exceptions import ConflictError, NotFoundError
-from core.protocols.expense_preview_job import LockedWalletSettings
-from core.schemas.expense_preview import ExpensePreviewItem
-from core.schemas.expense_preview_job import (
+from core.schemas import ExpensePreviewJobInput, ExpensePreviewJobResult, ExpensePreviewLimits, LockedWalletSettings
+from core.schemas.api import (
     ExpensePreviewBlock,
-    ExpensePreviewJobInput,
-    ExpensePreviewJobResult,
+    ExpensePreviewItem,
     ExpensePreviewJobState,
-    ExpensePreviewJobStatus,
     ExpensePreviewOut,
 )
-from core.services.expense_preview import ExpensePreviewContext
-from core.services.expense_preview_context import ExpensePreviewContextReader
-from core.services.expense_preview_job import ExpensePreviewConfirmationService, ExpensePreviewJobService
-from core.services.transaction import TransactionService
+from core.services import (
+    ExpenseEquivalentService,
+    ExpensePreviewConfirmationService,
+    ExpensePreviewJobService,
+    MoneyValidationService,
+    OperationBatchService,
+    OperationKindService,
+    TransactionFilesService,
+    TransactionService,
+)
 from depends.auth import get_current_user
-from depends.expense_preview import (
-    ExpensePreviewLimits,
+from depends.services import (
     get_expense_preview_confirmation_service,
-    get_expense_preview_context_loader,
     get_expense_preview_job_service,
+)
+from depends.utils import (
     get_expense_preview_limits,
     is_expense_preview_enabled,
 )
 from settings import settings
 from tests.api.test_transactions import make_category, make_client, make_environment, transactions_url
 from tests.fakes import (
-    FakeFileUrlBuilder,
-    FixedClock,
-    FixedOperationClock,
+    FakeS3UrlBuilder,
     InMemoryFileRepository,
     InMemoryTransactionFileRepository,
     InMemoryTransactionRepository,
     InMemoryWorkspaceRepository,
-    SequentialIdGenerator,
 )
 
 pytestmark = pytest.mark.smoke
@@ -57,6 +57,7 @@ class PreviewJobs:
         self.keys: dict[tuple[UUID, UUID, UUID], tuple[UUID, str]] = {}
         self.owners: dict[UUID, tuple[UUID, UUID]] = {}
         self.records: dict[UUID, ExpensePreviewJobInput] = {}
+        self.created_at: dict[UUID, datetime] = {}
         self.job_files: dict[UUID, list[UUID]] = {}
         self.results: dict[UUID, ExpensePreviewJobResult] = {}
         self.confirmed: dict[UUID, tuple[UUID, str, list[UUID]]] = {}
@@ -84,6 +85,7 @@ class PreviewJobs:
         self.keys[(workspace_id, user_id, key)] = (job_id, fingerprint)
         self.owners[job_id] = (workspace_id, user_id)
         self.records[job_id] = data
+        self.created_at[job_id] = now
         self.job_files[job_id] = [file_ref.file_id for file_ref in data.files]
         return job_id
 
@@ -98,7 +100,7 @@ class PreviewJobs:
         return ExpensePreviewJobState(
             job_id=job_id,
             status=status,
-            created_at=FixedClock().now(),
+            created_at=self.created_at[job_id],
             wallet_id=request.wallet_id,
             wallet_amount=request.wallet_amount,
         )
@@ -125,6 +127,7 @@ class PreviewJobs:
             raise ConflictError("Задание уже подтверждено")
         self.owners.pop(job_id)
         self.records.pop(job_id)
+        self.created_at.pop(job_id)
         self.job_files.pop(job_id, None)
         self.results.pop(job_id, None)
         self.keys = {k: v for k, v in self.keys.items() if v[0] != job_id}
@@ -132,7 +135,9 @@ class PreviewJobs:
     async def lock_wallet_settings(
         self, workspace_id: UUID, wallet_id: UUID, *, lock_workspace: bool
     ) -> LockedWalletSettings:
-        return LockedWalletSettings(self.currency, self.currency, None)
+        return LockedWalletSettings(
+            currency=self.currency, workspace_currency=self.currency, auto_topup_category_id=None
+        )
 
     async def lock_confirmation(
         self, workspace_id: UUID, user_id: UUID, job_id: UUID
@@ -191,7 +196,7 @@ class Scenario:
                 image_width=image_width,
                 image_height=image_height,
                 is_animated=is_animated,
-                created_at=FixedClock().now(),
+                created_at=datetime.now(UTC),
             )
         )
         return file_id
@@ -236,19 +241,23 @@ class Scenario:
 
 @pytest.fixture
 async def scenario() -> Scenario:
+    return await _make_scenario(auto_topup=False)
+
+
+async def _make_scenario(*, auto_topup: bool) -> Scenario:
     workspace_id, user_id = uuid4(), uuid4()
     wallets, categories, currencies, wallet, category, currency = await make_environment(workspace_id)
     income = await make_category(categories, workspace_id, CategoryType.INCOME)
     transactions = InMemoryTransactionRepository(categories)
     workspaces = InMemoryWorkspaceRepository()
-    workspaces.seed(
-        Workspace(
-            id=workspace_id, user_id=user_id, name="Тест", currency_id=currency.id, created_at=FixedClock().now()
-        )
-    )
+    workspace_currency = currency
+    if auto_topup:
+        workspace_currency = Currency(code="VND", name="Донг", decimal_places=0)
+        await currencies.upsert_many([workspace_currency])
+        await wallets.add(wallet.model_copy(update={"auto_topup_category_id": income.id}))
     files = InMemoryFileRepository()
     transaction_files = InMemoryTransactionFileRepository(files)
-    url_builder = FakeFileUrlBuilder()
+    url_builder = FakeS3UrlBuilder()
     client, _ = make_client(
         wallets=wallets,
         categories=categories,
@@ -260,33 +269,28 @@ async def scenario() -> Scenario:
         url_builder=url_builder,
         user_id=user_id,
         workspace_id=workspace_id,
-        workspace_currency_id=currency.id,
+        workspace_currency_id=workspace_currency.id,
     )
     service = TransactionService(
         transactions,
         wallets,
         categories,
         currencies,
-        FixedClock(),
-        FixedOperationClock(),
-        SequentialIdGenerator(),
         workspaces,
-        file_reader=files,
-        transaction_files=transaction_files,
-        url_builder=url_builder,
+        batch=OperationBatchService(
+            transactions, categories, OperationKindService(transactions, categories), CategoryType.EXPENSE
+        ),
+        kinds=OperationKindService(transactions, categories),
+        money=MoneyValidationService(currencies),
+        files=TransactionFilesService(files, transaction_files, url_builder),
+        equivalent=ExpenseEquivalentService(transactions),
     )
     jobs = PreviewJobs(currency.code)
-    reader = ExpensePreviewContextReader(workspaces, wallets, categories, currencies)
     cast(FastAPI, client.app).dependency_overrides.update(
         {
             is_expense_preview_enabled: lambda: True,
-            get_expense_preview_job_service: lambda: ExpensePreviewJobService(
-                jobs, FixedClock(), SequentialIdGenerator()
-            ),
-            get_expense_preview_confirmation_service: lambda: ExpensePreviewConfirmationService(
-                jobs, service, FixedClock()
-            ),
-            get_expense_preview_context_loader: lambda: reader.read,
+            get_expense_preview_job_service: lambda: ExpensePreviewJobService(jobs, files),
+            get_expense_preview_confirmation_service: lambda: ExpensePreviewConfirmationService(jobs, service),
         }
     )
     return Scenario(
@@ -382,7 +386,9 @@ def test_preview_rejects_invalid_input(scenario: Scenario) -> None:
     assert scenario.submit({**request, "category_ids": [str(uuid4())]}).status_code == 404
     assert scenario.submit({**request, "category_ids": [str(scenario.income_category)]}).status_code == 400
 
-    scenario.app.dependency_overrides[get_expense_preview_limits] = lambda: ExpensePreviewLimits(1000, 100, 50)
+    scenario.app.dependency_overrides[get_expense_preview_limits] = lambda: ExpensePreviewLimits(
+        body_bytes=1000, image_bytes=100, image_pixels=50
+    )
     oversized_bytes = scenario.seed_file(filename="big.png", size_bytes=200, image_width=5, image_height=5)
     assert scenario.submit({**request, "file_ids": [str(oversized_bytes)]}).status_code == 413
     oversized_pixels = scenario.seed_file(filename="hd.png", size_bytes=50, image_width=10, image_height=10)
@@ -420,21 +426,8 @@ def test_topup_request_requires_charge_and_configured_wallet(scenario: Scenario)
     assert scenario.jobs.records == {}
 
 
-def test_topup_request_checks_workspace_currency_precision(scenario: Scenario) -> None:
-    override = scenario.app.dependency_overrides[get_expense_preview_context_loader]
-    read_context = override()
-
-    async def configured_context(
-        workspace_id: UUID, user_id: UUID, wallet_id: UUID, category_ids: list[UUID]
-    ) -> ExpensePreviewContext:
-        context = await read_context(workspace_id, user_id, wallet_id, category_ids)
-        return replace(
-            context,
-            auto_topup_currency=Currency(id=uuid4(), code="VND", name="Донг", decimal_places=0),
-            auto_topup_category_id=scenario.income_category,
-        )
-
-    scenario.app.dependency_overrides[get_expense_preview_context_loader] = lambda: configured_context
+async def test_topup_request_checks_workspace_currency_precision() -> None:
+    scenario = await _make_scenario(auto_topup=True)
     request = scenario.preview_input()
     invalid = scenario.submit({**request, "auto_topup_amount": "1000.01"})
     assert invalid.status_code == 400

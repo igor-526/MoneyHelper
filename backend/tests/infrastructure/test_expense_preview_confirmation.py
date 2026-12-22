@@ -9,21 +9,23 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from core.entities import StoredFile
 from core.exceptions import ClientError, ConflictError, NotFoundError
-from core.protocols.expense_recognizer import RecognitionCategory
-from core.schemas.expense_preview import ExpensePreviewItem
-from core.schemas.expense_preview_job import (
+from core.schemas import (
+    ExpensePreviewContext,
+    ExpensePreviewJobFile,
+    ExpensePreviewJobInput,
+    ExpensePreviewJobResult,
+    RecognitionCategory,
+)
+from core.schemas.api import (
     ExpensePreviewBlock,
     ExpensePreviewConfirm,
     ExpensePreviewConfirmBlock,
     ExpensePreviewConfirmItem,
-    ExpensePreviewJobFile,
-    ExpensePreviewJobInput,
+    ExpensePreviewItem,
     ExpensePreviewJobRequest,
-    ExpensePreviewJobResult,
     ExpensePreviewOut,
 )
-from core.services.expense_preview import ExpensePreviewContext
-from core.services.expense_preview_job import ExpensePreviewConfirmationService
+from core.services import ExpensePreviewConfirmationService
 from models import (
     currencies,
     expense_preview_job_files,
@@ -33,10 +35,8 @@ from models import (
     users,
     workspace_wallets,
 )
-from repositories.expense_preview_job import ExpensePreviewJobRepository
-from tests.fakes import FixedClock
+from repositories import ExpensePreviewJobRepository
 from tests.infrastructure.test_expense_service import Environment
-from utils.id_generator import UuidGenerator
 
 
 async def seed_file(env: Environment, name: str = "receipt.png") -> StoredFile:
@@ -85,10 +85,10 @@ async def seed_job(
         data=ExpensePreviewJobInput(
             request=ExpensePreviewJobRequest(wallet_id=wallet.id, wallet_amount=amount, auto_topup_amount=auto_topup),
             context=ExpensePreviewContext(
-                currency,
-                base_currency,
-                (RecognitionCategory(env.expense.id, env.expense.name),),
-                wallet.auto_topup_category_id,
+                currency=currency,
+                auto_topup_currency=base_currency,
+                categories=(RecognitionCategory(id=env.expense.id, path=env.expense.name),),
+                auto_topup_category_id=wallet.auto_topup_category_id,
             ),
             files=job_files,
         ),
@@ -148,7 +148,7 @@ async def cleanup(
 async def test_confirmation_and_delete_are_mutually_exclusive(engine: AsyncEngine, first_action: str) -> None:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     async with sessions.begin() as session:
-        env = Environment(session, UuidGenerator())
+        env = Environment(session)
         await env.setup()
         repository = ExpensePreviewJobRepository(session)
         job_id, result, seeded_files = await seed_job(repository, env, file_count=2)
@@ -160,9 +160,7 @@ async def test_confirmation_and_delete_are_mutually_exclusive(engine: AsyncEngin
     changed = confirmation_body(uuid4())
 
     def confirm_service(session: AsyncSession) -> ExpensePreviewConfirmationService:
-        return ExpensePreviewConfirmationService(
-            ExpensePreviewJobRepository(session), Environment(session, UuidGenerator()).service, FixedClock()
-        )
+        return ExpensePreviewConfirmationService(ExpensePreviewJobRepository(session), Environment(session).service)
 
     async def delete_job() -> None:
         async with sessions.begin() as session:
@@ -250,7 +248,7 @@ async def test_confirmation_rejects_wallet_currency_changed_since_preview(db_ses
         now=datetime.now(UTC),
     )
 
-    service = ExpensePreviewConfirmationService(repository, env.service, FixedClock())
+    service = ExpensePreviewConfirmationService(repository, env.service)
     with pytest.raises(ConflictError, match="Валюта кошелька изменилась"):
         await service.confirm(env.workspace.id, env.user.id, job_id, uuid4(), confirmation_body(env.expense.id))
 
@@ -260,7 +258,7 @@ async def test_concurrent_confirmations_create_linked_topups(engine: AsyncEngine
     total = Decimal("36.15")
     seeded_ids: list[UUID] = []
     async with sessions.begin() as session:
-        env = Environment(session, UuidGenerator())
+        env = Environment(session)
         await env.setup()
         env.rub_wallet = await env.wallets.add(
             env.rub_wallet.model_copy(update={"id": uuid4(), "auto_topup_category_id": env.income.id})
@@ -273,9 +271,7 @@ async def test_concurrent_confirmations_create_linked_topups(engine: AsyncEngine
         await repository.finish(second, result=another, error=None)
 
     def confirm_service(session: AsyncSession) -> ExpensePreviewConfirmationService:
-        return ExpensePreviewConfirmationService(
-            ExpensePreviewJobRepository(session), Environment(session, UuidGenerator()).service, FixedClock()
-        )
+        return ExpensePreviewConfirmationService(ExpensePreviewJobRepository(session), Environment(session).service)
 
     async def confirm(job: UUID) -> UUID:
         async with sessions.begin() as session:
@@ -322,7 +318,7 @@ async def test_confirmation_rejects_removed_auto_topup_configuration(db_session:
         .values(auto_topup_category_id=None)
     )
 
-    service = ExpensePreviewConfirmationService(repository, env.service, FixedClock())
+    service = ExpensePreviewConfirmationService(repository, env.service)
     with pytest.raises(ConflictError, match="Настройки автопополнения изменились"):
         await service.confirm(
             env.workspace.id, env.user.id, job, uuid4(), confirmation_body(env.expense.id, auto_topup)

@@ -1,10 +1,14 @@
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
 import { RouterProvider } from "react-router-dom";
-import { SESSION_QUERY_KEY } from "@/features/auth/session";
-import { type ApiClient, ApiClientProvider } from "@/shared/api";
-import { createQueryClient, ErrorBoundary } from "@/shared/errors";
-import { ThemeProvider, ToastProvider, useToast } from "@/shared/ui";
+import { ErrorBoundary } from "./ErrorBoundary";
+import { ThemeProvider } from "./ThemeProvider";
+import { ToastProvider } from "./ToastProvider";
+import { createQueryClient } from "./createQueryClient";
+import { ApiClientProvider } from "@/api";
+import { SESSION_QUERY_KEY } from "@/features/auth/hooks/session";
+import { useToast } from "@/hooks/useToast";
+import type { ApiClient } from "@/types/ApiClient";
 
 type Router = Parameters<typeof RouterProvider>[0]["router"];
 

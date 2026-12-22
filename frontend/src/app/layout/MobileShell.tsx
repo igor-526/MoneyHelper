@@ -1,11 +1,11 @@
 import { theme } from "antd";
 import type { CSSProperties, ReactNode } from "react";
 import { NavLink } from "react-router-dom";
-import { WorkspaceBadge } from "@/features/workspaces/WorkspaceBadge";
-import { PwaBanners } from "@/shared/pwa/PwaBanners";
-import { Icon } from "@/shared/ui/Icon";
-import { navItems } from "../navItems";
 import styles from "./MobileShell.module.css";
+import { PwaBanners } from "@/app/PwaBanners";
+import { navItems } from "@/app/navItems";
+import { WorkspaceBadge } from "@/features/workspaces/ui/WorkspaceBadge";
+import { Icon } from "@/ui/Icon";
 
 /** Телефон: контент на всю ширину и фиксированная нижняя панель навигации с учётом безопасной зоны. */
 export function MobileShell({ children }: { children: ReactNode }) {

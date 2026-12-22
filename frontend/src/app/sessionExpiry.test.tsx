@@ -1,9 +1,9 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { ApiError } from "@/shared/api";
+import { ApiError } from "@/api";
 import { FakeApiClient } from "@/test/FakeApiClient";
 import { renderApp } from "@/test/renderApp";
-import { withSession } from "@/test/session";
+import { emptyWorkspace, withSession } from "@/test/session";
 
 describe("истёкшая сессия во время работы", () => {
   it("unauthorized у обычного (не silent) запроса показывает toast и переводит на /login", async () => {
@@ -14,7 +14,7 @@ describe("истёкшая сессия во время работы", () => {
       withSession((request) => {
         if (request.path.endsWith("/wallets"))
           throw new ApiError({ kind: "unauthorized", status: 401 });
-        return {};
+        return emptyWorkspace(request);
       }),
     );
 

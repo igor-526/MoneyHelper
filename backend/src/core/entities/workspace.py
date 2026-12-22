@@ -1,9 +1,13 @@
 from uuid import UUID
 
-from core.entities.base import Entity, TimestampMixin
+from pydantic import Field
+
+from .base import Entity, TimestampMixin
 
 
 class Workspace(Entity, TimestampMixin):
-    user_id: UUID
-    name: str
-    currency_id: UUID
+    """Воркспейс пользователя с основной валютой учёта."""
+
+    user_id: UUID = Field(description="Идентификатор пользователя-владельца")
+    name: str = Field(description="Название воркспейса")
+    currency_id: UUID = Field(description="Идентификатор основной валюты воркспейса")

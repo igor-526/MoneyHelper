@@ -5,8 +5,8 @@ from uuid import uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.entities import Transaction
-from core.entities.exchange_rate import ExchangeRate
-from repositories.exchange_rate import ExchangeRateRepository
+from core.schemas import ExchangeRate
+from repositories import ExchangeRateRepository
 from tests.infrastructure.test_topup_service import CREATED_AT, leg, make_env
 
 
@@ -66,6 +66,6 @@ async def test_reads_latest_usable_topup_per_wallet_in_owned_workspace(db_sessio
     assert result is not None
     assert result.workspace_currency.id == env.cny.id
     assert {source.wallet.id: source.wallet.rate for source in result.sources} == {
-        env.rub_wallet.id: ExchangeRate(Decimal("45.01"), Decimal("3")),
+        env.rub_wallet.id: ExchangeRate(workspace_amount=Decimal("45.01"), wallet_amount=Decimal("3")),
         wallet_without_rate.id: None,
     }

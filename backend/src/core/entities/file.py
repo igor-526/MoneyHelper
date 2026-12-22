@@ -1,9 +1,9 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from core.entities.base import Entity
+from .base import Entity
 
 IMAGE_CONTENT_TYPES: frozenset[str] = frozenset(
     {
@@ -26,25 +26,29 @@ AI_PREVIEW_IMAGE_CONTENT_TYPES: frozenset[str] = frozenset(
 
 
 class FileAttachment(BaseModel):
-    id: UUID
-    filename: str
-    content_type: str
-    size_bytes: int
-    url: str
-    is_image: bool
+    """Файл, прикреплённый к операции, со ссылкой для скачивания."""
+
+    id: UUID = Field(description="Идентификатор файла")
+    filename: str = Field(description="Имя файла в хранилище")
+    content_type: str = Field(description="MIME-тип файла")
+    size_bytes: int = Field(description="Размер файла в байтах")
+    url: str = Field(description="Публичная ссылка на файл")
+    is_image: bool = Field(description="Признак того, что файл является изображением")
 
 
 class StoredFile(Entity):
-    workspace_id: UUID | None
-    original_filename: str
-    stored_filename: str
-    storage_key: str
-    content_type: str
-    size_bytes: int
-    image_width: int | None = None
-    image_height: int | None = None
-    is_animated: bool | None = None
-    created_at: datetime
+    """Файл, загруженный в хранилище S3."""
+
+    workspace_id: UUID | None = Field(description="Идентификатор воркспейса-владельца")
+    original_filename: str = Field(description="Исходное имя файла при загрузке")
+    stored_filename: str = Field(description="Имя файла в хранилище")
+    storage_key: str = Field(description="Ключ объекта в S3")
+    content_type: str = Field(description="MIME-тип файла")
+    size_bytes: int = Field(description="Размер файла в байтах")
+    image_width: int | None = Field(default=None, description="Ширина изображения в пикселях")
+    image_height: int | None = Field(default=None, description="Высота изображения в пикселях")
+    is_animated: bool | None = Field(default=None, description="Признак анимированного изображения")
+    created_at: datetime = Field(description="Момент загрузки (UTC)")
 
     @property
     def is_image(self) -> bool:

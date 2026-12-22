@@ -8,15 +8,8 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from core.entities import CategoryType
-from depends.file import (
-    get_file_max_bytes,
-    get_file_name_reader,
-    get_file_reader,
-    get_file_url_builder,
-    get_file_writer,
-    get_object_storage,
-    get_transaction_file_repository,
-)
+from depends.repositories import get_file_repository, get_transaction_file_repository
+from depends.utils import get_file_max_bytes, get_s3_storage, get_s3_url_builder
 from settings import settings
 from tests.api.test_transactions import (
     make_category,
@@ -25,9 +18,9 @@ from tests.api.test_transactions import (
     transaction_payload,
 )
 from tests.fakes import (
-    FakeFileUrlBuilder,
+    FakeS3UrlBuilder,
     InMemoryFileRepository,
-    InMemoryObjectStorage,
+    InMemoryS3Storage,
     InMemoryTransactionFileRepository,
 )
 
@@ -45,18 +38,16 @@ def _attach_file_fakes(
     *,
     files: InMemoryFileRepository,
     transaction_files: InMemoryTransactionFileRepository,
-    storage: InMemoryObjectStorage,
-    url_builder: FakeFileUrlBuilder | None = None,
+    storage: InMemoryS3Storage,
+    url_builder: FakeS3UrlBuilder | None = None,
     max_bytes: int | None = None,
 ) -> None:
     app = cast(FastAPI, client.app)
-    builder = url_builder if url_builder is not None else FakeFileUrlBuilder("http://localhost:9000/moneyhelper")
-    app.dependency_overrides[get_file_reader] = lambda: files
-    app.dependency_overrides[get_file_name_reader] = lambda: files
-    app.dependency_overrides[get_file_writer] = lambda: files
+    builder = url_builder if url_builder is not None else FakeS3UrlBuilder("http://localhost:9000/moneyhelper")
+    app.dependency_overrides[get_file_repository] = lambda: files
     app.dependency_overrides[get_transaction_file_repository] = lambda: transaction_files
-    app.dependency_overrides[get_file_url_builder] = lambda: builder
-    app.dependency_overrides[get_object_storage] = lambda: storage
+    app.dependency_overrides[get_s3_url_builder] = lambda: builder
+    app.dependency_overrides[get_s3_storage] = lambda: storage
     if max_bytes is not None:
         app.dependency_overrides[get_file_max_bytes] = lambda: max_bytes
 
@@ -66,7 +57,7 @@ async def test_upload_files_validation_limits_and_isolation(monkeypatch: pytest.
     wallets, categories, currencies, _, _, rub = await make_environment(workspace_id)
     files = InMemoryFileRepository()
     tx_files = InMemoryTransactionFileRepository(files)
-    storage = InMemoryObjectStorage()
+    storage = InMemoryS3Storage()
     client, workspace_id = make_client(
         wallets=wallets,
         categories=categories,
@@ -119,7 +110,7 @@ async def test_upload_files_validation_limits_and_isolation(monkeypatch: pytest.
     assert client.post(url, files={"file": ("fail.pdf", b"%PDF-1.7\n", "application/pdf")}).status_code == 502
     storage.fail_put = False
 
-    del cast(FastAPI, client.app).dependency_overrides[get_object_storage]
+    del cast(FastAPI, client.app).dependency_overrides[get_s3_storage]
     monkeypatch.setattr(settings, "s3_bucket", "")
     unavailable = client.post(url, files={"file": ("off.pdf", b"%PDF-1.7\n", "application/pdf")})
     assert unavailable.status_code == 503
@@ -139,7 +130,7 @@ async def test_transactions_and_topups_file_attachments_lifecycle() -> None:
     income_cat = await make_category(categories, workspace_id, CategoryType.INCOME)
     files = InMemoryFileRepository()
     tx_files = InMemoryTransactionFileRepository(files)
-    storage = InMemoryObjectStorage()
+    storage = InMemoryS3Storage()
     client, workspace_id = make_client(
         wallets=wallets,
         categories=categories,

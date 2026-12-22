@@ -8,9 +8,9 @@ from core.entities import Wallet
 from core.exceptions import ConflictError
 
 if TYPE_CHECKING:
-    from tests.fakes.fixed_rate_repository import InMemoryFixedRateRepository
-    from tests.fakes.transaction_repository import InMemoryTransactionRepository
-    from tests.fakes.workspace_repository import InMemoryWorkspaceRepository
+    from .fixed_rate_repository import InMemoryFixedRateRepository
+    from .transaction_repository import InMemoryTransactionRepository
+    from .workspace_repository import InMemoryWorkspaceRepository
 
 
 class InMemoryWalletRepository:

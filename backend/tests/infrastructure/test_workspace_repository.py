@@ -22,12 +22,14 @@ from models import currencies as currencies_table
 from models import transactions as transactions_table
 from models import wallets as wallets_table
 from models import workspace_wallets
-from repositories.category import CategoryRepository
-from repositories.currency import CurrencyRepository
-from repositories.transaction import TransactionRepository
-from repositories.user import UserRepository
-from repositories.wallet import WalletRepository
-from repositories.workspace import WorkspaceRepository
+from repositories import (
+    CategoryRepository,
+    CurrencyRepository,
+    TransactionRepository,
+    UserRepository,
+    WalletRepository,
+    WorkspaceRepository,
+)
 from tests.infrastructure.factories import make_workspace_currency
 
 pytestmark = pytest.mark.infrastructure

@@ -1,10 +1,10 @@
 from fastapi import APIRouter
 
-from core.icons import list_icon_names
+from depends.services import IconServiceDep
 
 router = APIRouter(prefix="/api/icons", tags=["Icons"])
 
 
 @router.get("", response_model=list[str])
-async def list_icons() -> list[str]:
-    return list_icon_names()
+async def list_icons(icon_service: IconServiceDep) -> list[str]:
+    return await icon_service.list_icon_names()

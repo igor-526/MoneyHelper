@@ -11,18 +11,17 @@ from celery.contrib.testing.worker import start_worker
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from core.entities import StoredFile
+from core.entities import ExpensePreviewJobError, ExpensePreviewJobStatus, StoredFile
 from core.exceptions import ConflictError, NotFoundError
-from core.protocols.expense_recognizer import RecognitionCategory, RecognitionImage
-from core.schemas.expense_preview_job import (
-    ExpensePreviewJobError,
+from core.schemas import (
+    ExpensePreviewContext,
     ExpensePreviewJobFile,
     ExpensePreviewJobInput,
-    ExpensePreviewJobRequest,
-    ExpensePreviewJobStatus,
+    PhotoExtraction,
+    RecognitionCategory,
+    RecognitionImage,
 )
-from core.schemas.receipt_extraction import PhotoExtraction
-from core.services.expense_preview import ExpensePreviewContext
+from core.schemas.api import ExpensePreviewJobRequest
 from models import (
     currencies,
     expense_preview_job_files,
@@ -32,17 +31,15 @@ from models import (
     files,
     users,
 )
-from repositories.expense_preview_job import ExpensePreviewJobRepository
-from repositories.file import FileRepository
+from repositories import ExpensePreviewJobRepository, FileRepository
 from settings import settings
-from tests.fakes.file import InMemoryObjectStorage
-from tests.fakes.receipt_extractor import MockReceiptExtractor
+from tests.fakes import InMemoryS3Storage, MockReceiptExtractor
 from tests.infrastructure.test_expense_service import Environment
 from utils import expense_preview_dispatcher, expense_preview_tasks
 
 
 async def _seed_files(
-    session: AsyncSession, workspace_id: UUID, count: int = 1, storage: InMemoryObjectStorage | None = None
+    session: AsyncSession, workspace_id: UUID, count: int = 1, storage: InMemoryS3Storage | None = None
 ) -> list[StoredFile]:
     repo = FileRepository(session)
     seeded: list[StoredFile] = []
@@ -77,7 +74,9 @@ def _input(env: Environment, seeded_files: list[StoredFile]) -> ExpensePreviewJo
             wallet_amount=Decimal(10),
         ),
         context=ExpensePreviewContext(
-            env.cny.model_copy(update={"code": "CNY"}), None, (RecognitionCategory(env.expense.id, env.expense.name),)
+            currency=env.cny.model_copy(update={"code": "CNY"}),
+            auto_topup_currency=None,
+            categories=(RecognitionCategory(id=env.expense.id, path=env.expense.name),),
         ),
         files=tuple(
             ExpensePreviewJobFile(file_id=f.id, storage_key=f.storage_key, content_type=f.content_type)
@@ -156,7 +155,7 @@ async def test_legacy_jobs_are_interrupted_without_provider_calls(
 ) -> None:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(expense_preview_tasks, "SessionFactory", sessions)
-    storage = InMemoryObjectStorage()
+    storage = InMemoryS3Storage()
     recognizer = MockReceiptExtractor()
     extract = AsyncMock(wraps=recognizer.extract)
     monkeypatch.setattr(recognizer, "extract", extract)
@@ -207,7 +206,7 @@ async def test_legacy_jobs_are_interrupted_without_provider_calls(
 async def test_duplicate_delivery_timeout_and_recovery(engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch) -> None:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(expense_preview_tasks, "SessionFactory", sessions)
-    storage = InMemoryObjectStorage()
+    storage = InMemoryS3Storage()
     async with sessions.begin() as session:
         env = Environment(session)
         await env.setup()
@@ -300,7 +299,7 @@ async def test_celery_runs_at_most_three_jobs(engine: AsyncEngine, monkeypatch: 
     monkeypatch.setitem(celery.conf, "broker_url", broker)
     queue = f"expense_preview_test_{uuid4().hex}"
     release = get_context("fork").Event()
-    storage = InMemoryObjectStorage()
+    storage = InMemoryS3Storage()
 
     class BlockingRecognizer(MockReceiptExtractor):
         async def extract(
@@ -309,8 +308,8 @@ async def test_celery_runs_at_most_three_jobs(engine: AsyncEngine, monkeypatch: 
             await asyncio.to_thread(release.wait)
             return await super().extract(image, categories=categories)
 
-    monkeypatch.setattr(expense_preview_tasks, "get_expense_recognizer", BlockingRecognizer)
-    monkeypatch.setattr(expense_preview_tasks, "get_object_storage", lambda: storage)
+    monkeypatch.setattr(expense_preview_tasks, "get_receipt_extractor", BlockingRecognizer)
+    monkeypatch.setattr(expense_preview_tasks, "get_s3_storage", lambda: storage)
     async with sessions.begin() as session:
         env = Environment(session)
         await env.setup()
@@ -352,7 +351,7 @@ async def test_removed_job_drops_late_result_and_skips_remaining_photos(
 ) -> None:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(expense_preview_tasks, "SessionFactory", sessions)
-    storage = InMemoryObjectStorage()
+    storage = InMemoryS3Storage()
     async with sessions.begin() as session:
         env = Environment(session)
         await env.setup()

@@ -26,68 +26,194 @@ def _validate_s3_url(value: str, env_name: str) -> str:
 
 
 class Settings(BaseSettings):
-    environment: str = Field(default="development", alias="ENVIRONMENT")
-    debug: bool = Field(default=True, alias="DEBUG")
-    app_title: str = Field(default="FastAPI Template", alias="APP_TITLE")
+    """Настройки приложения из переменных окружения и файла .env."""
 
-    sentry_enabled: bool = Field(default=False, alias="SENTRY_ENABLED")
-    sentry_dsn: str = Field(default="", alias="SENTRY_DSN")
-    sentry_environment: str = Field(default="development", alias="SENTRY_ENVIRONMENT")
-    sentry_traces_sample_rate: float = Field(default=0.0, alias="SENTRY_TRACES_SAMPLE_RATE", ge=0.0, le=1.0)
-    sentry_release: str | None = Field(default=None, alias="SENTRY_RELEASE")
+    environment: str = Field(
+        default="development", alias="ENVIRONMENT", description="Окружение: development, staging, production и т. п."
+    )
+    debug: bool = Field(default=True, alias="DEBUG", description="Режим отладки FastAPI")
+    app_title: str = Field(default="FastAPI Template", alias="APP_TITLE", description="Название приложения в OpenAPI")
 
-    cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list, alias="CORS_ORIGINS")
+    sentry_enabled: bool = Field(
+        default=False, alias="SENTRY_ENABLED", description="Включить отправку ошибок в Sentry"
+    )
+    sentry_dsn: str = Field(default="", alias="SENTRY_DSN", description="DSN проекта Sentry")
+    sentry_environment: str = Field(
+        default="development", alias="SENTRY_ENVIRONMENT", description="Окружение в событиях Sentry"
+    )
+    sentry_traces_sample_rate: float = Field(
+        default=0.0,
+        alias="SENTRY_TRACES_SAMPLE_RATE",
+        description="Доля трассируемых запросов от 0 до 1",
+        ge=0.0,
+        le=1.0,
+    )
+    sentry_release: str | None = Field(
+        default=None, alias="SENTRY_RELEASE", description="Версия выпуска в событиях Sentry"
+    )
 
-    postgres_user: str = Field(default="app", alias="POSTGRES_USER")
-    postgres_password: str = Field(default="app", alias="POSTGRES_PASSWORD")
-    postgres_host: str = Field(default="localhost", alias="POSTGRES_HOST")
-    postgres_port: int = Field(default=5432, alias="POSTGRES_PORT")
-    postgres_db: str = Field(default="app", alias="POSTGRES_DB")
+    cors_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=list,
+        alias="CORS_ORIGINS",
+        description="Разрешённые origin через запятую в формате scheme://host[:port]",
+    )
 
-    jwt_secret: str = Field(default=DEV_DEFAULT_JWT_SECRET, alias="JWT_SECRET")
-    access_token_ttl_minutes: int = Field(default=15, alias="ACCESS_TOKEN_TTL_MINUTES", gt=0)
-    refresh_token_ttl_days: int = Field(default=30, alias="REFRESH_TOKEN_TTL_DAYS", gt=0)
-    cookie_secure: bool | None = Field(default=None, alias="COOKIE_SECURE")
-    cookie_domain: str | None = Field(default=None, alias="COOKIE_DOMAIN")
-    cookie_samesite: Literal["lax", "strict", "none"] = Field(default="lax", alias="COOKIE_SAMESITE")
-    registration_enabled: bool = Field(default=False, alias="REGISTRATION_ENABLED")
-    seeding_enabled: bool = Field(default=True, alias="SEEDING_ENABLED")
+    postgres_user: str = Field(default="app", alias="POSTGRES_USER", description="Пользователь PostgreSQL")
+    postgres_password: str = Field(default="app", alias="POSTGRES_PASSWORD", description="Пароль PostgreSQL")
+    postgres_host: str = Field(default="localhost", alias="POSTGRES_HOST", description="Хост PostgreSQL")
+    postgres_port: int = Field(default=5432, alias="POSTGRES_PORT", description="Порт PostgreSQL")
+    postgres_db: str = Field(default="app", alias="POSTGRES_DB", description="Имя базы данных PostgreSQL")
 
-    s3_endpoint_url: str = Field(default="", alias="S3_ENDPOINT_URL")
-    s3_region: str = Field(default="us-east-1", alias="S3_REGION")
-    s3_bucket: str = Field(default="", alias="S3_BUCKET")
-    s3_access_key_id: SecretStr = Field(default=SecretStr(""), alias="S3_ACCESS_KEY_ID")
-    s3_secret_access_key: SecretStr = Field(default=SecretStr(""), alias="S3_SECRET_ACCESS_KEY")
-    s3_public_base_url: str = Field(default="", alias="S3_PUBLIC_BASE_URL")
-    s3_key_prefix: str = Field(default="", alias="S3_KEY_PREFIX")
-    s3_addressing_style: Literal["path", "virtual", "auto"] = Field(default="path", alias="S3_ADDRESSING_STYLE")
-    file_max_bytes: int = Field(default=10_485_760, alias="FILE_MAX_BYTES", gt=0)
+    jwt_secret: str = Field(
+        default=DEV_DEFAULT_JWT_SECRET,
+        alias="JWT_SECRET",
+        description="Секрет подписи JWT, вне development не короче 32 символов",
+    )
+    access_token_ttl_minutes: int = Field(
+        default=15, alias="ACCESS_TOKEN_TTL_MINUTES", description="Время жизни access-токена в минутах", gt=0
+    )
+    refresh_token_ttl_days: int = Field(
+        default=30, alias="REFRESH_TOKEN_TTL_DAYS", description="Время жизни refresh-токена в днях", gt=0
+    )
+    cookie_secure: bool | None = Field(
+        default=None,
+        alias="COOKIE_SECURE",
+        description="Флаг Secure у cookies сессии; по умолчанию включён вне development",
+    )
+    cookie_domain: str | None = Field(default=None, alias="COOKIE_DOMAIN", description="Домен cookies сессии")
+    cookie_samesite: Literal["lax", "strict", "none"] = Field(
+        default="lax", alias="COOKIE_SAMESITE", description="Политика SameSite у cookies сессии"
+    )
+    registration_enabled: bool = Field(
+        default=False, alias="REGISTRATION_ENABLED", description="Разрешить регистрацию новых пользователей"
+    )
+    seeding_enabled: bool = Field(
+        default=True, alias="SEEDING_ENABLED", description="Применять справочные данные при старте"
+    )
 
-    ai_expense_api_key: SecretStr = Field(default=SecretStr(""), alias="AI_EXPENSE_API_KEY")
+    s3_endpoint_url: str = Field(default="", alias="S3_ENDPOINT_URL", description="HTTP(S) URL API хранилища S3")
+    s3_region: str = Field(default="us-east-1", alias="S3_REGION", description="Регион хранилища S3")
+    s3_bucket: str = Field(default="", alias="S3_BUCKET", description="Имя бакета S3")
+    s3_access_key_id: SecretStr = Field(
+        default=SecretStr(""), alias="S3_ACCESS_KEY_ID", description="Идентификатор ключа доступа S3"
+    )
+    s3_secret_access_key: SecretStr = Field(
+        default=SecretStr(""), alias="S3_SECRET_ACCESS_KEY", description="Секретный ключ доступа S3"
+    )
+    s3_public_base_url: str = Field(
+        default="", alias="S3_PUBLIC_BASE_URL", description="Публичный базовый URL для ссылок на файлы"
+    )
+    s3_key_prefix: str = Field(default="", alias="S3_KEY_PREFIX", description="Префикс ключей объектов в бакете")
+    s3_addressing_style: Literal["path", "virtual", "auto"] = Field(
+        default="path", alias="S3_ADDRESSING_STYLE", description="Стиль адресации бакета S3"
+    )
+    file_max_bytes: int = Field(
+        default=10_485_760, alias="FILE_MAX_BYTES", description="Максимальный размер загружаемого файла в байтах", gt=0
+    )
+
+    ai_expense_api_key: SecretStr = Field(
+        default=SecretStr(""),
+        alias="AI_EXPENSE_API_KEY",
+        description="Ключ API провайдера ИИ для распознавания расходов",
+    )
     ai_expense_base_url: AnyHttpUrl = Field(
-        default=AnyHttpUrl("https://openrouter.ai/api/v1"), alias="AI_EXPENSE_BASE_URL"
+        default=AnyHttpUrl("https://openrouter.ai/api/v1"),
+        alias="AI_EXPENSE_BASE_URL",
+        description="Базовый URL OpenAI-совместимого API провайдера ИИ",
     )
-    ai_expense_model: str = Field(default="google/gemini-3.1-flash-lite", alias="AI_EXPENSE_MODEL", min_length=1)
-    ai_expense_temperature: float | None = Field(default=None, alias="AI_EXPENSE_TEMPERATURE", ge=0, le=2)
-    ai_expense_max_output_tokens: int = Field(default=8192, alias="AI_EXPENSE_MAX_OUTPUT_TOKENS", gt=0)
-    ai_expense_max_response_bytes: int = Field(default=1048576, alias="AI_EXPENSE_MAX_RESPONSE_BYTES", gt=0)
+    ai_expense_model: str = Field(
+        default="google/gemini-3.1-flash-lite",
+        alias="AI_EXPENSE_MODEL",
+        description="Модель ИИ для распознавания расходов",
+        min_length=1,
+    )
+    ai_expense_temperature: float | None = Field(
+        default=None,
+        alias="AI_EXPENSE_TEMPERATURE",
+        description="Температура генерации от 0 до 2; пусто — значение провайдера",
+        ge=0,
+        le=2,
+    )
+    ai_expense_max_output_tokens: int = Field(
+        default=8192, alias="AI_EXPENSE_MAX_OUTPUT_TOKENS", description="Максимальное число токенов в ответе ИИ", gt=0
+    )
+    ai_expense_max_response_bytes: int = Field(
+        default=1048576,
+        alias="AI_EXPENSE_MAX_RESPONSE_BYTES",
+        description="Максимальный размер ответа ИИ в байтах",
+        gt=0,
+    )
     ai_expense_provider_image_bytes: int = Field(
-        default=4 * 1024 * 1024, alias="AI_EXPENSE_PROVIDER_IMAGE_BYTES", ge=100000, le=10_000_000
+        default=4 * 1024 * 1024,
+        alias="AI_EXPENSE_PROVIDER_IMAGE_BYTES",
+        description="Максимальный размер изображения, отправляемого провайдеру ИИ, в байтах",
+        ge=100000,
+        le=10_000_000,
     )
-    ai_expense_timeout: float = Field(default=120, alias="AI_EXPENSE_TIMEOUT", gt=0)
-    ai_expense_queue_ttl_seconds: int = Field(default=86_400, alias="AI_EXPENSE_QUEUE_TTL_SECONDS", gt=0)
-    ai_expense_dispatch_interval: float = Field(default=1, alias="AI_EXPENSE_DISPATCH_INTERVAL", gt=0)
-    ai_expense_publish_retry_seconds: int = Field(default=5, alias="AI_EXPENSE_PUBLISH_RETRY_SECONDS", gt=0)
-    ai_expense_republish_seconds: int = Field(default=300, alias="AI_EXPENSE_REPUBLISH_SECONDS", gt=0)
-    celery_broker_url: SecretStr = Field(default=SecretStr("redis://redis:6379/0"), alias="CELERY_BROKER_URL")
-    celery_task_soft_time_limit: int = Field(default=380, alias="CELERY_TASK_SOFT_TIME_LIMIT", gt=0)
-    celery_task_time_limit: int = Field(default=400, alias="CELERY_TASK_TIME_LIMIT", gt=0)
-    celery_visibility_timeout: int = Field(default=600, alias="CELERY_VISIBILITY_TIMEOUT", gt=0)
+    ai_expense_timeout: float = Field(
+        default=120, alias="AI_EXPENSE_TIMEOUT", description="Таймаут запроса к ИИ в секундах", gt=0
+    )
+    ai_expense_queue_ttl_seconds: int = Field(
+        default=86_400,
+        alias="AI_EXPENSE_QUEUE_TTL_SECONDS",
+        description="Предельное время ожидания задания распознавания в очереди в секундах",
+        gt=0,
+    )
+    ai_expense_dispatch_interval: float = Field(
+        default=1,
+        alias="AI_EXPENSE_DISPATCH_INTERVAL",
+        description="Интервал опроса очереди заданий распознавания в секундах",
+        gt=0,
+    )
+    ai_expense_publish_retry_seconds: int = Field(
+        default=5,
+        alias="AI_EXPENSE_PUBLISH_RETRY_SECONDS",
+        description="Задержка повторной публикации задания после сбоя публикации в секундах",
+        gt=0,
+    )
+    ai_expense_republish_seconds: int = Field(
+        default=300,
+        alias="AI_EXPENSE_REPUBLISH_SECONDS",
+        description="Задержка повторной публикации уже опубликованного задания в секундах",
+        gt=0,
+    )
+    celery_broker_url: SecretStr = Field(
+        default=SecretStr("redis://redis:6379/0"), alias="CELERY_BROKER_URL", description="URL брокера Celery"
+    )
+    celery_task_soft_time_limit: int = Field(
+        default=380,
+        alias="CELERY_TASK_SOFT_TIME_LIMIT",
+        description="Мягкий лимит времени задачи Celery в секундах",
+        gt=0,
+    )
+    celery_task_time_limit: int = Field(
+        default=400, alias="CELERY_TASK_TIME_LIMIT", description="Жёсткий лимит времени задачи Celery в секундах", gt=0
+    )
+    celery_visibility_timeout: int = Field(
+        default=600,
+        alias="CELERY_VISIBILITY_TIMEOUT",
+        description="Период невидимости задания в брокере в секундах",
+        gt=0,
+    )
     ai_expense_max_image_bytes: int = Field(
-        default=10_000_000, alias="AI_EXPENSE_MAX_IMAGE_BYTES", gt=0, le=10_000_000
+        default=10_000_000,
+        alias="AI_EXPENSE_MAX_IMAGE_BYTES",
+        description="Максимальный размер загружаемого изображения в байтах",
+        gt=0,
+        le=10_000_000,
     )
-    ai_expense_max_body_bytes: int = Field(default=40 * 1024 * 1024, alias="AI_EXPENSE_MAX_BODY_BYTES", gt=0)
-    ai_expense_max_image_pixels: int = Field(default=64_000_000, alias="AI_EXPENSE_MAX_IMAGE_PIXELS", gt=0)
+    ai_expense_max_body_bytes: int = Field(
+        default=40 * 1024 * 1024,
+        alias="AI_EXPENSE_MAX_BODY_BYTES",
+        description="Максимальный размер тела запроса на распознавание в байтах",
+        gt=0,
+    )
+    ai_expense_max_image_pixels: int = Field(
+        default=64_000_000,
+        alias="AI_EXPENSE_MAX_IMAGE_PIXELS",
+        description="Максимальное число пикселей в изображении",
+        gt=0,
+    )
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

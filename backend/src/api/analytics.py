@@ -1,9 +1,9 @@
 from typing import Annotated
-from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 
-from api.schemas.analytics import (
+from core.schemas import TagFilter
+from core.schemas.api import (
     AnalyticsBucketOut,
     AnalyticsOut,
     AnalyticsQueryParams,
@@ -11,11 +11,8 @@ from api.schemas.analytics import (
     ExchangeRateHistoryQueryParams,
     ExchangeRatePointOut,
 )
-from api.schemas.tag_filter import build_tag_filter
-from core.services.analytics import AnalyticsService
-from core.services.exchange_rate_history import ExchangeRateHistoryService
-from depends.analytics import get_analytics_service, get_exchange_rate_history_service
-from depends.workspace import require_workspace
+from depends.auth import WorkspaceIdDep
+from depends.services import AnalyticsServiceDep, ExchangeRateHistoryServiceDep
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}/analytics", tags=["Analytics"])
 
@@ -23,8 +20,8 @@ router = APIRouter(prefix="/api/workspaces/{workspace_id}/analytics", tags=["Ana
 @router.get("/rates", response_model=ExchangeRateHistoryOut)
 async def get_exchange_rate_history(
     params: Annotated[ExchangeRateHistoryQueryParams, Query()],
-    workspace_id: Annotated[UUID, Depends(require_workspace)],
-    service: Annotated[ExchangeRateHistoryService, Depends(get_exchange_rate_history_service)],
+    workspace_id: WorkspaceIdDep,
+    service: ExchangeRateHistoryServiceDep,
 ) -> ExchangeRateHistoryOut:
     history = await service.get_history(
         workspace_id,
@@ -34,7 +31,7 @@ async def get_exchange_rate_history(
         date_to=params.date_to,
         include_excluded=params.include_excluded,
         wallet_id=params.wallet_id,
-        tag_filter=build_tag_filter(params.tags, params.untagged),
+        tag_filter=TagFilter.from_query(params.tags, params.untagged),
     )
     return ExchangeRateHistoryOut(
         base_currency_id=history.base_currency_id,
@@ -50,8 +47,8 @@ async def get_exchange_rate_history(
 @router.get("", response_model=AnalyticsOut)
 async def get_analytics(
     params: Annotated[AnalyticsQueryParams, Query()],
-    workspace_id: Annotated[UUID, Depends(require_workspace)],
-    analytics_service: Annotated[AnalyticsService, Depends(get_analytics_service)],
+    workspace_id: WorkspaceIdDep,
+    analytics_service: AnalyticsServiceDep,
 ) -> AnalyticsOut:
     display_currency_id, buckets, unconverted = await analytics_service.get_analytics(
         workspace_id,
@@ -66,7 +63,7 @@ async def get_analytics(
         category_ids=params.category_ids,
         currency_id=params.currency_id,
         type=params.type,
-        tag_filter=build_tag_filter(params.tags, params.untagged),
+        tag_filter=TagFilter.from_query(params.tags, params.untagged),
     )
     return AnalyticsOut(
         display_currency_id=display_currency_id,

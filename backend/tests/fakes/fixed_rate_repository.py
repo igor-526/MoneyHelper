@@ -2,9 +2,10 @@ from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 
-from core.entities.fixed_rate import FixedRate, FixedRateObservation
-from core.protocols.fixed_rate import FixedRateFilters
-from tests.fakes.wallet_repository import InMemoryWalletRepository
+from core.entities import FixedRate
+from core.schemas import FixedRateFilters, FixedRateObservation
+
+from .wallet_repository import InMemoryWalletRepository
 
 
 class InMemoryFixedRateRepository:
@@ -66,7 +67,9 @@ class InMemoryFixedRateRepository:
                 continue
             if date_to is not None and rate.occurred_at > date_to:
                 continue
-            point = FixedRateObservation(rate.id, rate.wallet_id, rate.rate, rate.occurred_at)
+            point = FixedRateObservation(
+                id=rate.id, wallet_id=rate.wallet_id, rate=rate.rate, occurred_at=rate.occurred_at
+            )
             if date_from is not None and rate.occurred_at < date_from:
                 baseline[rate.wallet_id] = point
             else:

@@ -6,19 +6,12 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.entities import Transaction
-from core.entities.exchange_rate import ExchangeCurrency, FixedExchangeRate
-from core.entities.fixed_rate import FixedRate
+from core.entities import FixedRate, Icon, Transaction
 from core.exceptions import ConflictError
-from core.protocols.fixed_rate import FixedRateFilters
-from core.services.exchange_rate_history import ExchangeRateHistoryService
-from core.services.fixed_rate import FixedRateService
-from core.services.wallet import WalletService
+from core.schemas import ExchangeCurrency, FixedExchangeRate, FixedRateFilters
+from core.services import ExchangeRateHistoryService, FixedRateService, WalletService
 from models import fixed_rates
-from repositories.currency import CurrencyRepository
-from repositories.exchange_rate import ExchangeRateRepository
-from repositories.fixed_rate import FixedRateRepository
-from tests.fakes import FixedClock, SequentialIdGenerator
+from repositories import CurrencyRepository, ExchangeRateRepository, FixedRateRepository, IconRepository
 from tests.infrastructure.factories import make_workspace_currency
 from tests.infrastructure.test_topup_service import CREATED_AT, leg, make_env
 
@@ -66,8 +59,11 @@ async def test_history_and_converter_read_latest_rate_for_each_owned_wallet_and_
     assert result is not None
     assert {source.wallet.id: set(source.wallet.fixed_rates) for source in result.sources} == {
         env.rub_wallet.id: {
-            FixedExchangeRate(ExchangeCurrency(target.id, target.code), Decimal("7.3")),
-            FixedExchangeRate(ExchangeCurrency(another_target.id, another_target.code), Decimal("0.0000000001")),
+            FixedExchangeRate(target_currency=ExchangeCurrency(id=target.id, code=target.code), rate=Decimal("7.3")),
+            FixedExchangeRate(
+                target_currency=ExchangeCurrency(id=another_target.id, code=another_target.code),
+                rate=Decimal("0.0000000001"),
+            ),
         },
         wallet_without_rate.id: set(),
     }
@@ -76,7 +72,8 @@ async def test_history_and_converter_read_latest_rate_for_each_owned_wallet_and_
     result = await reader.read_sources(env.workspace.id, env.user.id)
     assert result is not None
     assert any(
-        FixedExchangeRate(ExchangeCurrency(target.id, target.code), Decimal("7.2")) in source.wallet.fixed_rates
+        FixedExchangeRate(target_currency=ExchangeCurrency(id=target.id, code=target.code), rate=Decimal("7.2"))
+        in source.wallet.fixed_rates
         for source in result.sources
         if source.wallet.id == env.rub_wallet.id
     )
@@ -84,20 +81,20 @@ async def test_history_and_converter_read_latest_rate_for_each_owned_wallet_and_
 
 async def test_source_wallet_is_protected_but_workspace_deletion_cascades_to_fixed_rates(
     db_session: AsyncSession,
+    test_icon: Icon,
 ) -> None:
     env = await make_env(db_session)
     target = await make_workspace_currency(db_session)
     rates = FixedRateRepository(db_session)
     currencies = CurrencyRepository(db_session)
-    service = FixedRateService(rates, env.wallets, env.workspaces, currencies, SequentialIdGenerator())
+    service = FixedRateService(rates, env.wallets, env.workspaces, currencies)
     wallet_service = WalletService(
         env.wallets,
         currencies,
         [env.transactions, rates],
-        FixedClock(),
-        SequentialIdGenerator(),
         env.categories,
         env.workspaces,
+        IconRepository(db_session),
     )
     rate = await service.create(
         env.workspace.id,
@@ -109,7 +106,7 @@ async def test_source_wallet_is_protected_but_workspace_deletion_cascades_to_fix
 
     with pytest.raises(ConflictError, match="ручные курсы"):
         await wallet_service.update_wallet(
-            env.rub_wallet.id, env.workspace.id, name="Кошелёк", icon="wallet", currency_id=target.id
+            env.rub_wallet.id, env.workspace.id, name="Кошелёк", icon=test_icon.name, currency_id=target.id
         )
     with pytest.raises(ConflictError, match="Последнее подключение"):
         await wallet_service.delete_wallet(env.rub_wallet.id, env.workspace.id)

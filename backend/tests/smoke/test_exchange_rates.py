@@ -4,35 +4,44 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from core.entities.exchange_rate import ExchangeCurrency, ExchangeRate, FixedExchangeRate, WalletExchangeRate
-from core.protocols.exchange_rate import WalletExchangeSource, WorkspaceExchangeSources
-from core.services.exchange_rate import ExchangeRateService
+from core.schemas import (
+    ExchangeCurrency,
+    ExchangeRate,
+    FixedExchangeRate,
+    WalletExchangeRate,
+    WalletExchangeSource,
+    WorkspaceExchangeSources,
+)
 from depends.auth import get_current_user
-from depends.exchange_rate import get_exchange_rate_service
+from depends.repositories import get_exchange_rate_repository
 from main import create_app
-from tests.fakes.exchange_rate import InMemoryExchangeRateReader
+from tests.fakes import InMemoryExchangeRateReader
 
 pytestmark = pytest.mark.smoke
 
 
 def test_exchange_rates_endpoint_serializes_exact_amounts_and_checks_workspace_scope() -> None:
     workspace_id, user_id = uuid4(), uuid4()
-    rub = ExchangeCurrency(uuid4(), "RUB")
-    cny = ExchangeCurrency(uuid4(), "CNY")
-    usdt = ExchangeCurrency(uuid4(), "USDT")
+    rub = ExchangeCurrency(id=uuid4(), code="RUB")
+    cny = ExchangeCurrency(id=uuid4(), code="CNY")
+    usdt = ExchangeCurrency(id=uuid4(), code="USDT")
     with_rate = WalletExchangeRate(
-        uuid4(),
-        "Карта",
-        ExchangeRate(Decimal("45.01"), Decimal("3.00")),
-        [FixedExchangeRate(usdt, Decimal("0.0000000001"))],
+        id=uuid4(),
+        name="Карта",
+        rate=ExchangeRate(workspace_amount=Decimal("45.01"), wallet_amount=Decimal("3.00")),
+        fixed_rates=[FixedExchangeRate(target_currency=usdt, rate=Decimal("0.0000000001"))],
     )
-    without_rate = WalletExchangeRate(uuid4(), "Наличные", None)
+    without_rate = WalletExchangeRate(id=uuid4(), name="Наличные", rate=None)
     sources = WorkspaceExchangeSources(
-        rub, [WalletExchangeSource(cny, with_rate), WalletExchangeSource(cny, without_rate)]
+        workspace_currency=rub,
+        sources=[
+            WalletExchangeSource(currency=cny, wallet=with_rate),
+            WalletExchangeSource(currency=cny, wallet=without_rate),
+        ],
     )
     reader = InMemoryExchangeRateReader({(workspace_id, user_id): sources})
     app = create_app()
-    app.dependency_overrides[get_exchange_rate_service] = lambda: ExchangeRateService(reader)
+    app.dependency_overrides[get_exchange_rate_repository] = lambda: reader
     url = f"/api/workspaces/{workspace_id}/exchange-rates"
 
     with TestClient(app) as client:

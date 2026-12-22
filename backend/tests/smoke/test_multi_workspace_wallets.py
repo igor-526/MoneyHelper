@@ -5,23 +5,26 @@ import pytest
 from fastapi.testclient import TestClient
 
 from core.entities import Category, CategoryType, Currency, Workspace
-from core.services.wallet import DELETE_CONFLICT_MESSAGE
 from depends.auth import get_current_user
-from depends.category import get_category_repository
-from depends.currency import get_currency_repository
-from depends.fixed_rate import get_fixed_rate_repository
-from depends.transaction import get_transaction_repository
-from depends.wallet import get_wallet_repository
-from depends.workspace import get_workspace_repository
+from depends.repositories import (
+    get_category_repository,
+    get_currency_repository,
+    get_fixed_rate_repository,
+    get_icon_repository,
+    get_transaction_repository,
+    get_wallet_repository,
+    get_workspace_repository,
+)
 from main import create_app
 from tests.fakes import (
     InMemoryCategoryRepository,
     InMemoryCurrencyRepository,
+    InMemoryFixedRateRepository,
+    InMemoryIconRepository,
     InMemoryTransactionRepository,
     InMemoryWalletRepository,
     InMemoryWorkspaceRepository,
 )
-from tests.fakes.fixed_rate_repository import InMemoryFixedRateRepository
 
 pytestmark = pytest.mark.smoke
 
@@ -64,6 +67,8 @@ async def test_multi_workspace_wallet_routes_smoke() -> None:
 
     app = create_app()
     app.dependency_overrides[get_currency_repository] = lambda: currencies
+    icons = InMemoryIconRepository()
+    app.dependency_overrides[get_icon_repository] = lambda: icons
     app.dependency_overrides[get_category_repository] = lambda: categories
     app.dependency_overrides[get_workspace_repository] = lambda: workspaces
     app.dependency_overrides[get_wallet_repository] = lambda: wallets
@@ -139,7 +144,7 @@ async def test_multi_workspace_wallet_routes_smoke() -> None:
     # Удаление последней связи без подтверждения -> 409 с точным текстом
     unconfirmed = client.delete(f"/api/workspaces/{ws2.id}/wallets/{wallet_id}")
     assert unconfirmed.status_code == 409
-    assert unconfirmed.json() == {"detail": DELETE_CONFLICT_MESSAGE}
+    assert unconfirmed.json() == {"detail": "Последнее подключение: подтвердите удаление кошелька и всех его данных"}
 
     # С подтверждением -> 204
     confirmed = client.delete(f"/api/workspaces/{ws2.id}/wallets/{wallet_id}", params={"confirm_delete": "true"})

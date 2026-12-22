@@ -96,8 +96,7 @@ def test_operation_tags_migration_upgrade_downgrade_and_preserves_data(prepared_
                 )
             )
 
-        # downgrade -1 чисто откатывает индекс, constraint и столбец, сохраняя операции
-        command.downgrade(alembic_config(), "-1")
+        command.downgrade(alembic_config(), "20261210_0022")
         columns, kept = asyncio.run(
             run_sql(
                 (

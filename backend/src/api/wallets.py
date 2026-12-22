@@ -1,13 +1,11 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Query, status
 
-from api.schemas.wallet import WalletAttach, WalletCreate, WalletOut, WalletUpdate
-from core.schemas import Page, PageParams
-from core.services.wallet import WalletService
-from depends.wallet_service import get_wallet_service
-from depends.workspace import require_workspace
+from core.schemas.api import Page, PageParams, WalletAttach, WalletCreate, WalletOut, WalletUpdate
+from depends.auth import WorkspaceIdDep
+from depends.services import WalletServiceDep
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}/wallets", tags=["Wallets"])
 
@@ -15,8 +13,8 @@ router = APIRouter(prefix="/api/workspaces/{workspace_id}/wallets", tags=["Walle
 @router.post("", response_model=WalletOut, status_code=status.HTTP_201_CREATED)
 async def create_wallet(
     body: WalletCreate,
-    workspace_id: Annotated[UUID, Depends(require_workspace)],
-    wallet_service: Annotated[WalletService, Depends(get_wallet_service)],
+    workspace_id: WorkspaceIdDep,
+    wallet_service: WalletServiceDep,
 ) -> WalletOut:
     wallet = await wallet_service.create_wallet(
         workspace_id,
@@ -31,8 +29,8 @@ async def create_wallet(
 @router.get("", response_model=Page[WalletOut])
 async def list_wallets(
     params: Annotated[PageParams, Query()],
-    workspace_id: Annotated[UUID, Depends(require_workspace)],
-    wallet_service: Annotated[WalletService, Depends(get_wallet_service)],
+    workspace_id: WorkspaceIdDep,
+    wallet_service: WalletServiceDep,
 ) -> Page[WalletOut]:
     items, total = await wallet_service.list_wallets(workspace_id, limit=params.limit, offset=params.offset)
     return Page[WalletOut](
@@ -46,8 +44,8 @@ async def list_wallets(
 @router.get("/available", response_model=Page[WalletOut])
 async def list_available_wallets(
     params: Annotated[PageParams, Query()],
-    workspace_id: Annotated[UUID, Depends(require_workspace)],
-    wallet_service: Annotated[WalletService, Depends(get_wallet_service)],
+    workspace_id: WorkspaceIdDep,
+    wallet_service: WalletServiceDep,
 ) -> Page[WalletOut]:
     items, total = await wallet_service.list_available_wallets(workspace_id, limit=params.limit, offset=params.offset)
     return Page[WalletOut](
@@ -61,8 +59,8 @@ async def list_available_wallets(
 @router.post("/attach", response_model=WalletOut, status_code=status.HTTP_201_CREATED)
 async def attach_wallet(
     body: WalletAttach,
-    workspace_id: Annotated[UUID, Depends(require_workspace)],
-    wallet_service: Annotated[WalletService, Depends(get_wallet_service)],
+    workspace_id: WorkspaceIdDep,
+    wallet_service: WalletServiceDep,
 ) -> WalletOut:
     wallet = await wallet_service.attach_wallet(
         body.wallet_id, workspace_id, auto_topup_category_id=body.auto_topup_category_id
@@ -73,8 +71,8 @@ async def attach_wallet(
 @router.get("/{wallet_id}", response_model=WalletOut)
 async def get_wallet(
     wallet_id: UUID,
-    workspace_id: Annotated[UUID, Depends(require_workspace)],
-    wallet_service: Annotated[WalletService, Depends(get_wallet_service)],
+    workspace_id: WorkspaceIdDep,
+    wallet_service: WalletServiceDep,
 ) -> WalletOut:
     wallet = await wallet_service.get_wallet(wallet_id, workspace_id)
     return WalletOut.model_validate(wallet)
@@ -84,8 +82,8 @@ async def get_wallet(
 async def update_wallet(
     wallet_id: UUID,
     body: WalletUpdate,
-    workspace_id: Annotated[UUID, Depends(require_workspace)],
-    wallet_service: Annotated[WalletService, Depends(get_wallet_service)],
+    workspace_id: WorkspaceIdDep,
+    wallet_service: WalletServiceDep,
 ) -> WalletOut:
     wallet = await wallet_service.update_wallet(
         wallet_id, workspace_id, name=body.name, icon=body.icon, currency_id=body.currency_id
@@ -96,8 +94,8 @@ async def update_wallet(
 @router.delete("/{wallet_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_wallet(
     wallet_id: UUID,
-    workspace_id: Annotated[UUID, Depends(require_workspace)],
-    wallet_service: Annotated[WalletService, Depends(get_wallet_service)],
+    workspace_id: WorkspaceIdDep,
+    wallet_service: WalletServiceDep,
     confirm_delete: bool = False,
 ) -> None:
     await wallet_service.delete_wallet(wallet_id, workspace_id, confirm_delete=confirm_delete)

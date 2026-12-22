@@ -9,12 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from core.entities import CategoryType
 from core.exceptions import NotFoundError
-from core.schemas.expense_batch_create import ExpenseBatchCreate, ExpenseBatchItem
-from core.services.expense_batch_create import ExpenseBatchService
+from core.schemas.api import ExpenseBatchCreate, ExpenseBatchItem
+from core.services import ExpenseBatchService
 from models import currencies, users
-from repositories.expense_batch_request import ExpenseBatchRequestRepository
+from repositories import ExpenseBatchRequestRepository
 from tests.infrastructure.test_expense_service import Environment
-from utils.id_generator import UuidGenerator
 
 
 def _service(env: Environment) -> ExpenseBatchService:
@@ -30,7 +29,7 @@ def _body(wallet_id: UUID, category_id: UUID) -> ExpenseBatchCreate:
 
 
 async def test_failed_second_row_rolls_back_first_expense_topup_and_claim(db_session: AsyncSession) -> None:
-    env = Environment(db_session, UuidGenerator())
+    env = Environment(db_session)
     await env.setup()
     wallet = await env.wallets.add(
         env.rub_wallet.model_copy(update={"id": uuid4(), "auto_topup_category_id": env.income.id})
@@ -59,7 +58,7 @@ async def test_failed_second_row_rolls_back_first_expense_topup_and_claim(db_ses
 async def test_concurrent_confirmations_commit_the_same_ids(engine: AsyncEngine) -> None:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     async with sessions.begin() as session:
-        env = Environment(session, UuidGenerator())
+        env = Environment(session)
         await env.setup()
         wallet = await env.wallets.add(
             env.rub_wallet.model_copy(update={"id": uuid4(), "auto_topup_category_id": env.income.id})
@@ -69,16 +68,14 @@ async def test_concurrent_confirmations_commit_the_same_ids(engine: AsyncEngine)
 
     async def confirm() -> list[UUID]:
         async with sessions.begin() as session:
-            return await _service(Environment(session, UuidGenerator())).create(
-                env.workspace.id, env.user.id, key, body
-            )
+            return await _service(Environment(session)).create(env.workspace.id, env.user.id, key, body)
 
     try:
         first, second = await asyncio.wait_for(asyncio.gather(confirm(), confirm()), timeout=10)
         assert len(first) == 1
         assert first == second
         async with sessions() as session:
-            verify = Environment(session, UuidGenerator())
+            verify = Environment(session)
             _, expenses = await verify.service.list_transactions(
                 env.workspace.id, wallet_id=None, category_id=None, date_from=None, date_to=None, limit=100, offset=0
             )

@@ -7,11 +7,11 @@ from fastapi import FastAPI
 from starlette.formparsers import MultiPartParser
 from starlette.types import Message, Scope
 
+from middlewares import MULTIPART_OVERHEAD_BYTES
 from settings import settings
 from tests.api.test_transactions import make_client
-from tests.fakes import InMemoryFileRepository, InMemoryObjectStorage, InMemoryTransactionFileRepository
+from tests.fakes import InMemoryFileRepository, InMemoryS3Storage, InMemoryTransactionFileRepository
 from tests.smoke.test_file_attachments import _attach_file_fakes
-from utils.file_upload_limit_middleware import MULTIPART_OVERHEAD_BYTES
 
 pytestmark = pytest.mark.smoke
 ORIGIN = b"https://app.example.com"
@@ -92,7 +92,7 @@ async def test_oversized_chunked_upload_is_rejected_before_parser(
     monkeypatch.setattr(settings, "file_max_bytes", 128)
     client, workspace_id = make_client()
     files = InMemoryFileRepository()
-    storage = InMemoryObjectStorage()
+    storage = InMemoryS3Storage()
     _attach_file_fakes(
         client, files=files, transaction_files=InMemoryTransactionFileRepository(files), storage=storage
     )
@@ -138,7 +138,7 @@ async def test_content_length_limit_rejects_without_reading(
 async def test_extra_file_parts_and_fields_are_rejected_and_form_data_still_works() -> None:
     client, workspace_id = make_client()
     files = InMemoryFileRepository()
-    storage = InMemoryObjectStorage()
+    storage = InMemoryS3Storage()
     _attach_file_fakes(
         client, files=files, transaction_files=InMemoryTransactionFileRepository(files), storage=storage
     )
@@ -162,7 +162,7 @@ async def test_file_limit_remains_stricter_than_body_limit(monkeypatch: pytest.M
     monkeypatch.setattr(settings, "file_max_bytes", 128)
     client, workspace_id = make_client()
     files = InMemoryFileRepository()
-    storage = InMemoryObjectStorage()
+    storage = InMemoryS3Storage()
     _attach_file_fakes(
         client, files=files, transaction_files=InMemoryTransactionFileRepository(files), storage=storage
     )
@@ -199,7 +199,7 @@ async def test_malformed_workspace_id_does_not_read_body(authenticated: bool) ->
         client,
         files=files,
         transaction_files=InMemoryTransactionFileRepository(files),
-        storage=InMemoryObjectStorage(),
+        storage=InMemoryS3Storage(),
     )
     messages, reads = await exchange(cast(FastAPI, client.app), "/api/workspaces/not-a-uuid/files", [b"not read"])
     assert_error(messages, 400 if authenticated else 401)

@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from core.entities import Currency
-from depends.currency import get_currency_repository
+from depends.repositories import get_currency_repository
 from main import create_app
 from seeds.currencies import CURRENCY_SEED_SOURCE
 from tests.fakes import InMemoryCurrencyRepository

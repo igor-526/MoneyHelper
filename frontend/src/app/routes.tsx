@@ -1,20 +1,20 @@
 import { Navigate, type RouteObject } from "react-router-dom";
-import { AnalyticsPage } from "@/features/analytics/AnalyticsPage";
-import { GuestOnly } from "@/features/auth/GuestOnly";
-import { LoginPage } from "@/features/auth/LoginPage";
-import { RegisterPage } from "@/features/auth/RegisterPage";
-import { useSession } from "@/features/auth/session";
-import { RequireAuth } from "@/features/auth/RequireAuth";
-import { CategoriesPage } from "@/features/categories/CategoriesPage";
-import { ExchangeRatesPage } from "@/features/exchange-rates/ExchangeRatesPage";
-import { SettingsPage } from "@/features/settings/SettingsPage";
-import { ExpenseDraftProvider } from "@/features/transactions/ai/ExpenseDraftProvider";
-import { TransactionsPage } from "@/features/transactions/TransactionsPage";
-import { WalletsPage } from "@/features/wallets/WalletsPage";
-import { RequireWorkspace } from "@/features/workspaces/RequireWorkspace";
-import { AppLayout } from "./layout/AppLayout";
 import { NotFoundPage } from "./NotFoundPage";
 import { RouteErrorElement } from "./RouteErrorElement";
+import { AppLayout } from "./layout/AppLayout";
+import { AnalyticsPage } from "@/features/analytics/app/AnalyticsPage";
+import { GuestOnly } from "@/features/auth/app/GuestOnly";
+import { LoginPage } from "@/features/auth/app/LoginPage";
+import { RegisterPage } from "@/features/auth/app/RegisterPage";
+import { RequireAuth } from "@/features/auth/app/RequireAuth";
+import { useSession } from "@/features/auth/hooks/session";
+import { CategoriesPage } from "@/features/categories/app/CategoriesPage";
+import { ExchangeRatesPage } from "@/features/exchange-rates/app/ExchangeRatesPage";
+import { SettingsPage } from "@/features/settings/app/SettingsPage";
+import { TransactionsPage } from "@/features/transactions/app/TransactionsPage";
+import { ExpenseDraftProvider } from "@/features/transactions/hooks/ExpenseDraftProvider";
+import { WalletsPage } from "@/features/wallets/app/WalletsPage";
+import { RequireWorkspace } from "@/features/workspaces/app/RequireWorkspace";
 
 function AuthenticatedLayout() {
   const { user } = useSession();

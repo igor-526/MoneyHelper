@@ -2,10 +2,9 @@ import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { FakeApiClient } from "@/test/FakeApiClient";
 import { renderApp } from "@/test/renderApp";
-import { withSession } from "@/test/session";
+import { emptyWorkspace, withSession } from "@/test/session";
 
-const EMPTY_PAGE = { items: [], total: 0, limit: 100, offset: 0 };
-const api = () => new FakeApiClient(withSession(() => EMPTY_PAGE));
+const api = () => new FakeApiClient(withSession(emptyWorkspace));
 
 describe("адаптивный layout", () => {
   it("на телефоне: нижняя панель навигации, верхней навигации нет", async () => {
@@ -22,12 +21,12 @@ describe("адаптивный layout", () => {
   });
 
   it("нижняя панель содержит не более 5 пунктов", async () => {
-    const { navItems } = await import("../navItems");
+    const { navItems } = await import("@/app/navItems");
     expect(navItems.length).toBeLessThanOrEqual(5);
   });
 
   it("навигация: ровно четыре пункта «Операции», «Курс», «Аналитика», «Настройки»", async () => {
-    const { navItems } = await import("../navItems");
+    const { navItems } = await import("@/app/navItems");
     expect(navItems.map((item) => item.label)).toEqual([
       "Операции",
       "Курс",
@@ -57,7 +56,7 @@ describe("адаптивный layout", () => {
   });
 
   it("пункт «Операции» активен на /transactions", async () => {
-    const { activeNavKey } = await import("../navItems");
+    const { activeNavKey } = await import("@/app/navItems");
     expect(activeNavKey("/transactions")).toBe("transactions");
   });
 
@@ -72,7 +71,7 @@ describe("адаптивный layout", () => {
   });
 
   it("отдельный пункт навигации, ведущий на /transfers, отсутствует", async () => {
-    const { navItems } = await import("../navItems");
+    const { navItems } = await import("@/app/navItems");
     expect(navItems.some((item) => item.path === "/transfers")).toBe(false);
   });
 
@@ -82,7 +81,7 @@ describe("адаптивный layout", () => {
   });
 
   it("пункт «Курс» расположен между «Операциями» и «Аналитикой», а «Аналитика» — перед «Настройками»", async () => {
-    const { navItems } = await import("../navItems");
+    const { navItems } = await import("@/app/navItems");
     const labels = navItems.map((item) => item.label);
     expect(labels.indexOf("Курс")).toBe(labels.indexOf("Операции") + 1);
     expect(labels.indexOf("Аналитика")).toBe(labels.indexOf("Курс") + 1);
@@ -90,7 +89,7 @@ describe("адаптивный layout", () => {
   });
 
   it("пункт «Аналитика» активен на /analytics", async () => {
-    const { activeNavKey } = await import("../navItems");
+    const { activeNavKey } = await import("@/app/navItems");
     expect(activeNavKey("/analytics")).toBe("analytics");
   });
 

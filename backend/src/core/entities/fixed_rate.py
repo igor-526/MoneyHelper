@@ -1,21 +1,16 @@
-from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from core.entities.base import Entity
+from pydantic import Field
+
+from .base import Entity
 
 
 class FixedRate(Entity):
-    wallet_id: UUID
-    target_currency_id: UUID
-    rate: Decimal
-    occurred_at: datetime
+    """Зафиксированный курс валюты кошелька к целевой валюте."""
 
-
-@dataclass(frozen=True)
-class FixedRateObservation:
-    id: UUID
-    wallet_id: UUID
-    rate: Decimal
-    occurred_at: datetime
+    wallet_id: UUID = Field(description="Идентификатор кошелька")
+    target_currency_id: UUID = Field(description="Идентификатор целевой валюты")
+    rate: Decimal = Field(description="Фиксированный курс к целевой валюте")
+    occurred_at: datetime = Field(description="Момент фиксации курса")

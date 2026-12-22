@@ -19,16 +19,17 @@ from uuid import NAMESPACE_URL, uuid5
 import httpx
 
 from core.entities import Currency
-from core.protocols.expense_recognizer import RecognitionCategory, RecognitionImage
-from core.schemas.expense_preview_job import (
+from core.schemas import (
+    ExpensePreviewContext,
     ExpensePreviewJobInput,
-    ExpensePreviewJobRequest,
+    PhotoExtraction,
+    RecognitionCategory,
+    RecognitionImage,
 )
-from core.schemas.receipt_extraction import PhotoExtraction
-from core.services.expense_preview import ExpensePreviewContext
-from core.services.receipt_extraction import build_receipt_preview
+from core.schemas.api import ExpensePreviewJobRequest
+from core.services import ReceiptPreviewService
 from settings import settings
-from utils.openai_receipt_extractor import OpenAIReceiptExtractor, OpenAIReceiptOptions
+from utils.ai import OpenAIReceiptExtractor, OpenAIReceiptOptions
 
 DIRECTORY = Path(__file__).resolve().parent
 DATA = DIRECTORY.parent
@@ -136,7 +137,7 @@ async def run_photo(filename, model, categories, limit):
     options = model_options(model)
     transport = RecordingTransport(options.max_response_bytes)
     extractor = OpenAIReceiptExtractor(options, transport)
-    image = RecognitionImage("image/jpeg", (DATA / filename).read_bytes())
+    image = RecognitionImage(media_type="image/jpeg", data=(DATA / filename).read_bytes())
     async with limit:
         start = time.monotonic()
         row = {"image": filename}
@@ -200,7 +201,7 @@ async def replay_captured_pilot(raw, categories):
                 lambda _: httpx.Response(photo["status"], json=response)
             )
             adapter = OpenAIReceiptExtractor(model_options(row["model"]), transport)
-            image = RecognitionImage("image/jpeg", (DATA / photo["image"]).read_bytes())
+            image = RecognitionImage(media_type="image/jpeg", data=(DATA / photo["image"]).read_bytes())
             photo["replayed_captured_response"] = True
             try:
                 parsed = await adapter.extract(image, categories=categories)
@@ -325,12 +326,15 @@ def convert(task, receipts, categories, complete):
             auto_topup_amount=equivalent_amount,
         ),
         context=ExpensePreviewContext(
-            wallet, topup_currency, categories, stable_id("topup")
+            currency=wallet,
+            auto_topup_currency=topup_currency,
+            categories=categories,
+            auto_topup_category_id=stable_id("topup"),
         ),
-        images=(),
+        files=(),
     )
     try:
-        preview = build_receipt_preview(data, receipts)
+        preview = ReceiptPreviewService().build(data, receipts)
     except Exception as error:
         return {"error": type(error).__name__}
     amounts = Counter()
@@ -572,7 +576,7 @@ async def main(execute, stage):
         {item["category"] for task in with_photo for item in task["items"]}
     )
     categories = tuple(
-        RecognitionCategory(stable_id(name), name) for name in classification
+        RecognitionCategory(id=stable_id(name), path=name) for name in classification
     )
     raw_path = DIRECTORY / "raw.jsonl"
     raw = (
@@ -658,7 +662,7 @@ async def main(execute, stage):
                 "max_response_bytes": settings.ai_expense_max_response_bytes,
             },
             "adapter_sha256": sha256(
-                DATA.parents[2] / "backend/src/utils/openai_receipt_extractor.py"
+                DATA.parents[2] / "backend/src/utils/ai.py"
             ),
             "reference_sha256": sha256(DATA / "reference.json"),
             "photo_sha256": {

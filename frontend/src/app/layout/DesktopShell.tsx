@@ -1,10 +1,10 @@
 import { Layout, Menu, theme } from "antd";
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { WorkspaceBadge } from "@/features/workspaces/WorkspaceBadge";
-import { PwaBanners } from "@/shared/pwa/PwaBanners";
-import { Icon } from "@/shared/ui/Icon";
-import { activeNavKey, navItems } from "../navItems";
+import { PwaBanners } from "@/app/PwaBanners";
+import { activeNavKey, navItems } from "@/app/navItems";
+import { WorkspaceBadge } from "@/features/workspaces/ui/WorkspaceBadge";
+import { Icon } from "@/ui/Icon";
 
 /** Широкий экран: верхняя навигация, контент центрирован и ограничен по ширине. */
 export function DesktopShell({ children }: { children: ReactNode }) {

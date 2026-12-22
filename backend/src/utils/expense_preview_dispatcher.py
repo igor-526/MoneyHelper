@@ -1,10 +1,9 @@
 import asyncio
 import logging
-from datetime import timedelta
-from uuid import UUID
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
 
-from depends.providers import get_clock, get_id_generator
-from repositories.expense_preview_job import ExpensePreviewJobRepository
+from depends.repositories import get_expense_preview_job_repository
 from settings import settings
 from utils.database import SessionFactory, close_database
 from utils.expense_preview_tasks import QUEUE, TASK_NAME, app
@@ -17,11 +16,10 @@ def _publish(job_id: UUID) -> None:
 
 
 async def dispatch_once() -> None:
-    clock = get_clock()
-    now = clock.now()
-    token = get_id_generator().new()
+    now = datetime.now(UTC)
+    token = uuid4()
     async with SessionFactory.begin() as session:
-        repository = ExpensePreviewJobRepository(session)
+        repository = get_expense_preview_job_repository(session)
         await repository.recover(
             now - timedelta(seconds=settings.celery_task_time_limit + 30),
             now - timedelta(seconds=settings.ai_expense_queue_ttl_seconds),
@@ -37,8 +35,8 @@ async def dispatch_once() -> None:
         else:
             delay = settings.ai_expense_republish_seconds
         async with SessionFactory.begin() as session:
-            await ExpensePreviewJobRepository(session).reschedule(
-                job_id, token, clock.now() + timedelta(seconds=delay)
+            await get_expense_preview_job_repository(session).reschedule(
+                job_id, token, datetime.now(UTC) + timedelta(seconds=delay)
             )
 
 

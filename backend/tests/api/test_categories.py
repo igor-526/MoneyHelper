@@ -8,15 +8,19 @@ from fastapi.testclient import TestClient
 from core.entities import Currency, Transaction, TransactionLeg, Wallet, Workspace
 from core.exceptions import ConflictError
 from depends.auth import get_current_user
-from depends.category import get_category_repository
-from depends.currency import get_currency_repository
-from depends.transaction import get_transaction_repository
-from depends.wallet import get_wallet_repository
-from depends.workspace import get_workspace_repository
+from depends.repositories import (
+    get_category_repository,
+    get_currency_repository,
+    get_icon_repository,
+    get_transaction_repository,
+    get_wallet_repository,
+    get_workspace_repository,
+)
 from main import create_app
 from tests.fakes import (
     InMemoryCategoryRepository,
     InMemoryCurrencyRepository,
+    InMemoryIconRepository,
     InMemoryTransactionRepository,
     InMemoryWalletRepository,
     InMemoryWorkspaceRepository,
@@ -51,6 +55,8 @@ def make_client(
         )
     )
     app = create_app()
+    icons = InMemoryIconRepository()
+    app.dependency_overrides[get_icon_repository] = lambda: icons
     app.dependency_overrides[get_category_repository] = lambda: categories
     app.dependency_overrides[get_wallet_repository] = lambda: wallets
     app.dependency_overrides[get_currency_repository] = lambda: currencies
@@ -113,6 +119,7 @@ async def test_create_category_rejects_unknown_icon() -> None:
     response = client.post(categories_url(workspace_id), json=category_payload(icon="not-an-icon"))
 
     assert response.status_code == 400
+    assert response.json() == {"detail": "Неизвестная иконка"}
 
 
 async def test_create_category_rejects_invalid_type() -> None:

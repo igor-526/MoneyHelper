@@ -6,13 +6,13 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from core.entities import CategoryType, DatedTopupLegRecord, LegRecord, TopupLegRecord, Transaction, TransactionLeg
-from core.protocols.exchange_rate_history_reader import TopupHistoryBaseline
-from core.schemas.tags import TagFilter
-from tests.fakes.category_repository import InMemoryCategoryRepository
+from core.entities import CategoryType, Transaction, TransactionLeg
+from core.schemas import DatedTopupLegRecord, LegRecord, TagFilter, TopupHistoryBaseline, TopupLegRecord
+
+from .category_repository import InMemoryCategoryRepository
 
 if TYPE_CHECKING:
-    from tests.fakes.wallet_repository import InMemoryWalletRepository
+    from .wallet_repository import InMemoryWalletRepository
 
 
 @dataclass(frozen=True)

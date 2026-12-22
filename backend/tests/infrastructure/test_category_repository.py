@@ -8,19 +8,21 @@ from sqlalchemy import delete, insert, select
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, User, Wallet, Workspace
+from core.entities import Category, CategoryType, Currency, Icon, Transaction, TransactionLeg, User, Wallet, Workspace
 from core.exceptions import AlreadyExistsError, ClientError, ConflictError
-from core.services.category import CategoryService
+from core.services import CategoryService
 from models import categories as categories_table
 from models import currencies as currencies_table
 from models import users as users_table
-from repositories.category import CategoryRepository
-from repositories.currency import CurrencyRepository
-from repositories.transaction import TransactionRepository
-from repositories.user import UserRepository
-from repositories.wallet import WalletRepository
-from repositories.workspace import WorkspaceRepository
-from tests.fakes import FixedClock, SequentialIdGenerator
+from repositories import (
+    CategoryRepository,
+    CurrencyRepository,
+    IconRepository,
+    TransactionRepository,
+    UserRepository,
+    WalletRepository,
+    WorkspaceRepository,
+)
 from tests.infrastructure.factories import make_workspace_currency
 
 pytestmark = pytest.mark.infrastructure
@@ -331,17 +333,17 @@ async def test_deleting_user_cascades_to_categories(db_session: AsyncSession) ->
     assert rows == []
 
 
-async def test_competing_parent_moves_cannot_commit_a_cycle(engine: AsyncEngine) -> None:
+async def test_competing_parent_moves_cannot_commit_a_cycle(engine: AsyncEngine, test_icon: Icon) -> None:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     async with sessions.begin() as session:
         workspace = await make_workspace(session)
         repo = CategoryRepository(session)
-        first = await repo.add(make_category(workspace.id, name="Первая"))
-        second = await repo.add(make_category(workspace.id, name="Вторая"))
+        first = await repo.add(make_category(workspace.id, name="Первая", icon=test_icon.name))
+        second = await repo.add(make_category(workspace.id, name="Вторая", icon=test_icon.name))
 
     async def move(category: Category, target: Category) -> None:
         async with sessions.begin() as session:
-            service = CategoryService(CategoryRepository(session), FixedClock(), SequentialIdGenerator())
+            service = CategoryService(CategoryRepository(session), IconRepository(session))
             await service.update_category(
                 category.id,
                 workspace.id,

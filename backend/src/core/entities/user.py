@@ -1,7 +1,11 @@
-from core.entities.base import Entity, TimestampMixin
+from pydantic import Field
+
+from .base import Entity, TimestampMixin
 
 
 class User(Entity, TimestampMixin):
-    email: str
-    password_hash: str
-    token_version: int = 0
+    """Пользователь приложения."""
+
+    email: str = Field(description="Адрес электронной почты")
+    password_hash: str = Field(description="Хеш пароля (Argon2)")
+    token_version: int = Field(default=0, description="Версия refresh-токенов; увеличение отзывает выданные")

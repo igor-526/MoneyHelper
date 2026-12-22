@@ -1,17 +1,23 @@
 from enum import StrEnum
 from uuid import UUID
 
-from core.entities.base import Entity, TimestampMixin
+from pydantic import Field
+
+from .base import Entity, TimestampMixin
 
 
 class CategoryType(StrEnum):
+    """Тип категории: доход или расход."""
+
     INCOME = "income"
     EXPENSE = "expense"
 
 
 class Category(Entity, TimestampMixin):
-    workspace_id: UUID
-    type: CategoryType
-    name: str
-    icon: str
-    parent_id: UUID | None = None
+    """Категория доходов или расходов воркспейса."""
+
+    workspace_id: UUID = Field(description="Идентификатор воркспейса-владельца")
+    type: CategoryType = Field(description="Тип категории: доход или расход")
+    name: str = Field(description="Название категории")
+    icon: str = Field(description="Имя иконки Lucide в kebab-case")
+    parent_id: UUID | None = Field(default=None, description="Идентификатор родительской категории")

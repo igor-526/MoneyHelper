@@ -48,14 +48,17 @@
 
 ```text
 .
-├── backend/           # FastAPI API (Clean Architecture), см. AGENTS.md
+├── backend/           # FastAPI API (Clean Architecture)
 ├── frontend/          # React + Ant Design, CSR, PWA (mobile-first, светлая и тёмная темы)
 ├── docs/tasks/        # файлы задач, которые передаются в OpenSpec (propose / explore)
+├── docs/instructions/ # запуск и эксплуатация: backend, frontend, Makefile, деплой, агентные инструкции
 ├── openspec/          # OpenSpec: конфигурация, спецификации, изменения
-├── .claude/           # навыки и команды OpenSpec для Claude Code
-├── .docker-compose/   # docker compose: инфраструктура (БД) и backend
-├── AGENTS.md          # правила и паттерны для агентов и разработчиков
-├── CLAUDE.md          # ссылка на AGENTS.md
+├── agents/            # роли агентов: router, planner, backend, frontend, quality_gate
+├── .agents/skills/    # skills: общий пайплайн, frontend, versioning, completion, smoke, OpenSpec
+├── .claude/           # адаптеры Claude Code: CLAUDE.md, ссылки на skills и команды /opsx:*
+├── .cursor/rules/     # адаптер Cursor
+├── .docker-compose/   # docker compose: инфраструктура, backend и frontend
+├── AGENTS.md          # вход для агентов и разработчиков
 └── Makefile           # единая точка входа: сборка, запуск, QualityGate
 ```
 
@@ -73,164 +76,22 @@
 - React 19, TypeScript (strict), Vite, полностью CSR
 - Ant Design 6, mobile-first, светлая и тёмная темы (режим «как в системе» по умолчанию)
 - PWA: установка на домашний экран, оболочка открывается офлайн; данные API не кэшируются
-- TanStack Query, react-router, Lucide (иконки)
+- TanStack Query, react-router, Lucide (иконки), Zod (проверка ответов API в сервисах фич)
 - ESLint, Prettier, Vitest + Testing Library, npm
 
-## Быстрый старт
+## Документация
 
-```bash
-# сеть для docker compose (один раз)
-docker network create moneyhelper_network
+Разработка ведётся по spec-driven подходу с [OpenSpec](https://github.com/Fission-AI/OpenSpec): файл задачи
+в `docs/tasks/` → `/opsx:explore` или `/opsx:propose` → реализация (`/opsx:apply`) → QualityGate → `/opsx:archive`
+по команде пользователя.
 
-cp backend/.env.example backend/.env
-# переменные инфраструктуры (порты, доступы к БД) лежат в .docker-compose/.env
-
-make infra      # PostgreSQL, Redis и MinIO
-make be-build   # сборка образа backend
-make be         # backend + миграции
-make be-migrate # применить миграции вручную
-```
-
-Swagger: `http://localhost:${EXPOSE_APP_PORT}/docs`.
-
-Ключевые переменные `backend/.env` (пример — `backend/.env.example`): `POSTGRES_*` (в том числе `POSTGRES_DB` — то же имя
-используется в `.docker-compose/.env`), `CORS_ORIGINS` (origin frontend через запятую, например `http://localhost:5173`),
-`TEST_POSTGRES_DB`.
-
-Frontend (нужен Node.js 22+; backend должен быть запущен, а `CORS_ORIGINS` в `backend/.env` содержать
-`http://localhost:5173`):
-
-```bash
-cp frontend/.env.example frontend/.env   # VITE_API_URL, по умолчанию http://localhost:8201
-make fe-dev                              # http://localhost:5173
-make fe-preview                          # сборка + предпросмотр: так проверяется PWA (service worker выключен в dev)
-```
-
-Для проверки на телефоне откройте dev-сервер по адресу компьютера в локальной сети (`npm --prefix frontend run dev -- --host`)
-и добавьте этот origin в `CORS_ORIGINS`. Установка PWA и service worker работают только по HTTPS или на `localhost`.
-
-Локальная разработка без Docker для backend:
-
-```bash
-cd backend
-uv sync
-uv run alembic -c src/alembic.ini upgrade head
-uv run uvicorn main:app --app-dir src --reload
-```
-
-## Файловое хранилище
-
-Вложения расходов и пополнений загружаются через backend сразу при выборе файла. Фотографии ИИ-чеков
-также сохраняются в S3 до постановки задания в очередь; воркер читает их при обработке задания.
-При подтверждении фотографии прикрепляются ко всем созданным расходам. Открепление и удаление операции
-убирают только связи: записи файлов и объекты сохраняются до реализации отдельного воркера очистки.
-
-`make infra` собирает MinIO и `mc` из закреплённых официальных исходников, запускает хранилище
-с постоянным томом и создаёт бакет с публичным чтением. Первая сборка требует сети и занимает
-несколько минут; дальнейшие запуски используют локальный образ и кэш сборки. Доступы, имя бакета
-и порты задаются в `.docker-compose/.env` по `.docker-compose/.env.example`. Консоль по умолчанию доступна
-на `http://localhost:9001`, API — на `http://localhost:9000`. Значения `minioadmin` предназначены только
-для разработки; вне локального окружения задайте собственные секреты и ограничьте доступ к консоли.
-
-В `backend/.env` настройте:
-
-```dotenv
-S3_ENDPOINT_URL=http://minio:9000
-S3_REGION=us-east-1
-S3_BUCKET=moneyhelper
-S3_ACCESS_KEY_ID=minioadmin
-S3_SECRET_ACCESS_KEY=minioadmin
-S3_PUBLIC_BASE_URL=http://localhost:9000/moneyhelper
-S3_KEY_PREFIX=
-S3_ADDRESSING_STYLE=path
-FILE_MAX_BYTES=10485760
-```
-
-При запуске backend на хосте замените `S3_ENDPOINT_URL` на `http://localhost:9000`.
-`S3_PUBLIC_BASE_URL` должен быть доступен **браузеру пользователя**, а не только Docker-контейнерам:
-для телефона используйте доступное имя/адрес компьютера, для HTTPS-интерфейса — HTTPS-адрес хранилища.
-В Selectel укажите endpoint и регион своего хранилища, имя бакета, ключи S3 и публичный базовый URL
-бакета либо собственного домена. Примеры параметров приведены в `backend/.env.example`.
-Публичное чтение боевого бакета настраивается отдельно; backend не меняет его политику доступа.
-
-Файлы отдаются напрямую по публичным ссылкам без cookies и подписи. **Любой обладатель ссылки может
-прочитать файл**; такие ссылки нельзя считать приватными или отзывными после удаления операции.
-Не размещайте хранилище с активным содержимым на origin приложения. Проверка допустимых расширений,
-сигнатур и изображений не заменяет антивирусную проверку содержимого документов и архивов.
-
-Если все обязательные параметры S3 пусты, приложение запускается без хранилища: загрузка возвращает
-503, ИИ-распознавание отключено, а операции без файлов продолжают работать. При обновлении примените
-миграцию Alembic перед запуском нового backend и воркеров: незавершённые старые задания распознавания
-будут помечены прерванными, их потребуется отправить заново. Старые готовые результаты сохраняются,
-но фотографии к ним задним числом не добавляются.
-
-## QualityGate
-
-Любая задача считается выполненной только после прохождения трёх команд, запускаемых строго в таком порядке
-(каждая покрывает и backend, и frontend):
-
-```bash
-make format   # backend: ruff; frontend: eslint --fix + prettier --write
-make lint     # backend: ruff, mypy, flake8; frontend: eslint, prettier --check, tsc
-make test     # backend: unit + smoke (без БД); frontend: vitest (без backend и сети)
-```
-
-Дополнительно:
-
-| Команда | Что делает |
-|---|---|
-| `make quality` | `format` → `lint` → `test` одной командой |
-| `make test-unit` | только unit-тесты |
-| `make test-smoke` | только smoke-тесты (приложение поднимается, критичные эндпоинты отвечают) |
-| `make test-infra` | тесты с маркером `infrastructure` (лежат в `backend/tests/infrastructure/`, нужна БД) |
-| `make fe-test` / `make fe-lint` / `make fe-format` | то же только для frontend |
-| `make fe-build` | сборка frontend (`tsc` + `vite build`) |
-
-`make test` и просто `pytest` не требуют БД, поэтому проходят в CI на GitHub без сервисов. Тесты с БД используют
-отдельную базу `TEST_POSTGRES_DB` (по умолчанию `app_test`, имя обязано оканчиваться на `_test`); при запуске с хоста
-задайте `TEST_POSTGRES_HOST`/`TEST_POSTGRES_PORT`. Перед `make test-infra` поднимите БД: `make infra`.
-
-CI (`.github/workflows/ci.yml`): job `frontend` (`npm ci`, lint, тесты, сборка) — без БД и без backend.
-Деплой в workflow не входит.
-
-Цель — чистый и однообразный код: форматирование и линтинг не обсуждаются, а автоматизируются.
-
-## Версионирование
-
-У MoneyHelper одна версия для backend и frontend. История выпусков хранится в [CHANGELOG.md](CHANGELOG.md).
-Используем формат `MAJOR.MINOR.PATCH`. До версии `1.0.0` повышаем `MINOR` для новых возможностей и изменений,
-нарушающих совместимость, а `PATCH` — для обратно совместимых исправлений. Изменения, нарушающие совместимость,
-явно отмечаем в журнале.
-
-1. По мере разработки добавляйте заметки для пользователей в раздел «Не выпущено».
-2. При подготовке выпуска перенесите эти заметки в раздел `## [X.Y.Z] — ГГГГ-ММ-ДД` и оставьте раздел
-   «Не выпущено» в начале журнала.
-3. Обновите `version` в `backend/pyproject.toml` и выполните `cd backend && uv lock`. Из корня репозитория
-   выполните `npm --prefix frontend version X.Y.Z --no-git-tag-version`, чтобы обновить оба файла npm.
-   В обоих `.helm/Chart.yaml` выставьте `version` и `appVersion` в ту же версию.
-4. Выполните `make format`, `make lint` и `make test`. Проверка `make check-version`, входящая в `make lint`,
-   сверяет манифесты, lock-файлы, Helm-чарты и последнюю версию в журнале.
-5. После коммита поставьте аннотированный тег `git tag -a vX.Y.Z -m "MoneyHelper X.Y.Z"`.
-   Публикация тега и развёртывание через ветку `release` выполняются отдельно.
-
-## Процесс разработки: OpenSpec
-
-Разработка ведётся по spec-driven подходу с [OpenSpec](https://github.com/Fission-AI/OpenSpec).
-
-1. Задача описывается в файле `docs/tasks/NNN_name.md`.
-2. Файл передаётся навыку `/opsx:explore` (обсуждение и детализация) или `/opsx:propose` (создание изменения).
-3. OpenSpec создаёт артефакты в `openspec/changes/<change>/`: proposal, specs, design, tasks.
-4. `/opsx:apply` реализует задачи, `/opsx:archive` архивирует завершённое изменение.
-5. Перед завершением обязателен QualityGate.
-
-Все артефакты OpenSpec и всё общение агентов — **только на русском языке**. Правила заданы в
-`openspec/config.yaml`, `AGENTS.md` и `.claude/settings.json`.
-
-Основная задача (постановка проекта): [`docs/tasks/001_main_task.md`](docs/tasks/001_main_task.md).
-Дорожная карта и принятые решения: [`docs/tasks/002_roadmap.md`](docs/tasks/002_roadmap.md); отдельные задачи — `docs/tasks/003_*.md` … `012_*.md`.
-Пошаговый план реализации создаётся через `/opsx:explore`; каждый этап затем детализируется отдельным `explore`.
-
-## Ссылки
-
-- [AGENTS.md](AGENTS.md) — структура backend и паттерны работы
-- [backend/README.md](backend/README.md) — описание шаблона backend
+- [AGENTS.md](AGENTS.md) — вход для агентов и разработчиков: язык, порядок чтения, роли и skills
+- [Общий пайплайн](.agents/skills/project-pipeline/SKILL.md) — процесс разработки по OpenSpec, Git, правила backend
+- [Frontend skill](.agents/skills/frontend/SKILL.md) — правила frontend
+- [Версионирование](.agents/skills/versioning/SKILL.md) — журнал изменений и выпуск; история — [CHANGELOG.md](CHANGELOG.md)
+- Запуск и эксплуатация: [backend](docs/instructions/backend.md) (в том числе файловое хранилище),
+  [frontend](docs/instructions/frontend.md), [команды Makefile](docs/instructions/makefile.md),
+  [деплой](docs/instructions/deploy.md), [агентные инструкции по инструментам](docs/instructions/agents.md)
+- [backend/README.md](backend/README.md) — описание шаблона backend и переменных окружения
+- Основная задача (постановка проекта): [`docs/tasks/001_main_task.md`](docs/tasks/001_main_task.md).
+  Дорожная карта и принятые решения: [`docs/tasks/002_roadmap.md`](docs/tasks/002_roadmap.md).

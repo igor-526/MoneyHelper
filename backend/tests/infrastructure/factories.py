@@ -3,7 +3,7 @@ from uuid import uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.entities import Currency
-from repositories.currency import CurrencyRepository
+from repositories import CurrencyRepository
 
 
 async def make_workspace_currency(db_session: AsyncSession) -> Currency:

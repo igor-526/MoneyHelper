@@ -1,10 +1,14 @@
 from collections.abc import AsyncIterator
+from uuid import uuid4
 
 import pytest
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from core.entities import Currency
+from core.entities import Currency, Icon
+from models import icons
+from repositories import IconRepository
 from settings import settings
 from tests.infrastructure.database import TestDatabaseError, prepare_test_database
 from tests.infrastructure.factories import make_workspace_currency
@@ -41,6 +45,18 @@ async def db_session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
         finally:
             await session.close()
             await transaction.rollback()
+
+
+@pytest.fixture
+async def test_icon(engine: AsyncEngine) -> AsyncIterator[Icon]:
+    icon = Icon(name=f"test-{uuid4().hex}")
+    async with AsyncSession(engine) as session, session.begin():
+        await IconRepository(session).upsert_many([icon])
+    try:
+        yield icon
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(delete(icons).where(icons.c.id == icon.id))
 
 
 @pytest.fixture

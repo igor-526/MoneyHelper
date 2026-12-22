@@ -1,6 +1,6 @@
-import type { User } from "@/features/auth/session";
-import type { Workspace } from "@/features/workspaces/Workspace";
-import { ApiError } from "@/shared/api";
+import { ApiError } from "@/api";
+import type { User } from "@/types/api/auth";
+import type { Workspace } from "@/types/api/workspaces";
 import type { FakeHandler } from "./FakeApiClient";
 
 export const AUTHENTICATED_USER: User = {
@@ -19,6 +19,12 @@ export const DEFAULT_WORKSPACE: Workspace = {
   currency_id: "33333333-3333-3333-3333-333333333333",
   created_at: "2026-01-01T00:00:00Z",
   updated_at: null,
+};
+
+export const emptyWorkspace: FakeHandler = ({ path }) => {
+  if (path.endsWith("/ai/capability")) return { enabled: false };
+  if (path.endsWith("/tags")) return { items: [] };
+  return { items: [], total: 0, limit: 100, offset: 0 };
 };
 
 /**

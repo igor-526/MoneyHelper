@@ -18,12 +18,14 @@ from core.entities import (
     Workspace,
 )
 from models import currencies as currencies_table
-from repositories.category import CategoryRepository
-from repositories.currency import CurrencyRepository
-from repositories.transaction import TransactionRepository
-from repositories.user import UserRepository
-from repositories.wallet import WalletRepository
-from repositories.workspace import WorkspaceRepository
+from repositories import (
+    CategoryRepository,
+    CurrencyRepository,
+    TransactionRepository,
+    UserRepository,
+    WalletRepository,
+    WorkspaceRepository,
+)
 from tests.infrastructure.factories import make_workspace_currency
 
 pytestmark = pytest.mark.infrastructure

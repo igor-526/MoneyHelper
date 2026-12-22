@@ -13,15 +13,15 @@ from core.entities import (
     Category,
     CategoryType,
     Currency,
+    FixedRate,
     Transaction,
     TransactionLeg,
     User,
     Wallet,
     Workspace,
 )
-from core.entities.fixed_rate import FixedRate
 from core.exceptions import ConflictError
-from core.protocols.exchange_rate_history_reader import TopupHistoryBaseline
+from core.schemas import TopupHistoryBaseline
 from models import (
     categories as categories_table,
 )
@@ -37,14 +37,16 @@ from models import (
 from models import (
     workspace_wallets as workspace_wallets_table,
 )
-from repositories.category import CategoryRepository
-from repositories.currency import CurrencyRepository
-from repositories.exchange_rate import ExchangeRateRepository
-from repositories.fixed_rate import FixedRateRepository
-from repositories.transaction import TransactionRepository
-from repositories.user import UserRepository
-from repositories.wallet import WalletRepository
-from repositories.workspace import WorkspaceRepository
+from repositories import (
+    CategoryRepository,
+    CurrencyRepository,
+    ExchangeRateRepository,
+    FixedRateRepository,
+    TransactionRepository,
+    UserRepository,
+    WalletRepository,
+    WorkspaceRepository,
+)
 from tests.infrastructure.database import alembic_config, run_sql, upgrade_to_head
 
 pytestmark = pytest.mark.infrastructure

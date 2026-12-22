@@ -12,8 +12,9 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 
-from models.types import MONEY
 from utils.basemodel import metadata
+
+from .types import MONEY
 
 expense_preview_jobs = Table(
     "expense_preview_jobs",

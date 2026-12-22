@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from main import create_app
-from utils.configure_cors import configure_cors
+from middlewares import configure_cors
 
 ALLOWED = "https://app.example.com"
 FOREIGN = "https://evil.example"

@@ -1,14 +1,12 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Query, status
 
-from api.schemas.fixed_rate import FixedRateListParams, FixedRateOut, FixedRateWrite
-from core.protocols.fixed_rate import FixedRateFilters
-from core.schemas import Page
-from core.services.fixed_rate import FixedRateService
-from depends.fixed_rate import get_fixed_rate_service
-from depends.workspace import require_workspace
+from core.schemas import FixedRateFilters
+from core.schemas.api import FixedRateListParams, FixedRateOut, FixedRateWrite, Page
+from depends.auth import WorkspaceIdDep
+from depends.services import FixedRateServiceDep
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}/fixed-rates", tags=["Fixed rates"])
 
@@ -16,8 +14,8 @@ router = APIRouter(prefix="/api/workspaces/{workspace_id}/fixed-rates", tags=["F
 @router.get("", response_model=Page[FixedRateOut])
 async def list_fixed_rates(
     params: Annotated[FixedRateListParams, Query()],
-    workspace_id: Annotated[UUID, Depends(require_workspace)],
-    service: Annotated[FixedRateService, Depends(get_fixed_rate_service)],
+    workspace_id: WorkspaceIdDep,
+    service: FixedRateServiceDep,
 ) -> Page[FixedRateOut]:
     items, total = await service.list(
         workspace_id,
@@ -42,8 +40,8 @@ async def list_fixed_rates(
 @router.post("", response_model=FixedRateOut, status_code=status.HTTP_201_CREATED)
 async def create_fixed_rate(
     body: FixedRateWrite,
-    workspace_id: Annotated[UUID, Depends(require_workspace)],
-    service: Annotated[FixedRateService, Depends(get_fixed_rate_service)],
+    workspace_id: WorkspaceIdDep,
+    service: FixedRateServiceDep,
 ) -> FixedRateOut:
     rate = await service.create(
         workspace_id,
@@ -59,8 +57,8 @@ async def create_fixed_rate(
 async def update_fixed_rate(
     rate_id: UUID,
     body: FixedRateWrite,
-    workspace_id: Annotated[UUID, Depends(require_workspace)],
-    service: Annotated[FixedRateService, Depends(get_fixed_rate_service)],
+    workspace_id: WorkspaceIdDep,
+    service: FixedRateServiceDep,
 ) -> FixedRateOut:
     rate = await service.update(
         workspace_id,
@@ -76,7 +74,7 @@ async def update_fixed_rate(
 @router.delete("/{rate_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_fixed_rate(
     rate_id: UUID,
-    workspace_id: Annotated[UUID, Depends(require_workspace)],
-    service: Annotated[FixedRateService, Depends(get_fixed_rate_service)],
+    workspace_id: WorkspaceIdDep,
+    service: FixedRateServiceDep,
 ) -> None:
     await service.delete(workspace_id, rate_id)

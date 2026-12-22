@@ -4,12 +4,12 @@ import pytest
 from fastapi import FastAPI
 from starlette.testclient import TestClient
 
-from api.cookies import ACCESS_COOKIE_NAME, REFRESH_COOKIE_NAME
-from depends.auth import get_password_hasher
-from depends.user import get_user_repository
+from depends.repositories import get_user_repository
+from depends.utils import get_password_hasher
 from main import create_app
 from settings import settings
 from tests.fakes import FakePasswordHasher, InMemoryUserRepository
+from utils.session_cookies import ACCESS_COOKIE_NAME, REFRESH_COOKIE_NAME
 
 EMAIL = "user@example.com"
 PASSWORD = "correct-horse-battery"

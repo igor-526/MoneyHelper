@@ -6,13 +6,19 @@ from fastapi.testclient import TestClient
 
 from core.entities import Currency, Wallet, Workspace
 from depends.auth import get_current_user
-from depends.currency import get_currency_repository
-from depends.fixed_rate import get_fixed_rate_repository
-from depends.wallet import get_wallet_repository
-from depends.workspace import get_workspace_repository
+from depends.repositories import (
+    get_currency_repository,
+    get_fixed_rate_repository,
+    get_wallet_repository,
+    get_workspace_repository,
+)
 from main import create_app
-from tests.fakes import InMemoryCurrencyRepository, InMemoryWalletRepository, InMemoryWorkspaceRepository
-from tests.fakes.fixed_rate_repository import InMemoryFixedRateRepository
+from tests.fakes import (
+    InMemoryCurrencyRepository,
+    InMemoryFixedRateRepository,
+    InMemoryWalletRepository,
+    InMemoryWorkspaceRepository,
+)
 
 pytestmark = pytest.mark.smoke
 

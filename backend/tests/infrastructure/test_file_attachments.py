@@ -8,7 +8,7 @@ from sqlalchemy import delete, func, inspect, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from core.entities import StoredFile
-from core.services.file import FileService
+from core.services import FileService
 from models import (
     currencies,
     files,
@@ -16,10 +16,9 @@ from models import (
     users,
     workspaces,
 )
-from repositories.file import FileRepository, TransactionFileRepository
-from tests.fakes import FakeFileUrlBuilder, FixedClock, InMemoryObjectStorage
+from repositories import FileRepository, TransactionFileRepository
+from tests.fakes import FakeS3UrlBuilder, InMemoryS3Storage
 from tests.infrastructure.test_expense_service import Environment
-from utils.id_generator import UuidGenerator
 
 pytestmark = pytest.mark.infrastructure
 
@@ -57,9 +56,9 @@ async def test_migration_creates_file_tables_and_drops_binary_preview_columns(en
 
 async def test_concurrent_file_uploads_produce_distinct_filenames(engine: AsyncEngine) -> None:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
-    storage = InMemoryObjectStorage()
+    storage = InMemoryS3Storage()
     async with sessions.begin() as session:
-        env = Environment(session, UuidGenerator())
+        env = Environment(session)
         await env.setup()
 
     created_ids: list[UUID] = []
@@ -71,9 +70,7 @@ async def test_concurrent_file_uploads_produce_distinct_filenames(engine: AsyncE
                 files_reader=repo,
                 files_writer=repo,
                 storage=storage,
-                url_builder=FakeFileUrlBuilder(),
-                clock=FixedClock(),
-                ids=UuidGenerator(),
+                url_builder=FakeS3UrlBuilder(),
             )
             attachment = await service.upload(
                 env.workspace.id, original_filename="report.pdf", data=b"%PDF-1.7\n1 0 obj"
@@ -96,7 +93,7 @@ async def test_concurrent_file_uploads_produce_distinct_filenames(engine: AsyncE
 async def test_workspace_delete_sets_files_workspace_id_null_and_allows_orphan_duplicates(
     db_session: AsyncSession,
 ) -> None:
-    env = Environment(db_session, UuidGenerator())
+    env = Environment(db_session)
     await env.setup()
     ws2 = await env.workspace_(env.user)
     repo = FileRepository(db_session)
@@ -136,7 +133,7 @@ async def test_workspace_delete_sets_files_workspace_id_null_and_allows_orphan_d
 
 
 async def test_transaction_files_order_batch_read_and_cascade_keeps_files(db_session: AsyncSession) -> None:
-    env = Environment(db_session, UuidGenerator())
+    env = Environment(db_session)
     await env.setup()
     file_repo = FileRepository(db_session)
     tx_file_repo = TransactionFileRepository(db_session)

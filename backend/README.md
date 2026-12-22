@@ -64,10 +64,10 @@ make test
 - `make test` и `pytest` без аргументов не требуют БД; тесты с БД лежат в `tests/infrastructure/` и запускаются `make test-infra`
   (сначала `make infra` в корне репозитория).
 - `JWT_SECRET`, `ACCESS_TOKEN_TTL_MINUTES` (15), `REFRESH_TOKEN_TTL_DAYS` (30), `COOKIE_SECURE`, `COOKIE_DOMAIN`,
-  `COOKIE_SAMESITE`, `REGISTRATION_ENABLED` — авторизация; токены не хранятся на сервере (см. AGENTS.md, раздел
-  «Авторизация»). Вне `development` `JWT_SECRET` обязателен и должен быть не короче 32 символов.
+  `COOKIE_SAMESITE`, `REGISTRATION_ENABLED` — авторизация; токены не хранятся на сервере
+  (см. [общий пайплайн](../.agents/skills/project-pipeline/SKILL.md), раздел «Авторизация»). Вне `development` `JWT_SECRET` обязателен и должен быть не короче 32 символов.
 - `SEEDING_ENABLED` (по умолчанию `true`) — заполнение справочников из `src/seeds/*.json` при старте приложения
-  (см. AGENTS.md, раздел «Сидирование»); в тестах отключается.
+  (см. [общий пайплайн](../.agents/skills/project-pipeline/SKILL.md), раздел «Сидирование»); в тестах отключается.
 
 ## API
 

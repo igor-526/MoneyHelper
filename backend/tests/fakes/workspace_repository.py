@@ -7,7 +7,7 @@ from uuid import UUID
 from core.entities import Workspace
 
 if TYPE_CHECKING:
-    from tests.fakes.wallet_repository import InMemoryWalletRepository
+    from .wallet_repository import InMemoryWalletRepository
 
 
 class InMemoryWorkspaceRepository:

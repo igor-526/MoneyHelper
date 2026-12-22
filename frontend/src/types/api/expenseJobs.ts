@@ -1,0 +1,61 @@
+export interface ExpenseDraft {
+  category_id: string;
+  amount: string;
+  auto_topup_amount?: string | null;
+  comment: string | null;
+}
+
+export interface ExpensePreviewBlock {
+  id: string;
+  occurred_at: string | null;
+  currency: string;
+  receipt_total: string;
+  items: ExpenseDraft[];
+  needs_wallet_amount: boolean;
+}
+
+export interface ExpensePreview {
+  wallet_id: string;
+  wallet_amount: string | null;
+  auto_topup_amount: string | null;
+  auto_topup_currency: string | null;
+  currency: string;
+  blocks: ExpensePreviewBlock[];
+  warnings: string[];
+}
+
+export interface ExpensePreviewRequest {
+  wallet_id: string;
+  file_ids: string[];
+  category_ids: string[];
+  wallet_amount?: string;
+  auto_topup_amount?: string;
+}
+
+export interface ExpenseConfirmationBlock {
+  id: string;
+  occurred_at: string;
+  wallet_amount: string;
+  items: ExpenseDraft[];
+}
+
+export interface ExpenseSubmission {
+  key: string;
+  blocks: ExpenseConfirmationBlock[];
+}
+
+export interface ExpenseJob {
+  job_id: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  error_code: string | null;
+  wallet_id: string | null;
+  wallet_amount: string | null;
+  created_at: string;
+}
+
+export interface ExpenseJobPage {
+  items: ExpenseJob[];
+  limit: number;
+  offset: number;
+  total: number;
+}

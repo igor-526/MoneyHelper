@@ -1,21 +1,11 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { type FakeHandler, FakeApiClient } from "@/test/FakeApiClient";
+import { FakeApiClient } from "@/test/FakeApiClient";
 import { renderApp } from "@/test/renderApp";
-import { withSession } from "@/test/session";
+import { emptyWorkspace, withSession } from "@/test/session";
 
-const EMPTY_PAGE = { items: [], total: 0, limit: 100, offset: 0 };
-const withWallets: FakeHandler = (request) => {
-  if (
-    request.path === "/api/wallets" ||
-    request.path === "/api/currencies" ||
-    request.path === "/api/categories"
-  )
-    return EMPTY_PAGE;
-  return { status: "ok" };
-};
-const authedApi = () => new FakeApiClient(withSession(withWallets));
+const authedApi = () => new FakeApiClient(withSession(emptyWorkspace));
 
 describe("маршруты", () => {
   it("неизвестный маршрут показывает «Страница не найдена»", async () => {
@@ -30,7 +20,7 @@ describe("маршруты", () => {
 
   it("кнопка «Категории» в настройках ведёт на /categories", async () => {
     renderApp({
-      apiClient: new FakeApiClient(withSession(withWallets)),
+      apiClient: authedApi(),
       path: "/settings",
     });
     await screen.findByRole("heading", { name: "Настройки" });
@@ -48,7 +38,7 @@ describe("маршруты", () => {
   });
 
   it("кнопка «Кошельки» в настройках ведёт на /wallets, а в основной навигации её нет", async () => {
-    renderApp({ apiClient: new FakeApiClient(withSession(withWallets)), path: "/settings" });
+    renderApp({ apiClient: authedApi(), path: "/settings" });
     const nav = await screen.findByRole("navigation", { name: "Основная навигация" });
     expect(within(nav).queryByRole("link", { name: /Кошельки/ })).not.toBeInTheDocument();
 

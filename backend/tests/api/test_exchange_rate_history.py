@@ -4,24 +4,25 @@ from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 
-from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, Wallet, Workspace
-from core.entities.fixed_rate import FixedRate
+from core.entities import Category, CategoryType, Currency, FixedRate, Transaction, TransactionLeg, Wallet, Workspace
 from depends.auth import get_current_user
-from depends.category import get_category_repository
-from depends.currency import get_currency_repository
-from depends.fixed_rate import get_fixed_rate_repository
-from depends.transaction import get_transaction_repository
-from depends.wallet import get_wallet_repository
-from depends.workspace import get_workspace_repository
+from depends.repositories import (
+    get_category_repository,
+    get_currency_repository,
+    get_fixed_rate_repository,
+    get_transaction_repository,
+    get_wallet_repository,
+    get_workspace_repository,
+)
 from main import create_app
 from tests.fakes import (
     InMemoryCategoryRepository,
     InMemoryCurrencyRepository,
+    InMemoryFixedRateRepository,
     InMemoryTransactionRepository,
     InMemoryWalletRepository,
     InMemoryWorkspaceRepository,
 )
-from tests.fakes.fixed_rate_repository import InMemoryFixedRateRepository
 
 
 class Environment:

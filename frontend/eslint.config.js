@@ -18,6 +18,51 @@ export default tseslint.config(
     },
   },
   {
+    files: ["src/{api,hooks,lib,types,ui}/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "^(?:@/|(?:\\.\\.?/)+)(?:app|features)(?:/|$)",
+              message: "Общие слои не зависят от приложения и фич.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/types/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "ImportDeclaration[importKind!='type']",
+          message: "В types разрешён только import type.",
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/features/*/services/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex:
+                "^(?:react(?:-dom)?|@tanstack/react-query|(?:@/|(?:\\.\\.?/)+)(?:(?:features/)?[^/]+/)?(?:app|hooks|ui))(?:/|$)",
+              message: "Сервис не зависит от React, кэша запросов и экранов.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["*.config.{js,ts}"],
     languageOptions: { globals: { ...globals.node } },
   },

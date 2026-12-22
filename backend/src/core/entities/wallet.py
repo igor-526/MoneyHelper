@@ -1,12 +1,16 @@
 from uuid import UUID
 
-from core.entities.base import Entity, TimestampMixin
+from pydantic import Field
+
+from .base import Entity, TimestampMixin
 
 
 class Wallet(Entity, TimestampMixin):
-    workspace_id: UUID
-    name: str
-    icon: str
-    currency_id: UUID
-    auto_topup_category_id: UUID | None = None
-    workspace_count: int = 1
+    """Кошелёк в одной валюте, подключённый к воркспейсу."""
+
+    workspace_id: UUID = Field(description="Идентификатор текущего воркспейса")
+    name: str = Field(description="Название кошелька")
+    icon: str = Field(description="Имя иконки Lucide в kebab-case")
+    currency_id: UUID = Field(description="Идентификатор валюты кошелька")
+    auto_topup_category_id: UUID | None = Field(default=None, description="Идентификатор категории автопополнения")
+    workspace_count: int = Field(default=1, description="Число воркспейсов, к которым подключён кошелёк")

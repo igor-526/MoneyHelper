@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { ToastApi } from "@/shared/ui/toast/types";
+import type { ToastApi } from "@/types/toast";
 
 export type ToastSpy = { [K in keyof ToastApi]: ReturnType<typeof vi.fn> } & ToastApi;
 
