@@ -25,6 +25,7 @@ def _map_row(row: Row[Any]) -> Category:
         name=row.name,
         icon=row.icon,
         parent_id=row.parent_id,
+        ai_description=row.ai_description,
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
@@ -69,6 +70,7 @@ class CategoryRepository:
                     name=category.name,
                     icon=category.icon,
                     parent_id=category.parent_id,
+                    ai_description=category.ai_description,
                     created_at=category.created_at,
                     updated_at=category.updated_at,
                 )
@@ -112,12 +114,15 @@ class CategoryRepository:
         icon: str,
         now: datetime,
         parent_id: UUID | None = None,
+        ai_description: str | None = None,
     ) -> Category | None:
         try:
             result = await self._session.execute(
                 sa_update(categories)
                 .where(categories.c.id == category_id, categories.c.workspace_id == workspace_id)
-                .values(type=type, name=name, icon=icon, updated_at=now, parent_id=parent_id)
+                .values(
+                    type=type, name=name, icon=icon, updated_at=now, parent_id=parent_id, ai_description=ai_description
+                )
                 .returning(categories)
             )
         except IntegrityError as exc:

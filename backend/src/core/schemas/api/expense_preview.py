@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, field_validator
 
 from core.entities import ExpensePreviewJobError, ExpensePreviewJobStatus
 
@@ -37,6 +37,10 @@ class ExpensePreviewJobState(ExpensePreviewJobCreated):
     wallet_amount: PositiveMoney | None = Field(
         description="Сумма списания в валюте кошелька из запроса, строка-десятичное; null, если не указана"
     )
+    comment: str | None = Field(description="Комментарий для ИИ из запроса; null, если не указан")
+    refine_error_code: ExpensePreviewJobError | None = Field(
+        description="Код ошибки последней доработки; null, если доработка не выполнялась или прошла успешно"
+    )
 
 
 class ExpensePreviewJobRequest(BaseSchema):
@@ -55,6 +59,33 @@ class ExpensePreviewJobRequest(BaseSchema):
         exclude_if=lambda amount: amount is None,
         description="Сумма автопополнения в валюте воркспейса, строка-десятичное; распределяется по расходам",
     )
+    comment: str | None = Field(
+        default=None,
+        max_length=1000,
+        exclude_if=lambda comment: comment is None,
+        description="Пожелание пользователя для ИИ, например «молоко в еду»; пустое значение сохраняется как null",
+    )
+
+    @field_validator("comment")
+    @classmethod
+    def strip_comment(cls, value: str | None) -> str | None:
+        return value.strip() or None if value is not None else None
+
+
+class ExpensePreviewRefine(BaseSchema):
+    """Замечание пользователя для доработки готового результата распознавания."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    comment: str = Field(min_length=1, max_length=1000, description="Что исправить или доработать в результате")
+
+    @field_validator("comment")
+    @classmethod
+    def strip_comment(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("comment не может быть пустым")
+        return stripped
 
 
 class ExpensePreviewInput(ExpensePreviewJobRequest):

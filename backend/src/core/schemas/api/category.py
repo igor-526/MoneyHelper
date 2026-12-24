@@ -19,6 +19,17 @@ class CategoryCreate(BaseSchema):
         default=None, description="Идентификатор родительской категории; без значения — категория верхнего уровня"
     )
 
+    ai_description: str | None = Field(
+        default=None,
+        max_length=500,
+        description="Расширенное описание категории для ИИ-распознавания чеков; пустое значение сохраняется как null",
+    )
+
+    @field_validator("ai_description")
+    @classmethod
+    def strip_ai_description(cls, value: str | None) -> str | None:
+        return value.strip() or None if value is not None else None
+
     @field_validator("name")
     @classmethod
     def strip_name(cls, value: str) -> str:
@@ -51,5 +62,6 @@ class CategoryOut(BaseSchema):
     name: str = Field(description="Название категории")
     icon: str = Field(description="Имя иконки Lucide в kebab-case")
     parent_id: UUID | None = Field(description="Идентификатор родительской категории; null — верхний уровень")
+    ai_description: str | None = Field(description="Расширенное описание категории для ИИ; null, если не задано")
     created_at: datetime = Field(description="Момент создания в UTC")
     updated_at: datetime | None = Field(description="Момент последнего изменения в UTC; null, если не изменялся")

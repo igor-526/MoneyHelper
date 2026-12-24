@@ -43,6 +43,7 @@ from .expense_preview import (
     ExpensePreviewJobRequest,
     ExpensePreviewJobState,
     ExpensePreviewOut,
+    ExpensePreviewRefine,
 )
 from .fields import COMMENT_MAX_LENGTH, MAX_ATTACHED_FILES, OperationIds, TagList, WorkspaceAmount
 from .file import FileAttachmentOut
@@ -89,6 +90,7 @@ __all__ = [
     "ExpensePreviewConfirmBlock",
     "ExpensePreviewConfirmItem",
     "ExpensePreviewInput",
+    "ExpensePreviewRefine",
     "ExpensePreviewItem",
     "ExpensePreviewJobCreated",
     "ExpensePreviewJobRequest",

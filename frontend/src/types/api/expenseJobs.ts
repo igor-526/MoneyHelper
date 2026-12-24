@@ -30,6 +30,7 @@ export interface ExpensePreviewRequest {
   category_ids: string[];
   wallet_amount?: string;
   auto_topup_amount?: string;
+  comment?: string;
 }
 
 export interface ExpenseConfirmationBlock {
@@ -50,6 +51,8 @@ export interface ExpenseJob {
   error_code: string | null;
   wallet_id: string | null;
   wallet_amount: string | null;
+  comment: string | null;
+  refine_error_code: string | null;
   created_at: string;
 }
 

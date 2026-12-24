@@ -92,5 +92,6 @@ class ReceiptPreviewService:
             auto_topup_currency=topup_currency.code if topup_currency is not None else None,
             auto_topup_category_id=data.context.auto_topup_category_id if requested_topup is not None else None,
             blocks=blocks,
+            receipts=receipts,
             warnings=list(dict.fromkeys(warnings)),
         )

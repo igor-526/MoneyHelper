@@ -10,7 +10,9 @@ import {
 import {
   isDefinitiveSubmissionError,
   useExpenseJobResult,
+  useExpenseJobState,
   useExpenseSubmission,
+  useRefineExpenseJob,
 } from "@/features/transactions/hooks/useExpenseJobs";
 import { useToast } from "@/hooks/useToast";
 import { formatAmount } from "@/lib/moneyInput";
@@ -20,6 +22,7 @@ import type { Currency } from "@/types/api/currencies";
 import type {
   ExpenseConfirmationBlock,
   ExpenseDraft,
+  ExpenseJob,
   ExpensePreview,
 } from "@/types/api/expenseJobs";
 import { DayPicker, Icon, MoneyInput } from "@/ui";
@@ -95,14 +98,26 @@ export function AiExpenseReview({
   const { draft, get, update, replace } = useExpenseReviewDraft(jobId);
   const { preview, blocks, saving, submission, completed } = draft;
   const [initialCompletion] = useState(completed);
-  const result = useExpenseJobResult(jobId, !preview && !completed, receivePreview);
+  const [refining, setRefining] = useState(false);
+  const [remark, setRemark] = useState("");
+  const result = useExpenseJobResult(jobId, !preview && !completed && !refining, receivePreview);
+  useExpenseJobState(jobId, refining, receiveJobState);
+  const refine = useRefineExpenseJob(jobId);
   const save = useExpenseSubmission(jobId);
   const toast = useToast();
+  const trimmedRemark = remark.trim();
   const actionLabel = submission && !saving ? "Повторить сохранение" : "Добавить расходы";
 
   useEffect(() => {
     if (completed && completed !== initialCompletion) onSaved();
   }, [completed, initialCompletion, onSaved]);
+
+  function receiveJobState({ status, refine_error_code }: ExpenseJob) {
+    if (status === "queued" || status === "running") return;
+    if (refine_error_code || status === "failed")
+      toast.error("Не удалось доработать результат. Показан предыдущий вариант.");
+    setRefining(false);
+  }
 
   function receivePreview(value: ExpensePreview) {
     const current = get();
@@ -161,6 +176,18 @@ export function AiExpenseReview({
     confirmation.every(Boolean),
   );
 
+  async function sendRemark() {
+    if (!trimmedRemark || refining || refine.isPending || submission) return;
+    try {
+      await refine.mutateAsync(trimmedRemark);
+    } catch {
+      return;
+    }
+    update({ ...draft, preview: undefined, blocks: [] });
+    setRemark("");
+    setRefining(true);
+  }
+
   async function submit() {
     if (saving || (!submission && !valid)) return;
     const snapshot = submission ?? {
@@ -195,7 +222,10 @@ export function AiExpenseReview({
           }
         />
       ) : !preview ? (
-        <Spin />
+        <Flex vertical align="center" gap={8}>
+          <Spin />
+          {refining && <Typography.Text>Дорабатываем результат…</Typography.Text>}
+        </Flex>
       ) : !currency ? (
         <Alert type="error" title="Валюта кошелька недоступна" />
       ) : (
@@ -243,6 +273,32 @@ export function AiExpenseReview({
               type="warning"
               title={`Разница по эквиваленту: ${unitsToAmount(topupDifference, topupCurrency.decimalPlaces)} ${topupCurrency.code}`}
             />
+          )}
+          {!submission && (
+            <Flex vertical gap={8}>
+              <Typography.Text strong>Что исправить?</Typography.Text>
+              <Input.TextArea
+                aria-label="Что исправить"
+                placeholder="Например: молоко отнеси в еду"
+                maxLength={1000}
+                autoSize={{ minRows: 2, maxRows: 5 }}
+                value={remark}
+                disabled={saving || refine.isPending}
+                onChange={(event) => setRemark(event.target.value)}
+              />
+              <Typography.Text type="secondary">
+                Ручные правки ниже будут заменены доработанным результатом.
+              </Typography.Text>
+              <Button
+                block
+                aria-label="Доработать"
+                loading={refine.isPending}
+                disabled={!trimmedRemark || saving}
+                onClick={() => void sendRemark()}
+              >
+                Доработать
+              </Button>
+            </Flex>
           )}
           {submission && !saving && (
             <Alert

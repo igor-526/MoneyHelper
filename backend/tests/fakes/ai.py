@@ -19,7 +19,7 @@ class MockReceiptExtractor:
         self._scenario = scenario
 
     async def extract(
-        self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...]
+        self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...], comment: str | None = None
     ) -> PhotoExtraction:
         if self._scenario == "failure":
             raise ExpensePreviewUnavailableError("Моковый сбой распознавания")
@@ -62,4 +62,20 @@ class MockReceiptExtractor:
                     ],
                 )
             )
+        return PhotoExtraction(receipts=receipts)
+
+    async def refine(
+        self,
+        previous: PhotoExtraction,
+        *,
+        remark: str,
+        categories: tuple[RecognitionCategory, ...],
+        comment: str | None = None,
+    ) -> PhotoExtraction:
+        if self._scenario == "failure":
+            raise ExpensePreviewUnavailableError("Моковый сбой распознавания")
+        receipts = [receipt.model_copy(deep=True) for receipt in previous.receipts]
+        if categories:
+            for position in receipts[0].positions:
+                position.category_id = categories[0].id
         return PhotoExtraction(receipts=receipts)

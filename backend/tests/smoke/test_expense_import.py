@@ -61,6 +61,7 @@ class PreviewJobs:
         self.job_files: dict[UUID, list[UUID]] = {}
         self.results: dict[UUID, ExpensePreviewJobResult] = {}
         self.confirmed: dict[UUID, tuple[UUID, str, list[UUID]]] = {}
+        self.refines: list[tuple[UUID, str]] = []
 
     async def find_existing(self, workspace_id: UUID, user_id: UUID, key: UUID, fingerprint: str) -> UUID | None:
         existing = self.keys.get((workspace_id, user_id, key))
@@ -103,7 +104,16 @@ class PreviewJobs:
             created_at=self.created_at[job_id],
             wallet_id=request.wallet_id,
             wallet_amount=request.wallet_amount,
+            comment=request.comment,
+            refine_error_code=None,
         )
+
+    async def begin_refine(self, workspace_id: UUID, user_id: UUID, job_id: UUID, comment: str, now: datetime) -> None:
+        self.check_owner(workspace_id, user_id, job_id)
+        if job_id not in self.results:
+            raise ConflictError("Результат нельзя доработать")
+        self.refines.append((job_id, comment))
+        del self.results[job_id]
 
     async def read_result(self, workspace_id: UUID, user_id: UUID, job_id: UUID) -> ExpensePreviewOut:
         await self.read_state(workspace_id, user_id, job_id)
@@ -436,3 +446,19 @@ async def test_topup_request_checks_workspace_currency_precision() -> None:
     assert valid.status_code == 202
     job_id = UUID(valid.json()["job_id"])
     assert scenario.jobs.records[job_id].request.auto_topup_amount == Decimal(1000)
+
+
+def test_comment_is_stored_and_refine_requires_ready_result(scenario: Scenario) -> None:
+    client, path = scenario.client, scenario.path
+    request = {**scenario.preview_input(), "comment": "  молоко в еду  "}
+    job_id = UUID(scenario.submit(request).json()["job_id"])
+    status_url = f"{path}/ai/jobs/{job_id}"
+    assert client.get(status_url).json()["comment"] == "молоко в еду"
+    assert client.get(status_url).json()["refine_error_code"] is None
+    refine_url = f"{status_url}/refine"
+    assert client.post(refine_url, json={"comment": "Исправь"}).status_code == 409
+    scenario.result(job_id)
+    assert client.post(refine_url, json={"comment": "   "}).status_code == 400
+    assert client.post(refine_url, json={"comment": "Молоко в еду"}).status_code == 202
+    assert scenario.jobs.refines == [(job_id, "Молоко в еду")]
+    assert client.post(f"{path}/ai/jobs/{uuid4()}/refine", json={"comment": "Исправь"}).status_code == 404

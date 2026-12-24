@@ -12,7 +12,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from core.entities import ExpensePreviewJobError, ExpensePreviewJobStatus, StoredFile
-from core.exceptions import ConflictError, NotFoundError
+from core.exceptions import ConflictError, ExpensePreviewUnavailableError, NotFoundError
 from core.schemas import (
     ExpensePreviewContext,
     ExpensePreviewJobFile,
@@ -220,7 +220,7 @@ async def test_duplicate_delivery_timeout_and_recovery(engine: AsyncEngine, monk
         calls = 0
 
         async def extract(
-            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...]
+            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...], comment: str | None = None
         ) -> PhotoExtraction:
             self.calls += 1
             await asyncio.sleep(0.05)
@@ -236,12 +236,10 @@ async def test_duplicate_delivery_timeout_and_recovery(engine: AsyncEngine, monk
         async with sessions.begin() as session:
             repository = ExpensePreviewJobRepository(session)
             assert (await repository.read_result(env.workspace.id, env.user.id, job_id)).blocks
-            assert (
-                await session.scalar(
-                    select(expense_preview_job_inputs.c.job_id).where(expense_preview_job_inputs.c.job_id == job_id)
-                )
-                is None
+            input_rows = select(expense_preview_job_inputs.c.job_id).where(
+                expense_preview_job_inputs.c.job_id == job_id
             )
+            assert await session.scalar(input_rows) == job_id
             assert await repository.start(lost_id, now) is not None
             await repository.recover(now + timedelta(minutes=1), now - timedelta(hours=1))
             state = await repository.read_state(env.workspace.id, env.user.id, lost_id)
@@ -253,6 +251,50 @@ async def test_duplicate_delivery_timeout_and_recovery(engine: AsyncEngine, monk
             state = await ExpensePreviewJobRepository(session).read_state(env.workspace.id, env.user.id, timeout_id)
             assert state.status is ExpensePreviewJobStatus.FAILED
             assert state.error_code is ExpensePreviewJobError.TIMEOUT
+    finally:
+        await _cleanup(sessions, env, [f.id for f in seeded])
+
+
+async def test_refine_overwrites_result_and_keeps_previous_on_failure(engine: AsyncEngine) -> None:
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    storage = InMemoryS3Storage()
+    async with sessions.begin() as session:
+        env = Environment(session)
+        await env.setup()
+        now = datetime.now(UTC)
+        seeded = await _seed_files(session, env.workspace.id, storage=storage)
+        job_id = await _enqueue(env, uuid4(), now, seeded)
+
+    class FailingRefine(MockReceiptExtractor):
+        async def refine(self, *args: object, **kwargs: object) -> PhotoExtraction:
+            raise ExpensePreviewUnavailableError("сбой")
+
+    try:
+        await expense_preview_tasks.run_expense_preview(job_id, MockReceiptExtractor(), storage)
+        async with sessions.begin() as session:
+            repository = ExpensePreviewJobRepository(session)
+            first = await repository.read_result(env.workspace.id, env.user.id, job_id)
+            await repository.begin_refine(env.workspace.id, env.user.id, job_id, "Всё в еду", now)
+            state = await repository.read_state(env.workspace.id, env.user.id, job_id)
+            assert state.status is ExpensePreviewJobStatus.QUEUED
+            with pytest.raises(ConflictError):
+                await repository.begin_refine(env.workspace.id, env.user.id, job_id, "Ещё", now)
+        await expense_preview_tasks.run_expense_preview(job_id, FailingRefine(), storage)
+        async with sessions.begin() as session:
+            repository = ExpensePreviewJobRepository(session)
+            state = await repository.read_state(env.workspace.id, env.user.id, job_id)
+            assert state.status is ExpensePreviewJobStatus.SUCCEEDED
+            assert state.refine_error_code is ExpensePreviewJobError.UNAVAILABLE
+            assert await repository.read_result(env.workspace.id, env.user.id, job_id) == first
+            await repository.begin_refine(env.workspace.id, env.user.id, job_id, "Повтор", now)
+        await expense_preview_tasks.run_expense_preview(job_id, MockReceiptExtractor(), storage)
+        async with sessions.begin() as session:
+            repository = ExpensePreviewJobRepository(session)
+            state = await repository.read_state(env.workspace.id, env.user.id, job_id)
+            assert state.status is ExpensePreviewJobStatus.SUCCEEDED
+            assert state.refine_error_code is None
+            refined = await repository.read_result(env.workspace.id, env.user.id, job_id)
+            assert {item.category_id for block in refined.blocks for item in block.items} == {env.expense.id}
     finally:
         await _cleanup(sessions, env, [f.id for f in seeded])
 
@@ -303,7 +345,7 @@ async def test_celery_runs_at_most_three_jobs(engine: AsyncEngine, monkeypatch: 
 
     class BlockingRecognizer(MockReceiptExtractor):
         async def extract(
-            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...]
+            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...], comment: str | None = None
         ) -> PhotoExtraction:
             await asyncio.to_thread(release.wait)
             return await super().extract(image, categories=categories)
@@ -372,7 +414,7 @@ async def test_removed_job_drops_late_result_and_skips_remaining_photos(
         calls = 0
 
         async def extract(
-            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...]
+            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...], comment: str | None = None
         ) -> PhotoExtraction:
             self.calls += 1
             async with sessions.begin() as session:

@@ -19,7 +19,7 @@ export interface CategoryFormProps {
   category?: Category;
 }
 
-const KNOWN_FIELDS = ["type", "name", "icon", "parent_id"] as const;
+const KNOWN_FIELDS = ["type", "name", "icon", "parent_id", "ai_description"] as const;
 const NAME_CONFLICT_MESSAGE = "Категория с таким названием уже существует в этом типе";
 const DUPLICATE_CATEGORY_DETAIL =
   "Категория с таким названием уже существует среди категорий этого типа";
@@ -49,6 +49,7 @@ export function CategoryForm({ open, onClose, defaultType, category }: CategoryF
         name: category.name,
         icon: category.icon,
         parent_id: category.parent_id ?? undefined,
+        ai_description: category.ai_description ?? undefined,
       });
     } else {
       form.setFieldsValue({
@@ -56,16 +57,18 @@ export function CategoryForm({ open, onClose, defaultType, category }: CategoryF
         name: "",
         icon: undefined,
         parent_id: undefined,
+        ai_description: undefined,
       });
     }
   }, [open, category, defaultType, form]);
 
   const handleSubmit = (values: CategoryFormValues) => {
-    const { parent_id, ...categoryValues } = values;
+    const { parent_id, ai_description, ...categoryValues } = values;
+    const withDescription = { ...categoryValues, ai_description: ai_description?.trim() || null };
     const payload =
       parent_id || category?.parent_id
-        ? { ...categoryValues, parent_id: parent_id || null }
-        : categoryValues;
+        ? { ...withDescription, parent_id: parent_id || null }
+        : withDescription;
     const onError = (submitError: unknown) => {
       const apiError = toApiError(submitError);
 
@@ -130,6 +133,15 @@ export function CategoryForm({ open, onClose, defaultType, category }: CategoryF
         {/* `value`/`onChange` — заглушка для типов; Form.Item подставляет настоящие через cloneElement. */}
         <IconPicker value={undefined} onChange={() => {}} />
       </Form.Item>
+      {type === "expense" && (
+        <Form.Item
+          name="ai_description"
+          label="Описание для ИИ"
+          extra="Подсказка для распознавания чеков, например «молоко, сыр, мясо»."
+        >
+          <Input.TextArea maxLength={500} showCount autoSize={{ minRows: 2, maxRows: 5 }} />
+        </Form.Item>
+      )}
       <Form.Item style={{ marginBottom: 0 }}>
         <Button type="primary" htmlType="submit" block loading={mutation.isPending}>
           {category ? "Сохранить" : "Создать"}

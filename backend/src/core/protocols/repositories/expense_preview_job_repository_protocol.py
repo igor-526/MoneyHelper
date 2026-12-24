@@ -31,6 +31,10 @@ class ExpensePreviewJobRepositoryProtocol(Protocol):
 
     async def remove(self, workspace_id: UUID, user_id: UUID, job_id: UUID) -> None: ...
 
+    async def begin_refine(
+        self, workspace_id: UUID, user_id: UUID, job_id: UUID, comment: str, now: datetime
+    ) -> None: ...
+
 
 class ExpensePreviewConfirmationRepositoryProtocol(Protocol):
     async def lock_wallet_settings(

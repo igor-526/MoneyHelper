@@ -22,6 +22,7 @@ export interface ExpenseDraftState {
   pendingPhotos?: { key: string; name: string }[];
   walletAmount: string;
   autoTopupAmount: string;
+  comment?: string;
   upload?: { key: string; body: ExpensePreviewRequest };
   uploading?: boolean;
   completed?: string;

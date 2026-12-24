@@ -106,9 +106,28 @@ describe("CategoryForm", () => {
     expect(api.requests.findLast((request) => request.method !== "GET")).toMatchObject({
       method: "POST",
       path: `/api/workspaces/${TEST_WORKSPACE_ID}/categories`,
-      body: { type: "expense", name: "Транспорт", icon: "coins" },
+      body: { type: "expense", name: "Транспорт", icon: "coins", ai_description: null },
     });
     expect(await screen.findByText("Категория создана")).toBeInTheDocument();
+  });
+
+  it("описание для ИИ доступно у расходов и отправляется без лишних пробелов", async () => {
+    const { api, wrapper } = setup(() => ({ ...CATEGORY, type: "expense" }));
+    render(<CategoryForm open onClose={vi.fn()} />, { wrapper });
+
+    expect(screen.queryByLabelText("Описание для ИИ")).not.toBeInTheDocument();
+    await selectType("Расход");
+    await userEvent.type(screen.getByLabelText("Название"), "Еда");
+    await userEvent.type(screen.getByLabelText("Описание для ИИ"), "  молоко, сыр  ");
+    await selectIcon("coins");
+    await userEvent.click(screen.getByRole("button", { name: "Создать" }));
+
+    await waitFor(() =>
+      expect(api.requests.findLast((request) => request.method !== "GET")).toMatchObject({
+        method: "POST",
+        body: { type: "expense", name: "Еда", ai_description: "молоко, сыр" },
+      }),
+    );
   });
 
   it("предзаполняет type из defaultType при создании", async () => {
@@ -136,7 +155,7 @@ describe("CategoryForm", () => {
     expect(api.requests.findLast((request) => request.method !== "GET")).toMatchObject({
       method: "PUT",
       path: `/api/workspaces/${TEST_WORKSPACE_ID}/categories/5`,
-      body: { type: "income", name: "Обновлённая", icon: "banknote" },
+      body: { type: "income", name: "Обновлённая", icon: "banknote", ai_description: null },
     });
     expect(await screen.findByText("Категория обновлена")).toBeInTheDocument();
   });

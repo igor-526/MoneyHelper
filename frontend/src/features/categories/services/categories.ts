@@ -9,6 +9,7 @@ const categorySchema = z.object({
   type: z.enum(["income", "expense"]),
   icon: z.string(),
   parent_id: idSchema.nullable(),
+  ai_description: z.string().nullable().default(null),
   created_at: dateTimeSchema,
   updated_at: dateTimeSchema.nullable(),
 }) satisfies z.ZodType<Category>;

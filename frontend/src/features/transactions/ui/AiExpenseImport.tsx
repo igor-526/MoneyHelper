@@ -1,4 +1,4 @@
-import { Button, Flex, Form, Select } from "antd";
+import { Button, Flex, Form, Input, Select } from "antd";
 import { useEffect, useState } from "react";
 import { ExpenseDialog } from "./ExpenseDialog";
 import { ReceiptPhotos } from "./ReceiptPhotos";
@@ -44,6 +44,7 @@ export function AiExpenseImport({
     pendingPhotos = [],
     walletAmount,
     autoTopupAmount,
+    comment = "",
     upload,
     uploading,
     completed,
@@ -133,6 +134,7 @@ export function AiExpenseImport({
           file_ids: photos.map((photo) => photo.id),
           wallet_amount: walletAmount || undefined,
           ...(autoTopupAmount ? { auto_topup_amount: autoTopupAmount } : {}),
+          ...(comment.trim() ? { comment: comment.trim() } : {}),
         },
       };
       const prepared = { ...pending, upload: snapshot };
@@ -212,6 +214,16 @@ export function AiExpenseImport({
               value={categoryIds}
               options={categoryOptions(categories)}
               onChange={(categoryIds) => changeInput({ categoryIds })}
+            />
+          </Form.Item>
+          <Form.Item label="Комментарий для ИИ" extra="Например: «молоко в еду».">
+            <Input.TextArea
+              aria-label="Комментарий для ИИ"
+              maxLength={1000}
+              showCount
+              autoSize={{ minRows: 2, maxRows: 5 }}
+              value={comment}
+              onChange={(event) => changeInput({ comment: event.target.value })}
             />
           </Form.Item>
           <ReceiptPhotos

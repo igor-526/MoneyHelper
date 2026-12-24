@@ -454,3 +454,18 @@ class TestWorkspaceIsolation:
         response = client_b.get(categories_url(workspace_a))
 
         assert response.status_code == 404
+
+
+async def test_ai_description_is_saved_trimmed_limited_and_cleared() -> None:
+    client, workspace_id = make_client()
+    url = categories_url(workspace_id)
+    payload = {**category_payload(type="expense", name="Еда"), "ai_description": "  Молоко, сыр  "}
+
+    created = client.post(url, json=payload).json()
+    assert created["ai_description"] == "Молоко, сыр"
+    assert client.get(f"{url}/{created['id']}").json()["ai_description"] == "Молоко, сыр"
+    assert client.post(url, json={**payload, "name": "Другая", "ai_description": "я" * 501}).status_code == 400
+
+    updated = client.put(f"{url}/{created['id']}", json={**payload, "ai_description": "  "}).json()
+    assert updated["ai_description"] is None
+    assert client.post(url, json=category_payload(name="Без описания")).json()["ai_description"] is None

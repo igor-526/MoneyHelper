@@ -5,12 +5,15 @@ import {
   getAiExpenseCapability,
   getExpenseJobs,
   createExpenseJob,
+  getExpenseJob,
   getExpenseJobResult,
+  refineExpenseJob,
   deleteExpenseJob,
   expenseSubmission,
 } from "@/features/transactions/services/expenseJobs";
 import { useCurrentWorkspaceId } from "@/features/workspaces/hooks/WorkspaceContext";
 import type {
+  ExpenseJob,
   ExpensePreview,
   ExpensePreviewRequest,
   ExpenseSubmission,
@@ -85,6 +88,38 @@ export function useExpenseJobResult(
     retry: false,
     refetchOnReconnect: false,
     meta: { silent: true },
+  });
+}
+
+export function useRefineExpenseJob(jobId: string) {
+  const workspaceId = useCurrentWorkspaceId();
+  const api = useApiClient();
+  return useMutation({
+    gcTime: 0,
+    mutationFn: (comment: string) => refineExpenseJob(api, workspaceId, jobId, comment),
+  });
+}
+
+export function useExpenseJobState(
+  jobId: string,
+  enabled: boolean,
+  receive: (job: ExpenseJob) => void,
+) {
+  const workspaceId = useCurrentWorkspaceId();
+  const api = useApiClient();
+  return useQuery({
+    queryKey: ["ai-expense-job-state", workspaceId, jobId],
+    queryFn: async ({ signal }) => {
+      const job = await getExpenseJob(api, workspaceId, jobId, signal);
+      if (!signal.aborted) receive(job);
+      return job;
+    },
+    enabled,
+    gcTime: 0,
+    retry: false,
+    meta: { silent: true },
+    refetchInterval: POLL_INTERVAL_MS,
+    refetchIntervalInBackground: true,
   });
 }
 

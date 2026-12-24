@@ -10,6 +10,7 @@ from core.schemas.api import (
     ExpensePreviewJobCreated,
     ExpensePreviewJobState,
     ExpensePreviewOut,
+    ExpensePreviewRefine,
     Page,
     PageParams,
 )
@@ -71,6 +72,18 @@ async def expense_preview_result(
 ) -> ExpensePreviewOut:
     response.headers["Cache-Control"] = "no-store"
     return await jobs.read_result(workspace_id, user_id, job_id)
+
+
+@router.post("/jobs/{job_id}/refine", status_code=202, dependencies=[Depends(require_expense_preview_enabled)])
+async def expense_preview_refine(
+    workspace_id: UUID,
+    job_id: UUID,
+    body: ExpensePreviewRefine,
+    user_id: CurrentUserIdDep,
+    jobs: ExpensePreviewJobServiceDep,
+) -> ExpensePreviewJobCreated:
+    await jobs.refine(workspace_id, user_id, job_id, body.comment)
+    return ExpensePreviewJobCreated(job_id=job_id)
 
 
 @router.delete("/jobs/{job_id}", status_code=204)

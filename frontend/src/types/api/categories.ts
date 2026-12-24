@@ -7,6 +7,7 @@ export interface Category {
   name: string;
   icon: string;
   parent_id?: string | null;
+  ai_description?: string | null;
   created_at: string;
   updated_at: string | null;
 }
@@ -17,4 +18,5 @@ export interface CategoryFormValues {
   name: string;
   icon: string;
   parent_id?: string | null;
+  ai_description?: string | null;
 }

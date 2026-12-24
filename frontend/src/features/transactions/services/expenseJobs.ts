@@ -13,6 +13,7 @@ import type {
   ExpensePreview,
   ExpensePreviewRequest,
   ExpenseSubmission,
+  ExpenseJob,
   ExpenseJobPage,
 } from "@/types/api/expenseJobs";
 
@@ -23,15 +24,16 @@ const createdSchema = z.object({ job_id: idSchema }) satisfies z.ZodType<{ job_i
 const submissionSchema = z.object({ ids: z.array(idSchema) }) satisfies z.ZodType<{
   ids: string[];
 }>;
-const jobPageSchema = pageSchema(
-  createdSchema.extend({
-    status: z.enum(["queued", "running", "succeeded", "failed"]),
-    error_code: z.enum(["timeout", "unavailable", "interrupted"]).nullable().default(null),
-    wallet_id: idSchema.nullable(),
-    wallet_amount: moneySchema.nullable(),
-    created_at: dateTimeSchema,
-  }),
-) satisfies z.ZodType<ExpenseJobPage>;
+const jobSchema = createdSchema.extend({
+  status: z.enum(["queued", "running", "succeeded", "failed"]),
+  error_code: z.enum(["timeout", "unavailable", "interrupted"]).nullable().default(null),
+  wallet_id: idSchema.nullable(),
+  wallet_amount: moneySchema.nullable(),
+  comment: z.string().nullable().default(null),
+  refine_error_code: z.enum(["timeout", "unavailable", "interrupted"]).nullable().default(null),
+  created_at: dateTimeSchema,
+}) satisfies z.ZodType<ExpenseJob>;
+const jobPageSchema = pageSchema(jobSchema) satisfies z.ZodType<ExpenseJobPage>;
 
 const draftSchema = z.object({
   category_id: idSchema,
@@ -127,6 +129,30 @@ export async function getExpenseJobResult(
     await api.get(`${jobBase(workspaceId)}/jobs/${jobId}/result`, {
       signal,
     }),
+  );
+}
+
+export async function getExpenseJob(
+  api: ApiClient,
+  workspaceId: string,
+  jobId: string,
+  signal: AbortSignal,
+) {
+  return parseResponse(
+    jobSchema,
+    await api.get(`${jobBase(workspaceId)}/jobs/${jobId}`, { signal }),
+  );
+}
+
+export async function refineExpenseJob(
+  api: ApiClient,
+  workspaceId: string,
+  jobId: string,
+  comment: string,
+) {
+  return parseResponse(
+    createdSchema,
+    await api.post(`${jobBase(workspaceId)}/jobs/${jobId}/refine`, { comment }),
   );
 }
 

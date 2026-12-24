@@ -102,5 +102,8 @@ class ExpensePreviewJobService:
     ) -> tuple[list[ExpensePreviewJobState], int]:
         return await self._jobs.list_jobs(workspace_id, user_id, limit, offset)
 
+    async def refine(self, workspace_id: UUID, user_id: UUID, job_id: UUID, comment: str) -> None:
+        await self._jobs.begin_refine(workspace_id, user_id, job_id, comment, datetime.now(UTC))
+
     async def remove(self, workspace_id: UUID, user_id: UUID, job_id: UUID) -> None:
         await self._jobs.remove(workspace_id, user_id, job_id)

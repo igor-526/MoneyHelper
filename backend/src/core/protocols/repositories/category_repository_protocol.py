@@ -42,6 +42,7 @@ class CategoryRepositoryProtocol(CategoryTreeLockerProtocol, Protocol):
         icon: str,
         now: datetime,
         parent_id: UUID | None = None,
+        ai_description: str | None = None,
     ) -> Category | None: ...
 
     async def delete(self, category_id: UUID, workspace_id: UUID) -> bool: ...

@@ -18,7 +18,14 @@ class CategoryService:
         self._icons = icons
 
     async def create_category(
-        self, workspace_id: UUID, *, type: CategoryType, name: str, icon: str, parent_id: UUID | None = None
+        self,
+        workspace_id: UUID,
+        *,
+        type: CategoryType,
+        name: str,
+        icon: str,
+        parent_id: UUID | None = None,
+        ai_description: str | None = None,
     ) -> Category:
         await self._ensure_icon_exists(icon)
         await self._categories.lock_tree(workspace_id)
@@ -29,6 +36,7 @@ class CategoryService:
             name=name,
             icon=icon,
             parent_id=parent_id,
+            ai_description=ai_description,
         )
         return await self._categories.add(category)
 
@@ -54,6 +62,7 @@ class CategoryService:
         name: str,
         icon: str,
         parent_id: UUID | None = None,
+        ai_description: str | None = None,
     ) -> Category:
         await self._ensure_icon_exists(icon)
         await self._categories.lock_tree(workspace_id)
@@ -75,7 +84,14 @@ class CategoryService:
                 break
             parent = await self._categories.get_by_id(parent.parent_id, workspace_id)
         category = await self._categories.update(
-            category_id, workspace_id, type=type, name=name, icon=icon, now=datetime.now(UTC), parent_id=parent_id
+            category_id,
+            workspace_id,
+            type=type,
+            name=name,
+            icon=icon,
+            now=datetime.now(UTC),
+            parent_id=parent_id,
+            ai_description=ai_description,
         )
         if category is None:
             raise NotFoundError(NOT_FOUND_MESSAGE)

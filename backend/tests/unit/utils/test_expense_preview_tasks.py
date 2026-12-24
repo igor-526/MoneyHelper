@@ -60,7 +60,7 @@ async def test_each_photo_is_processed_once_and_positions_are_grouped() -> None:
             self.calls = []
 
         async def extract(
-            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...]
+            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...], comment: str | None = None
         ) -> PhotoExtraction:
             self.calls.append(image.data)
             return await super().extract(image, categories=categories)
@@ -80,7 +80,7 @@ async def test_each_photo_is_processed_once_and_positions_are_grouped() -> None:
 async def test_one_category_is_assigned_without_classification_and_date_may_be_missing() -> None:
     class AssureNoClassification(MockReceiptExtractor):
         async def extract(
-            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...]
+            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...], comment: str | None = None
         ) -> PhotoExtraction:
             assert categories == ()
             return await super().extract(image, categories=categories)
@@ -106,9 +106,9 @@ async def test_mixed_currencies_on_one_photo_need_manual_amounts() -> None:
 
 
 async def test_rounding_remainder_is_distributed_across_blocks_and_preserves_total() -> None:
-    class TwoReceipts:
+    class TwoReceipts(MockReceiptExtractor):
         async def extract(
-            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...]
+            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...], comment: str | None = None
         ) -> PhotoExtraction:
             return PhotoExtraction(
                 receipts=[
@@ -152,7 +152,7 @@ async def test_different_wallet_currency_requires_input_without_disclosed_charge
 async def test_matching_wallet_currency_keeps_source_amounts_and_warns_about_mismatch() -> None:
     class WrongTotal(MockReceiptExtractor):
         async def extract(
-            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...]
+            self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...], comment: str | None = None
         ) -> PhotoExtraction:
             extraction = await super().extract(image, categories=categories)
             extraction.receipts[0].total += Decimal(1000)
@@ -225,3 +225,36 @@ async def test_recognize_preview_propagates_s3_read_error() -> None:
     )
     with pytest.raises(StorageOperationError):
         await recognize_preview(data, MockReceiptExtractor(), storage)
+
+
+async def test_refine_uses_previous_receipts_without_reading_photos() -> None:
+    data, storage = job(None)
+    first = await recognize_preview(data, MockReceiptExtractor(), storage)
+    assert first is not None
+    calls: list[tuple[str, str | None]] = []
+
+    class RefineRecorder(MockReceiptExtractor):
+        async def refine(
+            self,
+            previous: PhotoExtraction,
+            *,
+            remark: str,
+            categories: tuple[RecognitionCategory, ...],
+            comment: str | None = None,
+        ) -> PhotoExtraction:
+            calls.append((remark, comment))
+            return await super().refine(previous, remark=remark, categories=categories, comment=comment)
+
+    storage.get_calls.clear()
+    refined_data = data.model_copy(
+        update={
+            "previous": PhotoExtraction(receipts=first.receipts),
+            "refine_comment": "Всё в напитки",
+            "request": data.request.model_copy(update={"comment": "чай в напитки"}),
+        }
+    )
+    refined = await recognize_preview(refined_data, RefineRecorder(), storage)
+    assert refined is not None
+    assert storage.get_calls == []
+    assert calls == [("Всё в напитки", "чай в напитки")]
+    assert {item.category_id for block in refined.blocks for item in block.items} == {FOOD.id}

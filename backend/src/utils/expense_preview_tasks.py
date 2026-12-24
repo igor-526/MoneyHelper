@@ -9,8 +9,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 from core.entities import ExpensePreviewJobError
 from core.exceptions import ExpensePreviewTimeoutError
 from core.protocols.utils import ReceiptExtractorProtocol, S3ObjectReaderProtocol
-from core.schemas import ExpensePreviewJobInput, PhotoExtraction, RecognitionImage
-from core.schemas.api import ExpensePreviewOut
+from core.schemas import ExpensePreviewJobInput, ExpensePreviewJobResult, PhotoExtraction, RecognitionImage
 from depends.repositories import get_expense_preview_job_repository
 from depends.services import get_receipt_preview_service
 from depends.utils import get_receipt_extractor, get_s3_storage
@@ -43,8 +42,15 @@ async def recognize_preview(
     storage: S3ObjectReaderProtocol,
     *,
     job_id: UUID | None = None,
-) -> ExpensePreviewOut | None:
+) -> ExpensePreviewJobResult | None:
     categories = data.context.categories if len(data.context.categories) > 1 else ()
+    comment = data.request.comment
+    if data.previous is not None and data.refine_comment is not None:
+        async with asyncio.timeout(settings.ai_expense_timeout):
+            response = await recognizer.refine(
+                data.previous, remark=data.refine_comment, categories=categories, comment=comment
+            )
+        return get_receipt_preview_service().build(data, PhotoExtraction.model_validate(response).receipts)
     receipts = []
     for file_ref in data.files:
         if job_id is not None:
@@ -55,7 +61,7 @@ async def recognize_preview(
         image = RecognitionImage(media_type=file_ref.content_type, data=raw)
         try:
             async with asyncio.timeout(settings.ai_expense_timeout):
-                response = await recognizer.extract(image, categories=categories)
+                response = await recognizer.extract(image, categories=categories, comment=comment)
         finally:
             del raw
             del image

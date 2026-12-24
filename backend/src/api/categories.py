@@ -17,7 +17,12 @@ async def create_category(
     category_service: CategoryServiceDep,
 ) -> CategoryOut:
     category = await category_service.create_category(
-        workspace_id, type=body.type, name=body.name, icon=body.icon, parent_id=body.parent_id
+        workspace_id,
+        type=body.type,
+        name=body.name,
+        icon=body.icon,
+        parent_id=body.parent_id,
+        ai_description=body.ai_description,
     )
     return CategoryOut.model_validate(category)
 
@@ -57,7 +62,13 @@ async def update_category(
     category_service: CategoryServiceDep,
 ) -> CategoryOut:
     category = await category_service.update_category(
-        category_id, workspace_id, type=body.type, name=body.name, icon=body.icon, parent_id=body.parent_id
+        category_id,
+        workspace_id,
+        type=body.type,
+        name=body.name,
+        icon=body.icon,
+        parent_id=body.parent_id,
+        ai_description=body.ai_description,
     )
     return CategoryOut.model_validate(category)
 

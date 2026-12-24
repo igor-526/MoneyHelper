@@ -22,6 +22,7 @@ categories = Table(
     Column("name", String(100), nullable=False),
     Column("icon", String(50), nullable=False),
     Column("parent_id", UUID(as_uuid=True), nullable=True),
+    Column("ai_description", String(500), nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=True),
     CheckConstraint("type IN ('income', 'expense')", name="ck_categories_type_valid"),

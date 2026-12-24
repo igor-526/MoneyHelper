@@ -199,3 +199,34 @@ def test_provider_image_normalization_applies_orientation_and_removes_exif() -> 
     with Image.open(BytesIO(b64decode(encoded.split(",")[1]))) as provider_image:
         assert provider_image.size == (60, 120)
         assert not provider_image.getexif()
+
+
+async def test_description_and_comment_reach_prompt_and_refine_sends_no_image(
+    options: OpenAIReceiptOptions, image: RecognitionImage
+) -> None:
+    categories = (
+        RecognitionCategory(id=uuid4(), path="Еда", description="Молоко, сыр"),
+        RecognitionCategory(id=uuid4(), path="Напитки"),
+    )
+    payloads = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        payloads.append(json.loads(request.content))
+        position = {**_receipt()["positions"][0], "category_id": str(categories[0].id)}
+        return _completion({"receipts": [{**_receipt(), "positions": [position]}]})
+
+    extractor = OpenAIReceiptExtractor(options, httpx.MockTransport(respond))
+    first = await extractor.extract(image, categories=categories, comment="молоко в еду")
+    await extractor.refine(first, remark="Объедини позиции", categories=categories, comment="молоко в еду")
+
+    context = json.loads(payloads[0]["messages"][1]["content"][0]["text"])
+    assert context["user_comment"] == "молоко в еду"
+    assert context["allowed_categories"][0]["description"] == "Молоко, сыр"
+    assert "description" not in context["allowed_categories"][1]
+    refine_content = payloads[1]["messages"][1]["content"]
+    assert [part["type"] for part in refine_content] == ["text"]
+    refine_context = json.loads(refine_content[0]["text"])
+    assert refine_context["user_remark"] == "Объедини позиции"
+    assert refine_context["user_comment"] == "молоко в еду"
+    assert refine_context["previous_receipts"][0]["total"] == "15000"
+    assert refine_context["allowed_categories"] == context["allowed_categories"]

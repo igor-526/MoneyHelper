@@ -63,7 +63,11 @@ class ExpensePreviewContextService:
             raise ClientError("Допустимы только категории расходов")
         selected = dict.fromkeys(category_ids) if category_ids else categories
         allowed = tuple(
-            RecognitionCategory(id=category_id, path=_category_path(categories[category_id], categories))
+            RecognitionCategory(
+                id=category_id,
+                path=_category_path(categories[category_id], categories),
+                description=categories[category_id].ai_description,
+            )
             for category_id in selected
             if categories[category_id].type is CategoryType.EXPENSE
         )

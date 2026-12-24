@@ -63,13 +63,21 @@ class InMemoryCategoryRepository:
         icon: str,
         now: datetime,
         parent_id: UUID | None = None,
+        ai_description: str | None = None,
     ) -> Category | None:
         category = self._categories.get(category_id)
         if category is None or category.workspace_id != workspace_id:
             return None
         self._check_duplicate(workspace_id, type, name, exclude_id=category_id)
         updated = category.model_copy(
-            update={"type": type, "name": name, "icon": icon, "updated_at": now, "parent_id": parent_id}
+            update={
+                "type": type,
+                "name": name,
+                "icon": icon,
+                "updated_at": now,
+                "parent_id": parent_id,
+                "ai_description": ai_description,
+            }
         )
         self._categories[category_id] = updated
         return updated

@@ -1000,6 +1000,8 @@ function aiJob(status: string) {
     wallet_id: "w1",
     created_at: "2026-03-01T12:00:00Z",
     wallet_amount: "12.00",
+    comment: null,
+    refine_error_code: null,
   };
 }
 
@@ -1038,7 +1040,7 @@ describe("Распознавание расходов", () => {
     await openTab("Расход");
     const form = await openAiForm();
     expect(form.queryByLabelText("Дата")).not.toBeInTheDocument();
-    expect(form.queryByLabelText("Комментарий для ИИ")).not.toBeInTheDocument();
+    expect(form.getByLabelText("Комментарий для ИИ")).toBeInTheDocument();
     await userEvent.click(form.getByRole("combobox", { name: "Кошелёк" }));
     expect(await screen.findByText("Наличные (USD)")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Создать кошелёк" })).not.toBeInTheDocument();
@@ -1334,6 +1336,71 @@ describe("Распознавание расходов", () => {
       },
     });
   });
+
+  it("отправляет комментарий к заданию при распознавании", async () => {
+    const { api, wrapper } = setup(
+      (request) => {
+        if (request.path === AI_CAPABILITY) return { enabled: true };
+        if (request.path === AI_PREVIEW) return { job_id: "job-1" };
+        if (request.path === AI_JOBS) return page([]);
+        return defaultHandler()(request);
+      },
+      "/transactions?tab=expense",
+      true,
+    );
+    render(<TransactionsPage />, { wrapper });
+    const form = await openAiForm();
+    await fillAiForm(form);
+    fireEvent.change(form.getByLabelText("Комментарий для ИИ"), {
+      target: { value: "  молоко в еду  " },
+    });
+    await userEvent.click(form.getByRole("button", { name: "Распознать" }));
+    await waitFor(() => expect(api.requests.some(({ path }) => path === AI_PREVIEW)).toBe(true));
+    expect(api.requests.find(({ path }) => path === AI_PREVIEW)).toMatchObject({
+      body: { comment: "молоко в еду" },
+    });
+  });
+
+  it("дорабатывает готовый результат замечанием и показывает новый результат", async () => {
+    let refined = false;
+    const { api, wrapper } = setup(
+      (request) => {
+        if (request.path === AI_JOBS) return page([aiJob("succeeded")]);
+        if (request.path === AI_JOB) return aiJob("succeeded");
+        if (request.path === AI_RESULT_PATH)
+          return refined
+            ? {
+                ...AI_RESULT,
+                blocks: [{ ...AI_BLOCK, items: [{ ...AI_ROW, comment: "Исправлено" }] }],
+              }
+            : AI_RESULT;
+        if (request.path === `${AI_JOB}/refine`) {
+          refined = true;
+          return { job_id: "job-1" };
+        }
+        return defaultHandler()(request);
+      },
+      "/transactions?tab=expense",
+      true,
+    );
+    render(<TransactionsPage />, { wrapper });
+    const review = await openAiReview();
+    await review.findByText(/Чеки на 300000 VND/);
+    expect(review.getByRole("button", { name: "Доработать" })).toBeDisabled();
+    fireEvent.change(review.getByLabelText("Что исправить"), {
+      target: { value: "  молоко в еду  " },
+    });
+    await userEvent.click(review.getByRole("button", { name: "Доработать" }));
+    await waitFor(() =>
+      expect(api.requests.find(({ path }) => path === `${AI_JOB}/refine`)).toMatchObject({
+        method: "POST",
+        body: { comment: "молоко в еду" },
+      }),
+    );
+    expect(
+      await review.findByDisplayValue("Исправлено", {}, { timeout: 15000 }),
+    ).toBeInTheDocument();
+  }, 30000);
 
   it("сверяет сумму эквивалента и объединяет обе валюты при совпадении категорий", async () => {
     let confirmed = false;
