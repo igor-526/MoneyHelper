@@ -52,6 +52,7 @@ class ExpensePreviewConfirmationService:
                     comment=(item.comment or "").strip() or None,
                     auto_topup_amount=item.auto_topup_amount,
                     file_ids=job_file_ids,
+                    positions=item.positions,
                 )
                 created.append(expense.id)
         await self._jobs.mark_confirmed(job_id, key, digest, created, datetime.now(UTC))

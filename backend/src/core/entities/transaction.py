@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, Field
 
 from .base import Entity, TimestampMixin
+from .expense_position import ExpensePosition
 from .file import FileAttachment
 
 OPERATION_TIMEZONE = ZoneInfo("Asia/Shanghai")
@@ -37,6 +38,7 @@ class Transaction(Entity, TimestampMixin):
     )
     workspace_amount: Decimal | None = Field(default=None, description="Сумма операции в валюте воркспейса")
     files: tuple[FileAttachment, ...] = Field(default=(), description="Прикреплённые файлы")
+    positions: tuple[ExpensePosition, ...] = Field(default=(), description="Позиции расхода в порядке ввода")
 
     def amount_in(self, currency_id: UUID) -> Decimal | None:
         return next((leg.amount for leg in self.legs if leg.currency_id == currency_id), None)

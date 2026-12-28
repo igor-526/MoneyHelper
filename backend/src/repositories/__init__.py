@@ -2,6 +2,7 @@ from .category_repository import CategoryRepository
 from .currency_repository import CurrencyRepository
 from .exchange_rate_repository import ExchangeRateRepository
 from .expense_batch_request_repository import ExpenseBatchRequestRepository
+from .expense_position_repository import ExpensePositionRepository
 from .expense_preview_job_repository import ExpensePreviewJobRepository
 from .file_repository import FileRepository
 from .fixed_rate_repository import FixedRateRepository
@@ -18,6 +19,7 @@ __all__ = [
     "CurrencyRepository",
     "ExchangeRateRepository",
     "ExpenseBatchRequestRepository",
+    "ExpensePositionRepository",
     "ExpensePreviewJobRepository",
     "FileRepository",
     "FixedRateRepository",

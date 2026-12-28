@@ -39,6 +39,7 @@ async def create_transaction(
         tags=body.tags,
         exclude_from_analytics=body.exclude_from_analytics,
         file_ids=body.file_ids,
+        positions=body.positions,
     )
     return TransactionOut.model_validate(transaction)
 
@@ -137,6 +138,7 @@ async def update_transaction(
         tags=body.tags,
         exclude_from_analytics=body.exclude_from_analytics,
         file_ids=body.file_ids,
+        positions=body.positions if "positions" in body.model_fields_set else None,
     )
     return TransactionOut.model_validate(transaction)
 

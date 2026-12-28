@@ -74,7 +74,8 @@ async def test_each_photo_is_processed_once_and_positions_are_grouped() -> None:
     block = preview.blocks[0]
     assert block.receipt_total == 295500
     assert [item.amount for item in block.items] == [Decimal("6.48"), Decimal("2.64")]
-    assert block.items[1].comment == "Зелёный чай — 1; Зелёный чай — 1; Зелёный чай — 1"
+    assert block.items[1].comment is None
+    assert [(row.name, row.quantity) for row in block.items[1].positions] == [("Зелёный чай", Decimal(1))] * 3
 
 
 async def test_one_category_is_assigned_without_classification_and_date_may_be_missing() -> None:
@@ -209,7 +210,10 @@ def test_missing_topup_preserves_serialization_for_existing_idempotency_keys() -
     request = ExpensePreviewJobRequest(wallet_id=UUID(int=3), wallet_amount=Decimal("9.12"))
     item = ExpensePreviewConfirmItem(category_id=FOOD.id, amount=Decimal("9.12"))
     assert request.model_dump_json() == f'{{"wallet_id":"{UUID(int=3)}","category_ids":[],"wallet_amount":"9.12"}}'
-    assert item.model_dump_json() == f'{{"category_id":"{FOOD.id}","amount":"9.12","comment":null}}'
+    legacy = f'{{"category_id":"{FOOD.id}","amount":"9.12","comment":null}}'
+    assert item.model_dump_json() == legacy
+    empty = ExpensePreviewConfirmItem(category_id=FOOD.id, amount=Decimal("9.12"), positions=[])
+    assert empty.model_dump_json() == legacy
 
 
 async def test_recognize_preview_propagates_s3_read_error() -> None:

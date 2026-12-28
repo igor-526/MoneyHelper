@@ -6,15 +6,6 @@ from core.exceptions import ClientError
 from core.protocols.repositories import CurrencyByIdReaderProtocol
 
 
-def _ensure_amount_precision(amount: Decimal, currency: Currency) -> None:
-    exponent = amount.as_tuple().exponent
-    if isinstance(exponent, int) and exponent < 0 and -exponent > currency.decimal_places:
-        raise ClientError(
-            f"Сумма содержит больше {currency.decimal_places} знаков после запятой, "
-            f"допустимых для валюты {currency.code}"
-        )
-
-
 class MoneyValidationService:
     def __init__(self, currencies: CurrencyByIdReaderProtocol) -> None:
         self._currencies = currencies
@@ -25,5 +16,14 @@ class MoneyValidationService:
         currency = await self._currencies.get_by_id(currency_id)
         if currency is None:
             raise ClientError("Неизвестная валюта операции")
-        _ensure_amount_precision(amount, currency)
+        self.validate_amount_precision(amount, currency)
         return currency
+
+    @staticmethod
+    def validate_amount_precision(amount: Decimal, currency: Currency) -> None:
+        exponent = amount.as_tuple().exponent
+        if isinstance(exponent, int) and exponent < 0 and -exponent > currency.decimal_places:
+            raise ClientError(
+                f"Сумма содержит больше {currency.decimal_places} знаков после запятой, "
+                f"допустимых для валюты {currency.code}"
+            )

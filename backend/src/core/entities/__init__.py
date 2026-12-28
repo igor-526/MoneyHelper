@@ -1,6 +1,13 @@
 from .base import Entity, TimestampMixin
 from .category import Category, CategoryType
 from .currency import Currency
+from .expense_position import (
+    EXPENSE_POSITION_NAME_LENGTH,
+    EXPENSE_POSITION_UNIT_LENGTH,
+    MAX_EXPENSE_POSITIONS,
+    ExpensePosition,
+)
+from .expense_position_unit import ExpensePositionUnit, normalize_expense_position_unit
 from .expense_preview_job import ExpensePreviewJobError, ExpensePreviewJobStatus
 from .file import AI_PREVIEW_IMAGE_CONTENT_TYPES, IMAGE_CONTENT_TYPES, FileAttachment, StoredFile
 from .fixed_rate import FixedRate
@@ -24,14 +31,20 @@ __all__ = [
     "CategoryType",
     "Currency",
     "Entity",
+    "EXPENSE_POSITION_NAME_LENGTH",
+    "EXPENSE_POSITION_UNIT_LENGTH",
+    "ExpensePosition",
+    "ExpensePositionUnit",
     "ExpensePreviewJobError",
     "ExpensePreviewJobStatus",
     "FileAttachment",
     "FixedRate",
     "Icon",
     "IMAGE_CONTENT_TYPES",
+    "MAX_EXPENSE_POSITIONS",
     "MAX_FILTER_TAGS",
     "MAX_TAGS_PER_OPERATION",
+    "normalize_expense_position_unit",
     "normalize_tag",
     "OPERATION_TIMEZONE",
     "normalize_tags",

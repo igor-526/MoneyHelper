@@ -73,15 +73,21 @@ export function useExpenseJobResult(
   jobId: string,
   enabled: boolean,
   receive: (result: ExpensePreview) => void,
+  onError: () => void,
 ) {
   const workspaceId = useCurrentWorkspaceId();
   const api = useApiClient();
   return useQuery({
     queryKey: ["ai-expense-job-result", workspaceId, jobId],
     queryFn: async ({ signal }) => {
-      const result = await getExpenseJobResult(api, workspaceId, jobId, signal);
-      if (!signal.aborted) receive(result);
-      return result;
+      try {
+        const result = await getExpenseJobResult(api, workspaceId, jobId, signal);
+        if (!signal.aborted) receive(result);
+        return result;
+      } catch (error) {
+        if (!signal.aborted) onError();
+        throw error;
+      }
     },
     enabled,
     gcTime: 0,
@@ -104,15 +110,21 @@ export function useExpenseJobState(
   jobId: string,
   enabled: boolean,
   receive: (job: ExpenseJob) => void,
+  onError: () => void,
 ) {
   const workspaceId = useCurrentWorkspaceId();
   const api = useApiClient();
   return useQuery({
     queryKey: ["ai-expense-job-state", workspaceId, jobId],
     queryFn: async ({ signal }) => {
-      const job = await getExpenseJob(api, workspaceId, jobId, signal);
-      if (!signal.aborted) receive(job);
-      return job;
+      try {
+        const job = await getExpenseJob(api, workspaceId, jobId, signal);
+        if (!signal.aborted) receive(job);
+        return job;
+      } catch (error) {
+        if (!signal.aborted) onError();
+        throw error;
+      }
     },
     enabled,
     gcTime: 0,

@@ -21,6 +21,7 @@ from core.schemas.api import (
 )
 from core.services import (
     ExpenseEquivalentService,
+    ExpensePositionService,
     ExpensePreviewConfirmationService,
     ExpensePreviewJobService,
     MoneyValidationService,
@@ -42,6 +43,7 @@ from settings import settings
 from tests.api.test_transactions import make_category, make_client, make_environment, transactions_url
 from tests.fakes import (
     FakeS3UrlBuilder,
+    InMemoryExpensePositionRepository,
     InMemoryFileRepository,
     InMemoryTransactionFileRepository,
     InMemoryTransactionRepository,
@@ -267,6 +269,7 @@ async def _make_scenario(*, auto_topup: bool) -> Scenario:
         await wallets.add(wallet.model_copy(update={"auto_topup_category_id": income.id}))
     files = InMemoryFileRepository()
     transaction_files = InMemoryTransactionFileRepository(files)
+    positions = InMemoryExpensePositionRepository(transactions)
     url_builder = FakeS3UrlBuilder()
     client, _ = make_client(
         wallets=wallets,
@@ -275,6 +278,7 @@ async def _make_scenario(*, auto_topup: bool) -> Scenario:
         workspaces=workspaces,
         transactions=transactions,
         files=files,
+        positions=positions,
         transaction_files=transaction_files,
         url_builder=url_builder,
         user_id=user_id,
@@ -293,6 +297,7 @@ async def _make_scenario(*, auto_topup: bool) -> Scenario:
         kinds=OperationKindService(transactions, categories),
         money=MoneyValidationService(currencies),
         files=TransactionFilesService(files, transaction_files, url_builder),
+        positions=ExpensePositionService(positions),
         equivalent=ExpenseEquivalentService(transactions),
     )
     jobs = PreviewJobs(currency.code)
@@ -342,7 +347,11 @@ def test_queue_reads_result_and_confirms_atomically(scenario: Scenario) -> None:
     assert ready.json()["blocks"][0]["occurred_at"] is None
     assert client.get(path).json()["total"] == 0
 
-    item = {"category_id": str(scenario.category), "amount": "12", "comment": "Правка"}
+    positions = [
+        {"name": "Чай", "quantity": "2", "unit": None, "amount": "5"},
+        {"name": "Печенье", "quantity": "0.35", "unit": "кг", "amount": "9"},
+    ]
+    item = {"category_id": str(scenario.category), "amount": "12", "comment": "Правка", "positions": positions}
     block = {"id": "1", "occurred_at": "2026-12-07", "wallet_amount": "12", "items": [item]}
     body = {"blocks": [block]}
     headers = {"Idempotency-Key": str(uuid4())}
@@ -354,6 +363,9 @@ def test_queue_reads_result_and_confirms_atomically(scenario: Scenario) -> None:
     assert saved.json() == retry.json()
     listed = client.get(path).json()
     assert listed["total"] == 1
+    assert [{k: v for k, v in row.items() if k != "id"} for row in listed["items"][0]["positions"]] == positions
+    reordered = {"blocks": [{**block, "items": [{**item, "positions": positions[::-1]}]}]}
+    assert client.post(f"{status_url}/confirm", json=reordered, headers=headers).status_code == 409
     assert [f["id"] for f in listed["items"][0]["files"]] == request["file_ids"]
     assert scenario.jobs.job_files.get(job_id) is None
     assert client.get(f"{path}/ai/jobs").json()["total"] == 0

@@ -3,9 +3,10 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field, field_validator
 
-from core.entities import ExpensePreviewJobError, ExpensePreviewJobStatus
+from core.entities import MAX_EXPENSE_POSITIONS, ExpensePreviewJobError, ExpensePreviewJobStatus
 
 from ..baseschema import BaseSchema, Money, PositiveMoney
+from .expense_position import ExpensePositionCompatibleInput, ExpensePreviewPosition
 
 
 class ExpensePreviewItem(BaseSchema):
@@ -16,7 +17,10 @@ class ExpensePreviewItem(BaseSchema):
     auto_topup_amount: Money | None = Field(
         default=None, description="Доля автопополнения в валюте воркспейса, строка-десятичное"
     )
-    comment: str | None = Field(default=None, description="Комментарий из распознанных позиций чека")
+    comment: str | None = Field(default=None, description="Комментарий, сохранённый в прежних результатах")
+    positions: list[ExpensePreviewPosition] = Field(
+        default_factory=list, description="Распознанные позиции в порядке появления на чеках"
+    )
 
 
 class ExpensePreviewJobCreated(BaseSchema):
@@ -138,6 +142,12 @@ class ExpensePreviewConfirmItem(BaseSchema):
         description="Сумма автопополнения в валюте воркспейса, строка-десятичное",
     )
     comment: str | None = Field(default=None, max_length=1000, description="Комментарий к расходу")
+    positions: list[ExpensePositionCompatibleInput] = Field(
+        default_factory=list,
+        max_length=MAX_EXPENSE_POSITIONS,
+        exclude_if=lambda positions: not positions,
+        description="Проверенные позиции расхода в порядке ввода",
+    )
 
 
 class ExpensePreviewConfirmBlock(BaseSchema):

@@ -32,6 +32,12 @@ from .expense_batch import (
     ExpenseBatchItem,
     ExpenseBatchItemInput,
 )
+from .expense_position import (
+    ExpensePositionCompatibleInput,
+    ExpensePositionInput,
+    ExpensePositionUpdate,
+    ExpensePreviewPosition,
+)
 from .expense_preview import (
     ExpensePreviewBlock,
     ExpensePreviewConfirm,
@@ -85,7 +91,11 @@ __all__ = [
     "ExpenseBatchCreated",
     "ExpenseBatchItem",
     "ExpenseBatchItemInput",
+    "ExpensePositionCompatibleInput",
+    "ExpensePositionInput",
+    "ExpensePositionUpdate",
     "ExpensePreviewBlock",
+    "ExpensePreviewPosition",
     "ExpensePreviewConfirm",
     "ExpensePreviewConfirmBlock",
     "ExpensePreviewConfirmItem",

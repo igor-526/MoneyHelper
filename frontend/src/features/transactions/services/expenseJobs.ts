@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { expensePreviewPositionsSchema } from "./expensePositionSchemas";
 import {
   dateTimeSchema,
   emptySchema,
@@ -40,6 +41,7 @@ const draftSchema = z.object({
   amount: moneySchema,
   auto_topup_amount: moneySchema.nullable().default(null),
   comment: z.string().nullable().default(null),
+  positions: expensePreviewPositionsSchema.default([]),
 });
 const blockSchema = z.object({
   id: idSchema,

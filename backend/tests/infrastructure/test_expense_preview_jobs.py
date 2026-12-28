@@ -294,7 +294,11 @@ async def test_refine_overwrites_result_and_keeps_previous_on_failure(engine: As
             assert state.status is ExpensePreviewJobStatus.SUCCEEDED
             assert state.refine_error_code is None
             refined = await repository.read_result(env.workspace.id, env.user.id, job_id)
-            assert {item.category_id for block in refined.blocks for item in block.items} == {env.expense.id}
+            (block,) = refined.blocks
+            (item,) = block.items
+            assert item.category_id == env.expense.id
+            assert item.comment is None
+            assert [row.name for row in item.positions] == ["Рис с курицей", "Зелёный чай"]
     finally:
         await _cleanup(sessions, env, [f.id for f in seeded])
 

@@ -8,6 +8,7 @@ from repositories import (
     CurrencyRepository,
     ExchangeRateRepository,
     ExpenseBatchRequestRepository,
+    ExpensePositionRepository,
     ExpensePreviewJobRepository,
     FileRepository,
     FixedRateRepository,
@@ -38,6 +39,10 @@ def get_exchange_rate_repository(session: SessionDep) -> ExchangeRateRepository:
 
 def get_expense_batch_request_repository(session: SessionDep) -> ExpenseBatchRequestRepository:
     return ExpenseBatchRequestRepository(session)
+
+
+def get_expense_position_repository(session: SessionDep) -> ExpensePositionRepository:
+    return ExpensePositionRepository(session)
 
 
 def get_expense_preview_job_repository(session: SessionDep) -> ExpensePreviewJobRepository:
@@ -83,6 +88,7 @@ def get_workspace_repository(session: SessionDep) -> WorkspaceRepository:
 CategoryRepositoryDep = Annotated[CategoryRepository, Depends(get_category_repository)]
 CurrencyRepositoryDep = Annotated[CurrencyRepository, Depends(get_currency_repository)]
 ExchangeRateRepositoryDep = Annotated[ExchangeRateRepository, Depends(get_exchange_rate_repository)]
+ExpensePositionRepositoryDep = Annotated[ExpensePositionRepository, Depends(get_expense_position_repository)]
 FileRepositoryDep = Annotated[FileRepository, Depends(get_file_repository)]
 FixedRateRepositoryDep = Annotated[FixedRateRepository, Depends(get_fixed_rate_repository)]
 IconRepositoryDep = Annotated[IconRepository, Depends(get_icon_repository)]

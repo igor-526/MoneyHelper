@@ -67,9 +67,11 @@ class TransactionAnalyticsReaderProtocol(Protocol):
     ) -> list[LegRecord]: ...
 
 
-class TransactionBatchWriterProtocol(Protocol):
+class TransactionLockerProtocol(Protocol):
     async def lock_operations(self, workspace_id: UUID, ids: Sequence[UUID]) -> None: ...
 
+
+class TransactionBatchWriterProtocol(TransactionLockerProtocol, Protocol):
     async def move_operations(
         self, workspace_id: UUID, ids: Sequence[UUID], category_id: UUID, now: datetime
     ) -> None: ...
@@ -139,5 +141,5 @@ class TransactionStoreProtocol(Protocol):
     async def delete(self, transaction_id: UUID, workspace_id: UUID) -> bool: ...
 
 
-class ExpenseStoreProtocol(TransactionStoreProtocol, LinkedTopupReaderProtocol, Protocol):
+class ExpenseStoreProtocol(TransactionStoreProtocol, TransactionLockerProtocol, LinkedTopupReaderProtocol, Protocol):
     pass

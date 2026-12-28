@@ -9,6 +9,7 @@ from depends.auth import get_current_user
 from depends.repositories import (
     get_category_repository,
     get_currency_repository,
+    get_expense_position_repository,
     get_fixed_rate_repository,
     get_icon_repository,
     get_transaction_repository,
@@ -19,6 +20,7 @@ from main import create_app
 from tests.fakes import (
     InMemoryCategoryRepository,
     InMemoryCurrencyRepository,
+    InMemoryExpensePositionRepository,
     InMemoryFixedRateRepository,
     InMemoryIconRepository,
     InMemoryTransactionRepository,
@@ -73,6 +75,7 @@ async def test_multi_workspace_wallet_routes_smoke() -> None:
     app.dependency_overrides[get_workspace_repository] = lambda: workspaces
     app.dependency_overrides[get_wallet_repository] = lambda: wallets
     app.dependency_overrides[get_transaction_repository] = lambda: transactions
+    app.dependency_overrides[get_expense_position_repository] = lambda: InMemoryExpensePositionRepository(transactions)
     app.dependency_overrides[get_fixed_rate_repository] = lambda: fixed_rates
 
     # Без авторизации -> 401

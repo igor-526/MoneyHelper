@@ -41,6 +41,7 @@ const TRANSACTION = {
   tags: [],
   files: [],
   exclude_from_analytics: false,
+  positions: [],
   workspace_amount: null,
   auto_topup_amount: null,
   updated_at: null,

@@ -11,6 +11,7 @@ from .currency_repository_protocol import (
 )
 from .exchange_rate_repository_protocol import ExchangeRateReaderProtocol
 from .expense_batch_request_repository_protocol import ExpenseBatchRequestRepositoryProtocol
+from .expense_position_repository_protocol import ExpensePositionRepositoryProtocol
 from .expense_preview_job_repository_protocol import (
     ExpensePreviewConfirmationRepositoryProtocol,
     ExpensePreviewJobRepositoryProtocol,
@@ -72,6 +73,7 @@ __all__ = [
     "ExchangeRateReaderProtocol",
     "ExpenseBatchRequestRepositoryProtocol",
     "ExpenseEquivalentReaderProtocol",
+    "ExpensePositionRepositoryProtocol",
     "ExpensePreviewConfirmationRepositoryProtocol",
     "ExpensePreviewJobRepositoryProtocol",
     "ExpenseStoreProtocol",

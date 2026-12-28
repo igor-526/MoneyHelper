@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { expensePositionsSchema } from "./expensePositionSchemas";
 import {
   dateTimeSchema,
   emptySchema,
@@ -37,6 +38,7 @@ const operationSchema = z.object({
 });
 const transactionSchema = operationSchema.extend({
   auto_topup_amount: moneySchema.nullable().default(null),
+  positions: expensePositionsSchema,
 }) satisfies z.ZodType<Transaction>;
 const topupSchema = operationSchema.extend({
   linked_expense_id: idSchema.nullable().default(null),

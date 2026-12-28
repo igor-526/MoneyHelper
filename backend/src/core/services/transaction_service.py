@@ -21,8 +21,10 @@ from core.protocols.repositories import (
     WorkspaceCurrencyReaderProtocol,
 )
 from core.schemas import TagFilter
+from core.schemas.api import ExpensePositionCompatibleInput, ExpensePositionInput, ExpensePositionUpdate
 
 from .expense_equivalent_service import ExpenseEquivalentService
+from .expense_position_service import ExpensePositionService
 from .money_validation_service import MoneyValidationService
 from .operation_batch_service import OperationBatchService
 from .operation_kind_service import OperationKindService
@@ -48,6 +50,7 @@ class TransactionService:
         money: MoneyValidationService,
         files: TransactionFilesService,
         equivalent: ExpenseEquivalentService,
+        positions: ExpensePositionService,
     ) -> None:
         self._transactions = transactions
         self._wallets = wallets
@@ -59,6 +62,7 @@ class TransactionService:
         self._files = files
         self._workspaces = workspaces
         self._equivalent = equivalent
+        self._positions = positions
 
     async def create_transaction(
         self,
@@ -73,13 +77,15 @@ class TransactionService:
         auto_topup_amount: Decimal | None = None,
         file_ids: Sequence[UUID] = (),
         tags: Sequence[str] = (),
+        positions: Sequence[ExpensePositionInput | ExpensePositionCompatibleInput] = (),
     ) -> Transaction:
         normalized_tags = parse_operation_tags(tags)
         if auto_topup_amount is not None:
             await self._categories.lock_tree(workspace_id)
-        wallet = await self._validate_transaction_input(
+        wallet, currency = await self._validate_transaction_input(
             workspace_id, wallet_id=wallet_id, category_id=category_id, amount=amount
         )
+        prepared_positions = self._positions.prepare(positions, currency)
         validated_files = await self._files.validate(workspace_id, file_ids)
         topup_legs = await self._auto_topup_legs(wallet, amount, auto_topup_amount)
         now = datetime.now(UTC)
@@ -98,13 +104,15 @@ class TransactionService:
         synced = await self._sync_topup(stored, wallet.auto_topup_category_id, topup_legs, auto_topup_amount, now)
         if validated_files:
             await self._files.replace(synced.id, validated_files)
+        synced = await self._positions.replace(synced, (), prepared_positions)
         return self._files.with_direct_files(synced, validated_files)
 
     async def get_transaction(self, transaction_id: UUID, workspace_id: UUID) -> Transaction:
         transaction = await self._get_expense(transaction_id, workspace_id)
         resolved = await self._with_equivalent(workspace_id, [transaction])
         enriched = await self._files.with_files(resolved)
-        return enriched[0]
+        positioned = await self._positions.with_positions(workspace_id, enriched)
+        return positioned[0]
 
     async def _get_expense(self, transaction_id: UUID, workspace_id: UUID) -> Transaction:
         transaction = await self._kinds.get_of_type(transaction_id, workspace_id, CategoryType.EXPENSE)
@@ -156,7 +164,8 @@ class TransactionService:
             date_to=date_to,
         )
         resolved = await self._with_equivalent(workspace_id, items)
-        return await self._files.with_files(resolved), total
+        enriched = await self._files.with_files(resolved)
+        return await self._positions.with_positions(workspace_id, enriched), total
 
     async def update_transaction(
         self,
@@ -172,14 +181,18 @@ class TransactionService:
         auto_topup_amount: Decimal | None = None,
         file_ids: Sequence[UUID] = (),
         tags: Sequence[str] = (),
+        positions: Sequence[ExpensePositionUpdate] | None = None,
     ) -> Transaction:
         normalized_tags = parse_operation_tags(tags)
         if auto_topup_amount is not None:
             await self._categories.lock_tree(workspace_id)
-        await self._get_expense(transaction_id, workspace_id)
-        wallet = await self._validate_transaction_input(
+        await self._transactions.lock_operations(workspace_id, [transaction_id])
+        current = await self._get_expense(transaction_id, workspace_id)
+        (current,) = await self._positions.with_positions(workspace_id, [current])
+        wallet, currency = await self._validate_transaction_input(
             workspace_id, wallet_id=wallet_id, category_id=category_id, amount=amount
         )
+        prepared_positions = self._positions.prepare_update(current, positions, currency)
         validated_files = await self._files.validate(workspace_id, file_ids)
         topup_legs = await self._auto_topup_legs(wallet, amount, auto_topup_amount)
         now = datetime.now(UTC)
@@ -199,6 +212,10 @@ class TransactionService:
             raise NotFoundError(NOT_FOUND_MESSAGE)
         synced = await self._sync_topup(transaction, wallet.auto_topup_category_id, topup_legs, auto_topup_amount, now)
         await self._files.replace(synced.id, validated_files)
+        if positions is not None:
+            synced = await self._positions.replace(synced, current.positions, prepared_positions)
+        else:
+            synced = synced.model_copy(update={"positions": prepared_positions})
         return self._files.with_direct_files(synced, validated_files)
 
     async def delete_transaction(self, transaction_id: UUID, workspace_id: UUID) -> None:
@@ -282,7 +299,7 @@ class TransactionService:
 
     async def _validate_transaction_input(
         self, workspace_id: UUID, *, wallet_id: UUID, category_id: UUID, amount: Decimal
-    ) -> Wallet:
+    ) -> tuple[Wallet, Currency]:
         wallet = await self._wallets.get_by_id(wallet_id, workspace_id)
         if wallet is None:
             raise NotFoundError(WALLET_NOT_FOUND_MESSAGE)
@@ -291,5 +308,5 @@ class TransactionService:
             raise NotFoundError(CATEGORY_NOT_FOUND_MESSAGE)
         if category.type is not CategoryType.EXPENSE:
             raise ClientError(INCOME_REJECTED_MESSAGE)
-        await self._money.validate_leg_amount(wallet.currency_id, amount)
-        return wallet
+        currency = await self._money.validate_leg_amount(wallet.currency_id, amount)
+        return wallet, currency

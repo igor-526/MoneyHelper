@@ -100,6 +100,7 @@ function operation(
     legs,
     files: [],
     exclude_from_analytics: false,
+    positions: [],
     workspace_amount: null,
     auto_topup_amount: null,
     linked_expense_id: null,
@@ -974,6 +975,14 @@ const AI_ROW = {
   amount: "12.00",
   comment: "Молоко, хлеб",
 };
+const AI_POSITION = {
+  name: "Молоко",
+  quantity: "0.35",
+  unit: "кг",
+  quantity_hint: null,
+  amount: null,
+  source_amount: "75000",
+};
 const AI_BLOCK = {
   id: "block-1",
   occurred_at: "2026-03-01",
@@ -1275,7 +1284,25 @@ describe("Распознавание расходов", () => {
     const { api, wrapper } = setup(
       (request) => {
         if (request.path === AI_JOBS) return page(confirmations > 0 ? [] : [aiJob("succeeded")]);
-        if (request.path === AI_RESULT_PATH) return AI_RESULT;
+        if (request.path === AI_RESULT_PATH)
+          return {
+            ...AI_RESULT,
+            warnings: ["Распознанный итог отличается от печатного"],
+            blocks: [
+              {
+                ...AI_BLOCK,
+                items: [
+                  {
+                    ...AI_ROW,
+                    positions: [
+                      { ...AI_POSITION, quantity: null, unit: null, quantity_hint: "2 × 3" },
+                      { ...AI_POSITION, name: "Хлеб" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          };
         if (request.path === AI_CONFIRM) {
           if (++confirmations === 1)
             return new Promise((_resolve, reject) => {
@@ -1297,15 +1324,22 @@ describe("Распознавание расходов", () => {
       review.getByRole("combobox", { name: "Категория расхода 1" }),
       "Бытовые товары",
     );
-    fireEvent.change(review.getByLabelText("Комментарий операции"), {
-      target: { value: "Молоко" },
-    });
+    await userEvent.click(review.getByRole("button", { name: "Добавить расходы" }));
+    expect(await review.findByText("В чеке «2 × 3»")).toBeInTheDocument();
+    expect(review.getAllByText("Исходная сумма 75000 VND")).toHaveLength(2);
+    expect(review.getAllByLabelText("Сумма позиции (USD)")[0]).toHaveValue("");
+    await userEvent.click(review.getByRole("button", { name: "Удалить позицию 2" }));
+    fireEvent.change(review.getByLabelText("Наименование"), { target: { value: "Кефир" } });
+    fireEvent.change(review.getByLabelText("Количество"), { target: { value: "1,5" } });
+    fireEvent.change(review.getByLabelText("Сумма позиции (USD)"), { target: { value: "18" } });
     fireEvent.change(review.getByLabelText("Сумма (USD)"), { target: { value: "13.25" } });
     expect(review.getByText("Разница со списанием: 1.25 USD")).toBeInTheDocument();
     expect(review.getByRole("button", { name: "Добавить расходы" })).toBeDisabled();
     await userEvent.click(review.getByRole("button", { name: /Close|Закрыть/ }));
     review = await openAiReview();
-    expect(review.getByLabelText("Комментарий операции")).toHaveValue("Молоко");
+    await userEvent.click(review.getByRole("button", { name: "Позиции (1)" }));
+    expect(review.getByLabelText("Наименование")).toHaveValue("Кефир");
+    expect(review.getByLabelText("Количество")).toHaveValue("1.5");
     expect(review.getByLabelText("Сумма (USD)")).toHaveValue("13.25");
     expect(requestsTo(api, AI_RESULT_PATH)).toHaveLength(1);
     fireEvent.change(review.getByLabelText("Сумма (USD)"), { target: { value: "12" } });
@@ -1330,7 +1364,14 @@ describe("Распознавание расходов", () => {
             id: "block-1",
             occurred_at: "2026-03-01",
             wallet_amount: "12.00",
-            items: [{ category_id: "c3", amount: "12", comment: "Молоко" }],
+            items: [
+              {
+                category_id: "c3",
+                amount: "12",
+                comment: null,
+                positions: [{ name: "Кефир", quantity: "1.5", unit: null, amount: "18" }],
+              },
+            ],
           },
         ],
       },
@@ -1371,7 +1412,12 @@ describe("Распознавание расходов", () => {
           return refined
             ? {
                 ...AI_RESULT,
-                blocks: [{ ...AI_BLOCK, items: [{ ...AI_ROW, comment: "Исправлено" }] }],
+                blocks: [
+                  {
+                    ...AI_BLOCK,
+                    items: [{ ...AI_ROW, positions: [{ ...AI_POSITION, name: "Исправлено" }] }],
+                  },
+                ],
               }
             : AI_RESULT;
         if (request.path === `${AI_JOB}/refine`) {
@@ -1397,12 +1443,86 @@ describe("Распознавание расходов", () => {
         body: { comment: "молоко в еду" },
       }),
     );
-    expect(
-      await review.findByDisplayValue("Исправлено", {}, { timeout: 15000 }),
-    ).toBeInTheDocument();
+    await userEvent.click(await review.findByRole("button", { name: "Позиции (1)" }));
+    expect(review.getByLabelText("Наименование")).toHaveValue("Исправлено");
   }, 30000);
 
-  it("сверяет сумму эквивалента и объединяет обе валюты при совпадении категорий", async () => {
+  it("предупреждает о замене правок и возвращает их после ошибки доработки", async () => {
+    const refinePath = `${AI_JOB}/refine`;
+    let rejectStatus: (value: unknown) => void = () => {};
+    const { api, wrapper } = setup((request) => {
+      if (request.path === AI_JOBS) return page([aiJob("succeeded")]);
+      if (request.path === AI_JOB)
+        return new Promise((resolve) => {
+          rejectStatus = resolve;
+        });
+      if (request.path === AI_RESULT_PATH) {
+        return {
+          ...AI_RESULT,
+          blocks: [
+            {
+              ...AI_BLOCK,
+              items: [{ ...AI_ROW, positions: [AI_POSITION] }],
+            },
+          ],
+        };
+      }
+      if (request.path === refinePath) return { job_id: "job-1" };
+      return defaultHandler()(request);
+    }, "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    const review = await openAiReview();
+    await userEvent.click(await review.findByRole("button", { name: "Позиции (1)" }));
+    fireEvent.change(review.getByLabelText("Наименование"), { target: { value: "Кефир" } });
+    fireEvent.change(review.getByLabelText("Сумма позиции (USD)"), { target: { value: "16" } });
+    fireEvent.change(review.getByLabelText("Что исправить"), {
+      target: { value: "Уточни товары" },
+    });
+    await userEvent.click(review.getByRole("button", { name: "Доработать" }));
+    expect(await screen.findByText("Новый результат заменит ручные правки")).toBeInTheDocument();
+    expect(requestsTo(api, refinePath)).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "Отмена" }));
+    expect(review.getByLabelText("Наименование")).toHaveValue("Кефир");
+    await userEvent.click(review.getByRole("button", { name: "Доработать" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Доработать и заменить" }));
+    expect(await review.findByText("Дорабатываем результат…")).toBeInTheDocument();
+    await waitFor(() => expect(requestsTo(api, AI_JOB)).toHaveLength(1));
+    await act(async () =>
+      rejectStatus({ ...aiJob("succeeded"), refine_error_code: "unavailable" }),
+    );
+    expect(
+      await screen.findByText("Не удалось доработать результат. Показан предыдущий вариант."),
+    ).toBeInTheDocument();
+    await userEvent.click(await review.findByRole("button", { name: "Позиции (1)" }));
+    expect(review.getByLabelText("Наименование")).toHaveValue("Кефир");
+    expect(review.getByLabelText("Сумма позиции (USD)")).toHaveValue("16");
+    expect(requestsTo(api, AI_RESULT_PATH)).toHaveLength(1);
+  });
+
+  it("подтверждает расходы по чеку в другой валюте после удаления всех позиций", async () => {
+    const { api, wrapper } = setup((request) => {
+      if (request.path === AI_JOBS) return page([aiJob("succeeded")]);
+      if (request.path === AI_RESULT_PATH)
+        return {
+          ...AI_RESULT,
+          blocks: [{ ...AI_BLOCK, items: [{ ...AI_ROW, positions: [AI_POSITION] }] }],
+        };
+      if (request.path === AI_CONFIRM) return { ids: ["new"] };
+      return defaultHandler()(request);
+    }, "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    const review = await openAiReview();
+    await userEvent.click(await review.findByRole("button", { name: "Позиции (1)" }));
+    await userEvent.click(review.getByRole("button", { name: "Удалить позицию 1" }));
+    await userEvent.click(review.getByRole("button", { name: "Добавить расходы" }));
+    await waitFor(() =>
+      expect(api.requests.find(({ path }) => path === AI_CONFIRM)?.body).toMatchObject({
+        blocks: [{ items: [{ amount: "12", comment: null, positions: [] }] }],
+      }),
+    );
+  });
+
+  it("объединяет суммы и сохраняет порядок позиций при совпадении категорий", async () => {
     let confirmed = false;
     const { api, wrapper } = setup((request) => {
       if (request.path === AI_JOBS) return page(confirmed ? [] : [aiJob("succeeded")]);
@@ -1414,14 +1534,23 @@ describe("Распознавание расходов", () => {
           blocks: [
             {
               ...AI_BLOCK,
+              currency: "USD",
               items: [
-                { ...AI_ROW, amount: "4", auto_topup_amount: "300" },
+                {
+                  ...AI_ROW,
+                  amount: "4",
+                  auto_topup_amount: "300",
+                  positions: [{ ...AI_POSITION, amount: "40", source_amount: "40" }],
+                },
                 {
                   ...AI_ROW,
                   category_id: "c3",
                   amount: "8",
                   auto_topup_amount: "600",
-                  comment: "Мыло",
+                  positions: [
+                    { ...AI_POSITION, name: "Хлеб", amount: "8", source_amount: "8" },
+                    { ...AI_POSITION, name: "Хлеб", amount: "8", source_amount: "8" },
+                  ],
                 },
               ],
             },
@@ -1457,7 +1586,12 @@ describe("Распознавание расходов", () => {
                 category_id: "c3",
                 amount: "12.00",
                 auto_topup_amount: "900.00",
-                comment: "Мыло, Молоко, хлеб",
+                comment: null,
+                positions: [
+                  { name: "Молоко", quantity: "0.35", unit: "кг", amount: "40" },
+                  { name: "Хлеб", quantity: "0.35", unit: "кг", amount: "8" },
+                  { name: "Хлеб", quantity: "0.35", unit: "кг", amount: "8" },
+                ],
               },
             ],
           },

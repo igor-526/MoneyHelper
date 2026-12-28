@@ -9,6 +9,7 @@ from depends.auth import get_current_user
 from depends.repositories import (
     get_category_repository,
     get_currency_repository,
+    get_expense_position_repository,
     get_file_repository,
     get_fixed_rate_repository,
     get_icon_repository,
@@ -24,6 +25,7 @@ from tests.fakes import (
     FakeS3UrlBuilder,
     InMemoryCategoryRepository,
     InMemoryCurrencyRepository,
+    InMemoryExpensePositionRepository,
     InMemoryFileRepository,
     InMemoryFixedRateRepository,
     InMemoryIconRepository,
@@ -44,6 +46,7 @@ def make_client(
     workspaces: InMemoryWorkspaceRepository | None = None,
     files: InMemoryFileRepository | None = None,
     transaction_files: InMemoryTransactionFileRepository | None = None,
+    positions: InMemoryExpensePositionRepository | None = None,
     url_builder: FakeS3UrlBuilder | None = None,
     user_id: UUID | None = None,
     workspace_id: UUID | None = None,
@@ -82,6 +85,8 @@ def make_client(
     app.dependency_overrides[get_workspace_repository] = lambda: workspaces
     app.dependency_overrides[get_file_repository] = lambda: files
     app.dependency_overrides[get_transaction_file_repository] = lambda: transaction_files
+    position_repository = positions if positions is not None else InMemoryExpensePositionRepository(transactions)
+    app.dependency_overrides[get_expense_position_repository] = lambda: position_repository
     app.dependency_overrides[get_s3_url_builder] = lambda: url_builder
     if authenticated:
         app.dependency_overrides[get_current_user] = lambda: user_id
@@ -1083,3 +1088,78 @@ async def test_transactions_bulk_add_tags_endpoint() -> None:
     # Пустой список тегов / чужой ID -> 400 / 404
     assert client.post(f"{path}/bulk/tags", json={"ids": [tx2], "tags": []}).status_code == 400
     assert client.post(f"{path}/bulk/tags", json={"ids": [str(uuid4())], "tags": ["тест"]}).status_code == 404
+
+
+async def test_expense_positions_round_trip_and_update_semantics() -> None:
+    workspace_id = uuid4()
+    wallets, categories, currencies, wallet, category, _ = await make_environment(workspace_id)
+    client, _ = make_client(wallets=wallets, categories=categories, currencies=currencies, workspace_id=workspace_id)
+    path = transactions_url(workspace_id)
+    payload = transaction_payload(wallet_id=wallet.id, category_id=category.id, amount="10")
+    row = {"name": "Чай", "quantity": "0.35", "unit": "кг", "amount": "-0.00"}
+    response = client.post(path, json={**payload, "positions": [row, row]})
+    assert response.status_code == 201
+    saved = response.json()
+    full_path = f"{path}/{saved['id']}"
+    first, second = saved["positions"]
+    assert UUID(first["id"]) != UUID(second["id"])
+    assert first["amount"] == second["amount"] == "0"
+    assert client.get(full_path).json()["positions"] == [first, second]
+    assert client.put(full_path, json=payload).json()["positions"] == [first, second]
+
+    other = client.post(path, json={**payload, "positions": [row]}).json()["positions"][0]
+    assert client.put(full_path, json={**payload, "positions": [other]}).status_code == 400
+    assert client.put(full_path, json={**payload, "positions": [first, first]}).status_code == 400
+
+    yen = await make_currency(currencies, "JPY", decimal_places=0)
+    yen_wallet = await make_wallet(wallets, workspace_id, yen.id)
+    changed_wallet = {**payload, "wallet_id": str(yen_wallet.id)}
+    assert client.put(full_path, json=changed_wallet).status_code == 400
+    repeated = {**second, "amount": "23"}
+    response = client.put(full_path, json={**changed_wallet, "positions": [repeated, first]})
+    assert response.status_code == 200
+    assert response.json()["positions"] == [repeated, first]
+    assert client.put(full_path, json={**changed_wallet, "positions": []}).json()["positions"] == []
+
+
+async def test_expense_positions_reject_invalid_values() -> None:
+    workspace_id = uuid4()
+    wallets, categories, currencies, wallet, category, _ = await make_environment(workspace_id)
+    client, _ = make_client(wallets=wallets, categories=categories, currencies=currencies, workspace_id=workspace_id)
+    path = transactions_url(workspace_id)
+    payload = transaction_payload(wallet_id=wallet.id, category_id=category.id)
+    row = {"name": "Чай", "quantity": "1", "amount": "4"}
+    for field, value in (
+        ("name", "а" * 301),
+        ("unit", "а" * 41),
+        ("quantity", "0"),
+        ("quantity", 2),
+        ("name", " "),
+        ("quantity", "0.000000001"),
+        ("amount", "-1"),
+        ("id", str(uuid4())),
+    ):
+        assert client.post(path, json={**payload, "positions": [{**row, field: value}]}).status_code == 400
+    assert client.post(path, json={**payload, "positions": [{**row, "amount": "1.001"}]}).status_code == 400
+    assert client.post(path, json={**payload, "positions": None}).status_code == 400
+    assert client.post(path, json={**payload, "positions": [row] * 15001}).status_code == 400
+    saved = client.post(path, json=payload).json()
+    assert saved["positions"] == []
+    assert client.put(f"{path}/{saved['id']}", json={**payload, "positions": None}).status_code == 400
+
+
+async def test_expense_position_unit_must_come_from_catalog() -> None:
+    workspace_id = uuid4()
+    wallets, categories, currencies, wallet, category, _ = await make_environment(workspace_id)
+    client, _ = make_client(wallets=wallets, categories=categories, currencies=currencies, workspace_id=workspace_id)
+    path = transactions_url(workspace_id)
+    payload = transaction_payload(wallet_id=wallet.id, category_id=category.id)
+    row = {"name": "Чай", "quantity": "1", "amount": "4"}
+
+    assert client.post(path, json={**payload, "positions": [{**row, "unit": "бобина"}]}).status_code == 400
+    saved = client.post(path, json={**payload, "positions": [{**row, "unit": " Килограмм "}, {**row, "unit": ""}]})
+    assert saved.status_code == 201
+    first, second = saved.json()["positions"]
+    assert (first["unit"], second["unit"]) == ("кг", None)
+    response = client.put(f"{path}/{saved.json()['id']}", json={**payload, "positions": [{**first, "unit": "бобина"}]})
+    assert response.status_code == 400

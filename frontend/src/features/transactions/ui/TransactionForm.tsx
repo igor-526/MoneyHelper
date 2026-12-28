@@ -1,6 +1,7 @@
 import { Button, Checkbox, Drawer, Form, Input, Modal, Select } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useState } from "react";
+import { ExpensePositionsEditor } from "./ExpensePositionsEditor";
 import { useCategories } from "@/features/categories/hooks/useCategories";
 import { CategorySelect } from "@/features/categories/ui/CategorySelect";
 import { useCurrencies } from "@/features/currencies/hooks/useCurrencies";
@@ -14,7 +15,20 @@ import { useWallets } from "@/features/wallets/hooks/useWallets";
 import { useCurrentWorkspace } from "@/features/workspaces/hooks/useCurrentWorkspace";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useToast } from "@/hooks/useToast";
-import { applyFieldErrors, resolveErrorMessage, toApiError } from "@/lib/errors";
+import {
+  applyFieldErrors,
+  resolveErrorMessage,
+  toApiError,
+  VALIDATION_MESSAGE,
+} from "@/lib/errors";
+import {
+  buildPositions,
+  changePositionCurrency,
+  collectPositionErrors,
+  savedPositionToDraft,
+  type PositionDraft,
+  type PositionErrors,
+} from "@/lib/transactions/expensePositions";
 import { formatAmount } from "@/lib/moneyInput";
 import { toOccurredAt } from "@/lib/occurredAt";
 import type { FileAttachment } from "@/types/api/files";
@@ -40,6 +54,8 @@ interface TransactionFormFields {
   tags?: string[];
   exclude_from_analytics?: boolean;
   files?: FileAttachment[];
+  positions?: PositionDraft[];
+  positionErrors?: PositionErrors;
 }
 
 const KNOWN_FIELDS = [
@@ -72,6 +88,7 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
   const mutation = transaction ? updateTransaction : createTransaction;
 
   const walletId = Form.useWatch("wallet_id", form);
+  const positionErrors = Form.useWatch("positionErrors", { form, preserve: true });
   const workspace = useCurrentWorkspace();
   const selectedWallet = wallets.find((wallet) => wallet.id === walletId);
   const walletCurrency = currencies.find((currency) => currency.id === selectedWallet?.currency_id);
@@ -92,11 +109,43 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
       tags: transaction?.tags ?? [],
       exclude_from_analytics: transaction?.exclude_from_analytics ?? false,
       files: transaction?.files ?? [],
+      positions: (transaction?.positions ?? []).map(savedPositionToDraft),
+      positionErrors: undefined,
     });
   }, [open, transaction, form]);
 
+  const validatePositions = (rows = form.getFieldValue("positions") ?? []) => {
+    const result = buildPositions(rows, walletCurrency?.decimalPlaces ?? 8);
+    form.setFieldValue("positionErrors", result.errors);
+    return result;
+  };
+
+  const changeWallet = (nextWalletId: string) => {
+    form.setFieldValue("auto_topup_amount", undefined);
+    const previousCurrencyId = selectedWallet?.currency_id ?? transaction?.legs[0]?.currency_id;
+    const nextCurrencyId = wallets.find((wallet) => wallet.id === nextWalletId)?.currency_id;
+    if (previousCurrencyId && nextCurrencyId && previousCurrencyId !== nextCurrencyId) {
+      const previousCode = currencies.find((currency) => currency.id === previousCurrencyId)?.code;
+      const rows = form.getFieldValue("positions") ?? [];
+      form.setFieldsValue({
+        positions: changePositionCurrency(rows, previousCode),
+        positionErrors: undefined,
+      });
+    }
+  };
+
   const handleSubmit = (fields: TransactionFormFields) => {
     if (editingWithoutWallet || isUploadingFiles) return;
+
+    const { positions, errors, submittedKeys } = validatePositions(fields.positions);
+    if (errors) {
+      toast.error(VALIDATION_MESSAGE);
+      return;
+    }
+    if (positions.length && !walletCurrency) {
+      toast.error("Валюта кошелька недоступна");
+      return;
+    }
 
     const payload: TransactionFormValues = {
       wallet_id: fields.wallet_id,
@@ -115,15 +164,25 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
       tags: fields.tags ?? [],
       exclude_from_analytics: fields.exclude_from_analytics ?? false,
       file_ids: (fields.files ?? []).map((file) => file.id),
+      positions,
     };
 
     const onError = (submitError: unknown) => {
       const apiError = toApiError(submitError);
 
       if (apiError.kind === "validation") {
-        const { byField, toastMessage } = applyFieldErrors(apiError, KNOWN_FIELDS);
-        for (const [name, errors] of Object.entries(byField)) {
-          form.setFields([{ name: name as keyof TransactionFormFields, errors }]);
+        const positionValidation = collectPositionErrors(
+          apiError.fieldErrors,
+          "positions",
+          submittedKeys,
+        );
+        form.setFieldValue("positionErrors", positionValidation.errors);
+        const { byField, toastMessage } = applyFieldErrors(apiError, [
+          ...KNOWN_FIELDS,
+          ...positionValidation.handled,
+        ]);
+        for (const name of KNOWN_FIELDS) {
+          if (byField[name]) form.setFields([{ name, errors: byField[name] }]);
         }
         toast.error(toastMessage);
         return;
@@ -140,6 +199,8 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
           comment: undefined,
           tags: [],
           files: [],
+          positions: [],
+          positionErrors: undefined,
         });
         setIsUploadingFiles(false);
         setAttachmentsResetCount((count) => count + 1);
@@ -161,7 +222,13 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
 
   const title = transaction ? "Редактировать расход" : "Создать расход";
   const content = (
-    <Form form={form} layout="vertical" onFinish={handleSubmit} disabled={mutation.isPending}>
+    <Form
+      form={form}
+      layout="vertical"
+      onFinish={handleSubmit}
+      onFinishFailed={() => validatePositions()}
+      disabled={mutation.isPending}
+    >
       <Form.Item
         name="wallet_id"
         label="Кошелёк"
@@ -169,7 +236,7 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
       >
         <Select
           options={wallets.map((wallet) => ({ value: wallet.id, label: wallet.name }))}
-          onChange={() => form.setFieldValue("auto_topup_amount", undefined)}
+          onChange={changeWallet}
         />
       </Form.Item>
       <Form.Item
@@ -217,6 +284,15 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
         rules={[{ max: 1000, message: "Не более 1000 символов" }]}
       >
         <Input.TextArea rows={2} maxLength={1000} showCount />
+      </Form.Item>
+      <Form.Item name="positions">
+        <ExpensePositionsEditor
+          key={`${open}-${transaction?.id ?? "new"}-${attachmentsResetCount}`}
+          currency={walletCurrency}
+          errors={positionErrors}
+          disabled={mutation.isPending}
+          onChange={() => form.setFieldValue("positionErrors", undefined)}
+        />
       </Form.Item>
       <Form.Item
         name="tags"
@@ -269,7 +345,7 @@ export function TransactionForm({ open, onClose, transaction }: TransactionFormP
   );
 
   return isMobile ? (
-    <Drawer placement="bottom" size="80vh" open={open} onClose={onClose} title={title}>
+    <Drawer placement="bottom" size="80dvh" open={open} onClose={onClose} title={title}>
       {content}
     </Drawer>
   ) : (

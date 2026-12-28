@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -17,6 +18,7 @@ from core.schemas import (
     RecognitionCategory,
 )
 from core.schemas.api import (
+    ExpensePositionCompatibleInput,
     ExpensePreviewBlock,
     ExpensePreviewConfirm,
     ExpensePreviewConfirmBlock,
@@ -28,10 +30,12 @@ from core.schemas.api import (
 from core.services import ExpensePreviewConfirmationService
 from models import (
     currencies,
+    expense_positions,
     expense_preview_job_files,
     expense_preview_job_inputs,
     expense_preview_outbox,
     files,
+    transactions,
     users,
     workspace_wallets,
 )
@@ -323,3 +327,66 @@ async def test_confirmation_rejects_removed_auto_topup_configuration(db_session:
         await service.confirm(
             env.workspace.id, env.user.id, job, uuid4(), confirmation_body(env.expense.id, auto_topup)
         )
+
+
+async def test_confirmation_rolls_back_positions_when_later_expense_is_invalid(db_session: AsyncSession) -> None:
+    env = Environment(db_session)
+    await env.setup()
+    repository = ExpensePreviewJobRepository(db_session)
+    job_id, result, _ = await seed_job(repository, env)
+    await repository.finish(job_id, result=result, error=None)
+    body = confirmation_body(env.expense.id)
+    body.blocks[0].items[0].amount = Decimal(6)
+    row = ExpensePositionCompatibleInput(name="Чай", quantity=Decimal(1), amount=Decimal(3))
+    body.blocks[0].items[0].positions = [row]
+    second_category = await env.category(env.workspace, env.expense.type)
+    body.blocks[0].items.append(
+        ExpensePreviewConfirmItem(
+            category_id=second_category.id,
+            amount=Decimal(6),
+            positions=[row.model_copy(update={"amount": Decimal("3.001")})],
+        )
+    )
+
+    service = ExpensePreviewConfirmationService(repository, env.service)
+    key = uuid4()
+    with pytest.raises(ClientError, match="Позиция 1"):
+        async with db_session.begin_nested():
+            await service.confirm(env.workspace.id, env.user.id, job_id, key, body)
+
+    count = await db_session.scalar(
+        select(func.count()).select_from(transactions).where(transactions.c.workspace_id == env.workspace.id)
+    )
+    assert count == 0
+    body.blocks[0].items[1].positions = [row]
+    ids = await service.confirm(env.workspace.id, env.user.id, job_id, key, body)
+    assert len(ids) == 2
+    position_count = await db_session.scalar(
+        select(func.count()).select_from(expense_positions).where(expense_positions.c.transaction_id.in_(ids))
+    )
+    assert position_count == 2
+
+
+async def test_retry_accepts_legacy_confirmation_fingerprint(db_session: AsyncSession) -> None:
+    env = Environment(db_session)
+    await env.setup()
+    repository = ExpensePreviewJobRepository(db_session)
+    job_id, result, _ = await seed_job(repository, env)
+    await repository.finish(job_id, result=result, error=None)
+    key, expense_id = uuid4(), uuid4()
+    legacy_json = (
+        '{"blocks":[{"id":"1","occurred_at":"2026-12-07","wallet_amount":"12","items":['
+        f'{{"category_id":"{env.expense.id}","amount":"12","comment":null}}'
+        "]}]}"
+    )
+    await repository.mark_confirmed(
+        job_id, key, hashlib.sha256(legacy_json.encode()).hexdigest(), [expense_id], datetime.now(UTC)
+    )
+    service = ExpensePreviewConfirmationService(repository, env.service)
+    assert await service.confirm(
+        env.workspace.id, env.user.id, job_id, key, ExpensePreviewConfirm.model_validate_json(legacy_json)
+    ) == [expense_id]
+    with_empty_positions = legacy_json.replace('"comment":null', '"comment":null,"positions":[]')
+    assert await service.confirm(
+        env.workspace.id, env.user.id, job_id, key, ExpensePreviewConfirm.model_validate_json(with_empty_positions)
+    ) == [expense_id]

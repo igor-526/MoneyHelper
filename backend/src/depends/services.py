@@ -15,6 +15,7 @@ from core.services import (
     ExchangeRateService,
     ExpenseBatchService,
     ExpenseEquivalentService,
+    ExpensePositionService,
     ExpensePreviewConfirmationService,
     ExpensePreviewContextService,
     ExpensePreviewJobService,
@@ -40,6 +41,7 @@ from depends.repositories import (
     CategoryRepositoryDep,
     CurrencyRepositoryDep,
     ExchangeRateRepositoryDep,
+    ExpensePositionRepositoryDep,
     FileRepositoryDep,
     FixedRateRepositoryDep,
     IconRepositoryDep,
@@ -51,6 +53,7 @@ from depends.repositories import (
     get_category_repository,
     get_currency_repository,
     get_expense_batch_request_repository,
+    get_expense_position_repository,
     get_expense_preview_job_repository,
     get_file_repository,
     get_transaction_file_repository,
@@ -168,6 +171,7 @@ def get_transaction_service(
     file_reader: FileRepositoryDep,
     transaction_files: TransactionFileRepositoryDep,
     url_builder: S3UrlBuilderDep,
+    positions: ExpensePositionRepositoryDep,
 ) -> TransactionService:
     kinds = OperationKindService(transactions, categories)
     return TransactionService(
@@ -181,6 +185,7 @@ def get_transaction_service(
         money=MoneyValidationService(currencies),
         files=TransactionFilesService(file_reader, transaction_files, url_builder),
         equivalent=ExpenseEquivalentService(transactions),
+        positions=ExpensePositionService(positions),
     )
 
 
@@ -237,6 +242,7 @@ def _build_transaction_service(session: AsyncSession) -> TransactionService:
         get_file_repository(session),
         get_transaction_file_repository(session),
         get_s3_url_builder(),
+        get_expense_position_repository(session),
     )
 
 

@@ -4,19 +4,33 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from core.entities import Category, CategoryType, Currency, Transaction, TransactionLeg, User, Wallet, Workspace
+from core.entities import (
+    Category,
+    CategoryType,
+    Currency,
+    ExpensePositionUnit,
+    Transaction,
+    TransactionLeg,
+    User,
+    Wallet,
+    Workspace,
+)
 from core.exceptions import ClientError, NotFoundError
+from core.schemas.api import ExpensePositionInput, ExpensePositionUpdate, TransactionOut
+from core.services import OperationBatchService, OperationKindService
 from depends.services import get_transaction_service
 from models import currencies as currencies_table
+from models import expense_positions as expense_positions_table
 from models import transaction_legs as transaction_legs_table
 from models import users as users_table
 from repositories import (
     CategoryRepository,
     CurrencyRepository,
+    ExpensePositionRepository,
     FileRepository,
     TransactionFileRepository,
     TransactionRepository,
@@ -51,6 +65,7 @@ class Environment:
             self.workspaces,
             file_reader=self.files,
             transaction_files=self.transaction_files,
+            positions=ExpensePositionRepository(session),
             url_builder=self.url_builder,
         )
 
@@ -397,3 +412,68 @@ async def test_concurrent_updates_keep_one_matching_auto_topup(engine: AsyncEngi
         async with sessions.begin() as session:
             await session.execute(delete(users_table).where(users_table.c.id == env.user.id))
             await session.execute(delete(currencies_table).where(currencies_table.c.id.in_([env.cny.id, env.rub.id])))
+
+
+async def test_expense_positions_persist_across_reorder_and_batch_operations(db_session: AsyncSession) -> None:
+    env = await make_env(db_session)
+    yen = Currency(id=uuid4(), code=f"J{uuid4().hex[:8].upper()}", name="JPY", decimal_places=0)
+    await CurrencyRepository(db_session).upsert_many([yen])
+    wallet = await env.wallet(env.workspace, yen)
+    row = ExpensePositionInput(
+        name="Чай", quantity=Decimal("0.35"), unit=ExpensePositionUnit.KILOGRAM, amount=Decimal(2)
+    )
+    expense = await env.service.create_transaction(
+        env.workspace.id,
+        wallet_id=wallet.id,
+        category_id=env.expense.id,
+        amount=Decimal(5),
+        occurred_at=None,
+        positions=[row] * 501,
+    )
+    another = await env.service.create_transaction(
+        env.workspace.id,
+        wallet_id=wallet.id,
+        category_id=env.expense.id,
+        amount=Decimal(5),
+        occurred_at=None,
+        positions=[row],
+    )
+
+    loaded = await env.service.get_transaction(expense.id, env.workspace.id)
+    assert loaded.positions == expense.positions
+    serialized = TransactionOut.model_validate(loaded).model_dump(mode="json")["positions"]
+    assert serialized[0]["amount"] == "2"
+    assert serialized[0]["quantity"] == "0.35"
+    reversed_rows = [ExpensePositionUpdate.model_validate(row) for row in reversed(serialized)]
+    await env.service.update_transaction(
+        expense.id,
+        env.workspace.id,
+        wallet_id=wallet.id,
+        category_id=env.expense.id,
+        amount=Decimal(5),
+        occurred_at=expense.occurred_at,
+        positions=reversed_rows,
+    )
+    await db_session.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+    assert (await env.service.get_transaction(expense.id, env.workspace.id)).positions == loaded.positions[::-1]
+
+    other_workspace = await env.workspace_(env.user)
+    positions = ExpensePositionRepository(db_session)
+    assert await positions.list_by_transaction_ids(other_workspace.id, [expense.id, another.id]) == {}
+    batch = OperationBatchService(
+        env.transactions, env.categories, OperationKindService(env.transactions, env.categories), CategoryType.EXPENSE
+    )
+    category = await env.category(env.workspace, CategoryType.EXPENSE)
+    await batch.move(env.workspace.id, [expense.id, another.id], category.id)
+    moved = await env.service.get_transaction(expense.id, env.workspace.id)
+    assert (moved.category_id, moved.wallet_id) == (category.id, wallet.id)
+    assert moved.positions == loaded.positions[::-1]
+
+    await env.service.delete_transaction(expense.id, env.workspace.id)
+    await batch.delete(env.workspace.id, [another.id])
+    remaining = await db_session.execute(
+        select(expense_positions_table.c.id).where(
+            expense_positions_table.c.transaction_id.in_([expense.id, another.id])
+        )
+    )
+    assert remaining.all() == []

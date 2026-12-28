@@ -48,9 +48,11 @@ def receipt(context: ExpensePreviewContext) -> ExtractedReceipt:
         total=Decimal(500000),
         positions=[
             ExtractedPosition(
-                category_id=context.categories[0].id, amount=Decimal(300000), name="Молоко", quantity="2"
+                category_id=context.categories[0].id, amount=Decimal(300000), name="Молоко", quantity="0.35 кг"
             ),
-            ExtractedPosition(category_id=context.categories[1].id, amount=Decimal(200000), name="Мыло", quantity="1"),
+            ExtractedPosition(
+                category_id=context.categories[1].id, amount=Decimal(200000), name="Мыло", quantity="2 × 3"
+            ),
         ],
     )
 
@@ -62,17 +64,26 @@ def test_foreign_receipt_and_autotopup_are_allocated(
     items = preview.blocks[0].items
     assert [item.amount for item in items] == [Decimal(12), Decimal(8)]
     assert [item.auto_topup_amount for item in items] == [Decimal(1080), Decimal(720)]
-    assert [item.comment for item in items] == ["Молоко — 2", "Мыло — 1"]
+    assert [item.comment for item in items] == [None, None]
+    milk, soap = (item.positions[0] for item in items)
+    assert (milk.name, milk.quantity, milk.unit, milk.quantity_hint) == ("Молоко", Decimal("0.35"), "кг", None)
+    assert (soap.name, soap.quantity, soap.unit, soap.quantity_hint) == ("Мыло", None, None, "2 × 3")
+    assert [row.amount for row in (milk, soap)] == [None, None]
+    assert [row.source_amount for row in (milk, soap)] == [Decimal(300000), Decimal(200000)]
     assert preview.auto_topup_category_id == context.auto_topup_category_id
     assert preview.auto_topup_currency == "RUB"
     assert not preview.warnings
 
 
 def test_categories_are_grouped_across_receipts(context: ExpensePreviewContext, receipt: ExtractedReceipt) -> None:
-    preview = ReceiptPreviewService().build(_job(context, "20.01"), [receipt, receipt])
+    second_receipt = receipt.model_copy(
+        update={"positions": [receipt.positions[0].model_copy(update={"name": "Кефир"}), receipt.positions[1]]}
+    )
+    preview = ReceiptPreviewService().build(_job(context, "20.01"), [receipt, second_receipt])
     (block,) = preview.blocks
     assert block.receipt_total == Decimal(1000000)
     assert [item.amount for item in block.items] == [Decimal("12.01"), Decimal(8)]
+    assert [row.name for row in block.items[0].positions] == ["Молоко", "Кефир"]
     assert all(item.auto_topup_amount is None for item in block.items)
     assert preview.auto_topup_category_id is None
 
@@ -104,3 +115,20 @@ def test_unknown_provider_category_is_rejected(context: ExpensePreviewContext, r
     receipt = receipt.model_copy(update={"positions": [invalid, receipt.positions[1]]})
     with pytest.raises(ExpensePreviewUnavailableError):
         ReceiptPreviewService().build(_job(context), [receipt])
+
+
+def test_receipt_positions_in_wallet_currency_canonicalize_zero(
+    context: ExpensePreviewContext, receipt: ExtractedReceipt
+) -> None:
+    original, other = receipt.positions
+    free = original.model_copy(update={"amount": Decimal("-0.00")})
+    receipt = receipt.model_copy(
+        update={"currency": context.currency.code, "total": other.amount, "positions": [free, other]}
+    )
+    items = ReceiptPreviewService().build(_job(context), [receipt]).blocks[0].items
+    assert [(row.amount, row.source_amount) for item in items for row in item.positions] == [
+        (Decimal(0), Decimal(0)),
+        (other.amount, other.amount),
+    ]
+    free_row = items[0].positions[0].model_dump(mode="json")
+    assert free_row["amount"] == free_row["source_amount"] == "0"

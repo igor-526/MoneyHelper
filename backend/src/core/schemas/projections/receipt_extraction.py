@@ -4,14 +4,18 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from core.entities import EXPENSE_POSITION_NAME_LENGTH, EXPENSE_POSITION_UNIT_LENGTH
+
 from ..baseschema import BaseSchema, Money, PositiveMoney
 
 
 class ExtractedPosition(BaseSchema):
     """Позиция чека, распознанная ИИ."""
 
-    name: str = Field(min_length=1, max_length=300, description="Название товара или услуги")
-    quantity: str = Field(min_length=1, max_length=40, description="Количество в формате чека")
+    name: str = Field(min_length=1, max_length=EXPENSE_POSITION_NAME_LENGTH, description="Название товара или услуги")
+    quantity: str = Field(
+        min_length=1, max_length=EXPENSE_POSITION_UNIT_LENGTH, description="Количество в формате чека"
+    )
     amount: Annotated[Money, Field(ge=0)] = Field(description="Стоимость позиции в валюте чека")
     category_id: UUID | None = Field(default=None, description="Идентификатор предложенной категории расходов")
 

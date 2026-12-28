@@ -2,6 +2,7 @@ from .ai import MockReceiptExtractor
 from .category_repository import InMemoryCategoryRepository
 from .currency_repository import InMemoryCurrencyRepository
 from .exchange_rate_repository import InMemoryExchangeRateReader
+from .expense_position_repository import InMemoryExpensePositionRepository
 from .file_repository import InMemoryFileRepository
 from .fixed_rate_repository import InMemoryFixedRateRepository
 from .icon_repository import InMemoryIconRepository
@@ -20,6 +21,7 @@ __all__ = [
     "InMemoryCategoryRepository",
     "InMemoryCurrencyRepository",
     "InMemoryExchangeRateReader",
+    "InMemoryExpensePositionRepository",
     "InMemoryFileRepository",
     "InMemoryFixedRateRepository",
     "InMemoryIconRepository",

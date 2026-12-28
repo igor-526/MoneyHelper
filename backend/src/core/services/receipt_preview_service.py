@@ -1,17 +1,58 @@
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
+from pydantic import TypeAdapter, ValidationError
+
+from core.entities import ExpensePositionUnit, normalize_expense_position_unit
 from core.exceptions import ExpensePreviewUnavailableError
-from core.schemas import ExpensePreviewJobInput, ExpensePreviewJobResult, ExtractedReceipt
-from core.schemas.api import ExpensePreviewBlock, ExpensePreviewItem
+from core.schemas import (
+    ExpensePreviewJobInput,
+    ExpensePreviewJobResult,
+    ExtractedPosition,
+    ExtractedReceipt,
+    PositiveMoney,
+)
+from core.schemas.api import ExpensePreviewBlock, ExpensePreviewItem, ExpensePreviewPosition
+
+_QUANTITY = re.compile(r"""([+-]?(?:[0-9]+(?:[.,][0-9]+)?|[.,][0-9]+))(?:\s*((?:[^\W\d_]|[%"′″'])(?:.*)))?""")
+_POSITIVE_QUANTITY = TypeAdapter(PositiveMoney)
+
+
+def _parse_quantity(text: str) -> tuple[Decimal | None, ExpensePositionUnit | None, str | None]:
+    match = _QUANTITY.fullmatch(text.strip())
+    if match is None:
+        return None, None, text
+    number, suffix = match.groups()
+    unit = normalize_expense_position_unit(suffix)
+    if suffix and unit is None and any(character.isnumeric() for character in suffix):
+        return None, None, text
+    try:
+        quantity = _POSITIVE_QUANTITY.validate_python(number.replace(",", ".")).normalize()
+    except ValidationError:
+        return None, None, text
+    return quantity, unit, text if suffix and unit is None else None
+
+
+def _preview_position(position: ExtractedPosition, *, same_currency: bool) -> ExpensePreviewPosition:
+    quantity, unit, quantity_hint = _parse_quantity(position.quantity)
+    amount = position.amount.normalize()
+    return ExpensePreviewPosition(
+        name=position.name,
+        quantity=quantity,
+        unit=unit,
+        quantity_hint=quantity_hint,
+        amount=amount if same_currency else None,
+        source_amount=amount,
+    )
 
 
 @dataclass
 class _CategoryGroup:
     amount: Decimal = Decimal(0)
-    positions: list[str] = field(default_factory=list)
+    positions: list[ExpensePreviewPosition] = field(default_factory=list)
 
 
 @dataclass
@@ -38,7 +79,7 @@ class ReceiptPreviewService:
                     raise ExpensePreviewUnavailableError("Распознавание вернуло недопустимую категорию")
                 share = group.categories.setdefault(category, _CategoryGroup())
                 share.amount += position.amount
-                share.positions.append(f"{position.name} — {position.quantity}")
+                share.positions.append(_preview_position(position, same_currency=receipt.currency == currency.code))
 
         shares = [share.amount for group in groups.values() for share in group.categories.values()]
         mixed_currencies = len({code for _, code in groups}) > 1
@@ -68,7 +109,7 @@ class ReceiptPreviewService:
                     category_id=category,
                     amount=amount,
                     auto_topup_amount=(next(topups) or None) if topups is not None else None,
-                    comment="; ".join(share.positions)[:1000],
+                    positions=share.positions,
                 )
                 for (category, share), amount in zip(group.categories.items(), amounts, strict=True)
             ]

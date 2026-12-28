@@ -1,10 +1,12 @@
-import { Alert, Button, Card, Flex, Form, Input, Spin, Typography } from "antd";
+import { Alert, Button, Card, Flex, Form, Input, Popconfirm, Spin, Typography } from "antd";
 import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 import { ExpenseDialog } from "./ExpenseDialog";
+import { ExpensePositionsEditor } from "./ExpensePositionsEditor";
 import { CategorySelect } from "@/features/categories/ui/CategorySelect";
 import {
   type EditableExpenseBlock,
+  type EditableExpenseItem,
   useExpenseReviewDraft,
 } from "@/features/transactions/hooks/ExpenseDraftProvider";
 import {
@@ -15,16 +17,19 @@ import {
   useRefineExpenseJob,
 } from "@/features/transactions/hooks/useExpenseJobs";
 import { useToast } from "@/hooks/useToast";
+import { toApiError, VALIDATION_MESSAGE } from "@/lib/errors";
 import { formatAmount } from "@/lib/moneyInput";
+import {
+  buildPositions,
+  collectPositionErrors,
+  previewPositionToDraft,
+  type PositionErrors,
+} from "@/lib/transactions/expensePositions";
 import { amountToUnits, isPositiveAmount, unitsToAmount } from "@/lib/transactions/expenseAmounts";
 import type { Category } from "@/types/api/categories";
 import type { Currency } from "@/types/api/currencies";
-import type {
-  ExpenseConfirmationBlock,
-  ExpenseDraft,
-  ExpenseJob,
-  ExpensePreview,
-} from "@/types/api/expenseJobs";
+import type { ExpensePositionInput } from "@/types/api/expensePositions";
+import type { ExpenseConfirmationBlock, ExpenseJob, ExpensePreview } from "@/types/api/expenseJobs";
 import { DayPicker, Icon, MoneyInput } from "@/ui";
 
 function blockTotal(block: EditableExpenseBlock, places: number) {
@@ -44,16 +49,15 @@ function buildBlock(
   block: EditableExpenseBlock,
   places: number,
   topupPlaces: number | undefined,
+  positions?: (key: string) => ExpensePositionInput[],
 ): ExpenseConfirmationBlock | undefined {
   if (
     !block.occurred_at ||
     !block.items.length ||
     hasRepeatedCategories(block) ||
     block.items.some(
-      ({ amount, auto_topup_amount, comment }) =>
-        !isPositiveAmount(amount, places) ||
-        !isValidTopup(auto_topup_amount, topupPlaces) ||
-        (comment?.length ?? 0) > 1000,
+      ({ amount, auto_topup_amount }) =>
+        !isPositiveAmount(amount, places) || !isValidTopup(auto_topup_amount, topupPlaces),
     )
   )
     return;
@@ -64,10 +68,11 @@ function buildBlock(
     id: block.id,
     occurred_at: block.occurred_at,
     wallet_amount: unitsToAmount(total, places),
-    items: block.items.map(({ category_id, amount, auto_topup_amount, comment }) => ({
+    items: block.items.map(({ key, category_id, amount, auto_topup_amount }) => ({
       category_id,
       amount,
-      comment,
+      comment: null,
+      positions: positions?.(key),
       ...(topupPlaces === undefined
         ? {}
         : {
@@ -96,12 +101,19 @@ export function AiExpenseReview({
   onSaved,
 }: ExpenseReviewProps) {
   const { draft, get, update, replace } = useExpenseReviewDraft(jobId);
-  const { preview, blocks, saving, submission, completed } = draft;
+  const { preview, blocks, saving, submission, completed, refinement, dirty, positionErrors } =
+    draft;
   const [initialCompletion] = useState(completed);
-  const [refining, setRefining] = useState(false);
   const [remark, setRemark] = useState("");
-  const result = useExpenseJobResult(jobId, !preview && !completed && !refining, receivePreview);
-  useExpenseJobState(jobId, refining, receiveJobState);
+  const result = useExpenseJobResult(
+    jobId,
+    (!preview && !completed) || refinement === "result",
+    receivePreview,
+    () => finishRefinementError("result"),
+  );
+  useExpenseJobState(jobId, refinement === "running", receiveJobState, () =>
+    finishRefinementError("running"),
+  );
   const refine = useRefineExpenseJob(jobId);
   const save = useExpenseSubmission(jobId);
   const toast = useToast();
@@ -112,24 +124,42 @@ export function AiExpenseReview({
     if (completed && completed !== initialCompletion) onSaved();
   }, [completed, initialCompletion, onSaved]);
 
+  function finishRefinementError(phase: "running" | "result") {
+    const current = get();
+    if (current?.refinement !== phase) return;
+    if (replace(current, { ...current, refinement: undefined })) {
+      toast.error("Не удалось доработать результат. Показан предыдущий вариант.");
+    }
+  }
+
   function receiveJobState({ status, refine_error_code }: ExpenseJob) {
     if (status === "queued" || status === "running") return;
-    if (refine_error_code || status === "failed")
-      toast.error("Не удалось доработать результат. Показан предыдущий вариант.");
-    setRefining(false);
+    if (refine_error_code || status === "failed") {
+      finishRefinementError("running");
+      return;
+    }
+    const current = get();
+    if (current?.refinement === "running") replace(current, { ...current, refinement: "result" });
   }
 
   function receivePreview(value: ExpensePreview) {
     const current = get();
-    if (current?.preview) return;
+    if (current?.preview && current.refinement !== "result") return;
     replace(current, {
       preview: value,
       blocks: value.blocks.map((block) => ({
         ...block,
         walletAmount: "",
         items: block.items.map((item, index) => ({
-          ...item,
-          key: `${item.category_id}:${index}`,
+          category_id: item.category_id,
+          key: `${block.id}:${index}`,
+          positions: item.positions.map((position, positionIndex) =>
+            previewPositionToDraft(
+              position,
+              `${block.id}:${index}:${positionIndex}`,
+              block.currency,
+            ),
+          ),
           amount: block.needs_wallet_amount ? "" : formatAmount(item.amount, 0),
           auto_topup_amount: item.auto_topup_amount
             ? formatAmount(item.auto_topup_amount, 0)
@@ -166,45 +196,78 @@ export function AiExpenseReview({
     topupPlaces === undefined
       ? 0n
       : topupTotal - amountToUnits(preview?.auto_topup_amount ?? "", topupPlaces);
-  const confirmation = blocks.map((block) => buildBlock(block, places, topupPlaces));
   const valid = Boolean(
     currency &&
     (!preview?.auto_topup_amount || topupCurrency) &&
     blocks.length &&
     difference === 0n &&
     topupDifference === 0n &&
-    confirmation.every(Boolean),
+    blocks.every((block) => buildBlock(block, places, topupPlaces)),
   );
 
   async function sendRemark() {
-    if (!trimmedRemark || refining || refine.isPending || submission) return;
+    if (!trimmedRemark || refinement || submission) return;
+    const starting = { ...draft, refinement: "starting" as const };
+    if (!update(starting)) return;
     try {
       await refine.mutateAsync(trimmedRemark);
     } catch {
+      replace(starting, draft);
       return;
     }
-    update({ ...draft, preview: undefined, blocks: [] });
+    replace(starting, { ...starting, refinement: "running" });
     setRemark("");
-    setRefining(true);
   }
 
   async function submit() {
-    if (saving || (!submission && !valid)) return;
+    if (saving || refinement || (!submission && !valid)) return;
+    const checks = new Map(
+      blocks.flatMap(({ items }) =>
+        items.map(({ key, positions }) => [key, buildPositions(positions, places)] as const),
+      ),
+    );
+    const errors: Record<string, PositionErrors> = {};
+    for (const [key, result] of checks) {
+      if (result.errors) errors[key] = result.errors;
+    }
+    if (!submission && Object.keys(errors).length) {
+      update({ ...draft, positionErrors: errors });
+      toast.error(VALIDATION_MESSAGE);
+      return;
+    }
     const snapshot = submission ?? {
       key: crypto.randomUUID(),
-      blocks: confirmation.filter((block) => block !== undefined),
+      blocks: blocks
+        .map((block) =>
+          buildBlock(block, places, topupPlaces, (key) => checks.get(key)?.positions ?? []),
+        )
+        .filter((block) => block !== undefined),
     };
-    const pending = { ...draft, saving: true, submission: snapshot };
+    const pending = { ...draft, positionErrors: undefined, saving: true, submission: snapshot };
     if (!update(pending)) return;
     try {
       await save.mutateAsync(snapshot);
       if (replace(pending, { blocks: [], completed: snapshot.key }))
         toast.success("Расходы добавлены");
     } catch (error) {
+      const apiError = toApiError(error);
+      if (apiError.kind === "validation") {
+        blocks.forEach(({ items }, blockIndex) => {
+          items.forEach(({ key }, itemIndex) => {
+            const result = collectPositionErrors(
+              apiError.fieldErrors,
+              `blocks.${blockIndex}.items.${itemIndex}.positions`,
+              checks.get(key)?.submittedKeys ?? [],
+            );
+            if (result.errors) errors[key] = result.errors;
+          });
+        });
+      }
       replace(pending, {
         ...pending,
         saving: false,
         submission: isDefinitiveSubmissionError(error) ? undefined : snapshot,
+        positionErrors: errors,
       });
     }
   }
@@ -221,10 +284,10 @@ export function AiExpenseReview({
             </Button>
           }
         />
-      ) : !preview ? (
+      ) : !preview || (refinement && refinement !== "starting") ? (
         <Flex vertical align="center" gap={8}>
           <Spin />
-          {refining && <Typography.Text>Дорабатываем результат…</Typography.Text>}
+          {refinement && <Typography.Text>Дорабатываем результат…</Typography.Text>}
         </Flex>
       ) : !currency ? (
         <Alert type="error" title="Валюта кошелька недоступна" />
@@ -241,10 +304,15 @@ export function AiExpenseReview({
               currency={currency}
               topupCurrency={topupCurrency}
               categories={categories}
-              disabled={Boolean(submission)}
-              onChange={(next) =>
+              disabled={Boolean(submission || refinement)}
+              positionErrors={positionErrors}
+              onChange={(next, positionKey) =>
                 update({
                   ...draft,
+                  dirty: true,
+                  positionErrors: positionKey
+                    ? { ...positionErrors, [positionKey]: undefined }
+                    : positionErrors,
                   blocks: blocks.map((item) => (item.id === block.id ? next : item)),
                 })
               }
@@ -283,21 +351,28 @@ export function AiExpenseReview({
                 maxLength={1000}
                 autoSize={{ minRows: 2, maxRows: 5 }}
                 value={remark}
-                disabled={saving || refine.isPending}
+                disabled={saving || Boolean(refinement)}
                 onChange={(event) => setRemark(event.target.value)}
               />
-              <Typography.Text type="secondary">
-                Ручные правки ниже будут заменены доработанным результатом.
-              </Typography.Text>
-              <Button
-                block
-                aria-label="Доработать"
-                loading={refine.isPending}
-                disabled={!trimmedRemark || saving}
-                onClick={() => void sendRemark()}
+              <Popconfirm
+                title="Новый результат заменит ручные правки"
+                okText="Доработать и заменить"
+                cancelText="Отмена"
+                disabled={!dirty}
+                onConfirm={() => void sendRemark()}
               >
-                Доработать
-              </Button>
+                <Button
+                  block
+                  aria-label="Доработать"
+                  loading={refine.isPending}
+                  disabled={!trimmedRemark || saving || Boolean(refinement)}
+                  onClick={() => {
+                    if (!dirty) void sendRemark();
+                  }}
+                >
+                  Доработать
+                </Button>
+              </Popconfirm>
             </Flex>
           )}
           {submission && !saving && (
@@ -311,7 +386,7 @@ export function AiExpenseReview({
             block
             loading={saving}
             aria-label={actionLabel}
-            disabled={!submission && !valid}
+            disabled={Boolean(refinement) || (!submission && !valid)}
             onClick={() => void submit()}
           >
             {actionLabel}
@@ -329,7 +404,8 @@ interface ReviewBlockProps {
   topupCurrency?: Currency;
   categories: Category[];
   disabled: boolean;
-  onChange: (next: EditableExpenseBlock) => void;
+  positionErrors?: Partial<Record<string, PositionErrors>>;
+  onChange: (next: EditableExpenseBlock, positionKey?: string) => void;
 }
 
 function ReviewBlock({
@@ -339,6 +415,7 @@ function ReviewBlock({
   topupCurrency,
   categories,
   disabled,
+  positionErrors,
   onChange,
 }: ReviewBlockProps) {
   const places = currency.decimalPlaces;
@@ -351,11 +428,14 @@ function ReviewBlock({
       : total - amountToUnits(block.walletAmount, places);
   const prefix = `review-block-${index}`;
 
-  function editRow(key: string, patch: Partial<ExpenseDraft>) {
-    onChange({
-      ...block,
-      items: block.items.map((row) => (row.key === key ? { ...row, ...patch } : row)),
-    });
+  function editRow(key: string, patch: Partial<EditableExpenseItem>) {
+    onChange(
+      {
+        ...block,
+        items: block.items.map((row) => (row.key === key ? { ...row, ...patch } : row)),
+      },
+      patch.positions ? key : undefined,
+    );
   }
 
   function chooseCategory(key: string, categoryId: string) {
@@ -378,17 +458,20 @@ function ReviewBlock({
         topupPlaces !== undefined && combinedTopup > 0n
           ? unitsToAmount(combinedTopup, topupPlaces)
           : null;
-      const comment = [target.comment, row.comment].filter(Boolean).join(", ");
-      onChange({
-        ...block,
-        items: block.items
-          .filter((item) => item.key !== key)
-          .map((item) =>
-            item.key === target.key
-              ? { ...item, amount, auto_topup_amount, comment: comment || null }
-              : item,
-          ),
-      });
+      const positions = block.items.flatMap((item) =>
+        item.key === key || item.key === target.key ? item.positions : [],
+      );
+      onChange(
+        {
+          ...block,
+          items: block.items
+            .filter((item) => item.key !== key)
+            .map((item) =>
+              item.key === target.key ? { ...item, amount, auto_topup_amount, positions } : item,
+            ),
+        },
+        target.key,
+      );
     } else {
       editRow(key, { category_id: categoryId });
     }
@@ -485,25 +568,18 @@ function ReviewBlock({
                 }
               />
             </div>
-            <Input.TextArea
-              aria-label="Комментарий операции"
-              placeholder="Комментарий"
-              value={item.comment ?? ""}
-              maxLength={1000}
-              autoSize={{ minRows: 1, maxRows: 3 }}
+            <ExpensePositionsEditor
+              value={item.positions}
+              currency={currency}
               disabled={disabled}
-              onChange={(event) => editRow(item.key, { comment: event.target.value || null })}
+              errors={positionErrors?.[item.key]}
+              onChange={(positions) => editRow(item.key, { positions })}
             />
             {!isPositiveAmount(item.amount, places) && (
               <Typography.Text type="danger">Укажите положительную сумму.</Typography.Text>
             )}
             {!isValidTopup(item.auto_topup_amount, topupPlaces) && (
               <Typography.Text type="danger">Проверьте сумму эквивалента.</Typography.Text>
-            )}
-            {(item.comment?.length ?? 0) > 1000 && (
-              <Typography.Text type="danger">
-                Сократите комментарий до 1000 символов.
-              </Typography.Text>
             )}
           </Flex>
         ))}

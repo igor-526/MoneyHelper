@@ -8,6 +8,7 @@ from depends.auth import get_current_user
 from depends.repositories import (
     get_category_repository,
     get_currency_repository,
+    get_expense_position_repository,
     get_file_repository,
     get_transaction_file_repository,
     get_transaction_repository,
@@ -20,6 +21,7 @@ from tests.fakes import (
     FakeS3UrlBuilder,
     InMemoryCategoryRepository,
     InMemoryCurrencyRepository,
+    InMemoryExpensePositionRepository,
     InMemoryFileRepository,
     InMemoryTransactionFileRepository,
     InMemoryTransactionRepository,
@@ -36,6 +38,7 @@ class Environment:
         self.currencies = InMemoryCurrencyRepository()
         self.wallets = InMemoryWalletRepository()
         self.transactions = InMemoryTransactionRepository(self.categories, self.wallets)
+        self.positions = InMemoryExpensePositionRepository(self.transactions)
         self.workspaces = InMemoryWorkspaceRepository()
         self.files = InMemoryFileRepository()
         self.transaction_files = InMemoryTransactionFileRepository(self.files)
@@ -132,6 +135,7 @@ class Environment:
         app.dependency_overrides[get_wallet_repository] = lambda: self.wallets
         app.dependency_overrides[get_transaction_repository] = lambda: self.transactions
         app.dependency_overrides[get_workspace_repository] = lambda: self.workspaces
+        app.dependency_overrides[get_expense_position_repository] = lambda: self.positions
         app.dependency_overrides[get_file_repository] = lambda: self.files
         app.dependency_overrides[get_transaction_file_repository] = lambda: self.transaction_files
         app.dependency_overrides[get_s3_url_builder] = lambda: self.url_builder

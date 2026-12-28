@@ -8,6 +8,7 @@ from core.entities import Category, CategoryType, Currency, StoredFile, Transact
 from core.exceptions import NotFoundError
 from core.services import (
     ExpenseEquivalentService,
+    ExpensePositionService,
     MoneyValidationService,
     OperationBatchService,
     OperationKindService,
@@ -20,6 +21,7 @@ from tests.fakes import (
     FakeS3UrlBuilder,
     InMemoryCategoryRepository,
     InMemoryCurrencyRepository,
+    InMemoryExpensePositionRepository,
     InMemoryFileRepository,
     InMemoryTransactionFileRepository,
     InMemoryTransactionRepository,
@@ -93,6 +95,7 @@ async def _setup():
         kinds=kinds,
         money=money,
         files=attachments,
+        positions=ExpensePositionService(InMemoryExpensePositionRepository(transactions)),
         equivalent=ExpenseEquivalentService(transactions),
     )
     topup_service = TopupService(

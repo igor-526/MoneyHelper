@@ -10,10 +10,12 @@ import { useCurrentWorkspaceId } from "@/features/workspaces/hooks/WorkspaceCont
 import type {
   ExpensePreview,
   ExpensePreviewBlock,
+  ExpenseDraft,
   ExpensePreviewRequest,
   ExpenseSubmission,
 } from "@/types/api/expenseJobs";
 import type { FileAttachment } from "@/types/api/files";
+import type { PositionDraft, PositionErrors } from "@/lib/transactions/expensePositions";
 
 export interface ExpenseDraftState {
   walletId?: string;
@@ -31,14 +33,22 @@ export interface ExpenseDraftState {
 export interface ExpenseReviewState {
   preview?: ExpensePreview;
   blocks: EditableExpenseBlock[];
+  dirty?: boolean;
+  refinement?: "starting" | "running" | "result";
+  positionErrors?: Partial<Record<string, PositionErrors>>;
   submission?: ExpenseSubmission;
   saving?: boolean;
   completed?: string;
 }
 
+export interface EditableExpenseItem extends Omit<ExpenseDraft, "comment"> {
+  key: string;
+  positions: PositionDraft[];
+}
+
 export interface EditableExpenseBlock extends Omit<ExpensePreviewBlock, "items"> {
   walletAmount: string;
-  items: (ExpensePreviewBlock["items"][number] & { key: string })[];
+  items: EditableExpenseItem[];
 }
 
 export function emptyDraft(): ExpenseDraftState {

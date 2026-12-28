@@ -71,6 +71,7 @@ const TRANSACTION: Transaction = {
   category_id: "c2",
   legs: [{ currency_id: "cur2", amount: "25.00" }],
   files: [],
+  positions: [],
   workspace_amount: null,
   exclude_from_analytics: false,
   auto_topup_amount: null,
@@ -700,5 +701,119 @@ describe("TransactionForm: теги", () => {
       ).toBe(true),
     );
     await waitFor(() => expect(document.querySelectorAll(".ant-tag")).toHaveLength(0));
+  });
+});
+
+describe("Позиции расхода", () => {
+  const savedPosition = {
+    id: "4357c90a-edc7-4132-9a12-93ad006c99a8",
+    name: "Молоко",
+    quantity: "2",
+    unit: "упак",
+    amount: "160.00",
+  };
+
+  it("сохраняет ввод при сворачивании, проверяет неполные строки и очищает список для нового расхода", async () => {
+    const { api, wrapper } = setup(() => ({
+      ...TRANSACTION,
+      positions: [savedPosition],
+    }));
+    render(<TransactionForm open onClose={vi.fn()} />, { wrapper });
+    await fillMinimalForm();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Добавить ещё" }));
+    const openPositions = () => userEvent.click(screen.getByRole("button", { name: /^Позиции/ }));
+    const addPosition = () =>
+      userEvent.click(screen.getByRole("button", { name: "Добавить позицию" }));
+    expect(screen.queryByRole("button", { name: "Добавить позицию" })).not.toBeInTheDocument();
+    await openPositions();
+    await addPosition();
+    await addPosition();
+    const group = () => within(screen.getByRole("group", { name: "Позиция 2" }));
+    await userEvent.type(group().getByLabelText("Наименование"), " Молоко ");
+    await openPositions();
+    await userEvent.click(screen.getByRole("button", { name: "Создать" }));
+    expect(
+      await screen.findByText("Введите положительное количество, до 8 знаков после запятой"),
+    ).toBeInTheDocument();
+    expect(group().getByLabelText("Наименование")).toHaveValue(" Молоко ");
+    expect(api.requests.filter(({ method }) => method === "POST")).toHaveLength(0);
+    await userEvent.type(group().getByLabelText("Количество"), "2");
+    const unitSelect = group().getByRole("combobox", { name: "Единица измерения" });
+    await userEvent.click(unitSelect);
+    await userEvent.type(unitSelect, "КИЛОГРАММ");
+    await userEvent.click(await screen.findByText("кг — Килограмм"));
+    const clearUnit = group().getByRole("button", { name: "Clear" });
+    await userEvent.click(clearUnit);
+    expect(group().queryByText("кг")).not.toBeInTheDocument();
+    await userEvent.click(unitSelect);
+    await userEvent.type(unitSelect, "упак");
+    await userEvent.click(await screen.findByText("упак — Упаковка"));
+    await userEvent.type(group().getByLabelText("Сумма позиции (USD)"), "160");
+    await userEvent.click(screen.getByRole("button", { name: "Создать" }));
+    await screen.findByText("Расход создан");
+    expect(api.requests.find(({ method }) => method === "POST")?.body).toMatchObject({
+      amount: "10",
+      positions: [{ name: "Молоко", quantity: "2", unit: "упак", amount: "160" }],
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Позиции" }));
+    expect(screen.queryByRole("group", { name: /Позиция/ })).not.toBeInTheDocument();
+  });
+
+  it("на смене валюты просит ввести новые суммы, сохраняет ID и позволяет удалить все строки", async () => {
+    const legacyPosition = { ...savedPosition, unit: "бобина" };
+    const transaction = { ...TRANSACTION, positions: [legacyPosition] };
+    const { api, wrapper } = setup(() => transaction);
+    render(<TransactionForm open transaction={transaction} onClose={vi.fn()} />, { wrapper });
+    await screen.findByLabelText("Сумма (RUB)");
+    await userEvent.click(screen.getByRole("button", { name: "Позиции (1)" }));
+    expect(screen.getByText(legacyPosition.unit)).toBeInTheDocument();
+    expect(screen.getByLabelText("Сумма позиции (RUB)")).toHaveValue("160.00");
+    await selectOption("Кошелёк", "Наличные");
+    expect(screen.getByText("Исходная сумма 160 RUB")).toBeInTheDocument();
+    expect(screen.getByLabelText("Сумма позиции (USD)")).toHaveValue("");
+    await userEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText("Введите сумму, до 2 знаков после запятой")).toBeInTheDocument();
+    expect(api.requests.filter(({ method }) => method === "PUT")).toHaveLength(0);
+    await userEvent.type(screen.getByLabelText("Сумма позиции (USD)"), "0");
+    await userEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    await screen.findByText("Расход обновлён");
+    expect(api.requests.find(({ method }) => method === "PUT")?.body).toMatchObject({
+      wallet_id: "w1",
+      positions: [{ ...legacyPosition, amount: "0" }],
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Удалить позицию 1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    await waitFor(() =>
+      expect(api.requests.filter(({ method }) => method === "PUT")).toHaveLength(2),
+    );
+    expect(api.requests.filter(({ method }) => method === "PUT").at(-1)?.body).toMatchObject({
+      positions: [],
+    });
+  });
+
+  it("открывает нужную позицию при ошибке сервера, если пустая строка исключена из запроса", async () => {
+    const { wrapper } = setup(() => {
+      throw new ApiError({
+        kind: "validation",
+        status: 400,
+        fieldErrors: { "positions.0.amount": ["Проверьте стоимость молока"] },
+      });
+    });
+    render(<TransactionForm open onClose={vi.fn()} />, { wrapper });
+    await fillMinimalForm();
+    await userEvent.click(screen.getByRole("button", { name: "Позиции" }));
+    const addPosition = screen.getByRole("button", { name: "Добавить позицию" });
+    await userEvent.click(addPosition);
+    await userEvent.click(addPosition);
+    const group = within(screen.getByRole("group", { name: "Позиция 2" }));
+    await userEvent.type(group.getByLabelText("Наименование"), "Молоко");
+    await userEvent.type(group.getByLabelText("Количество"), "2");
+    await userEvent.type(group.getByLabelText("Сумма позиции (USD)"), "160");
+    await userEvent.click(screen.getByRole("button", { name: "Позиции (2)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Создать" }));
+    await waitFor(() => {
+      const reopenedGroup = within(screen.getByRole("group", { name: "Позиция 2" }));
+      expect(reopenedGroup.getByText("Проверьте стоимость молока")).toBeInTheDocument();
+    });
   });
 });

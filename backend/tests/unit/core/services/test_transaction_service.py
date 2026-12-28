@@ -18,6 +18,7 @@ from core.exceptions import ClientError, NotFoundError
 from core.schemas import TagFilter
 from core.services import (
     ExpenseEquivalentService,
+    ExpensePositionService,
     MoneyValidationService,
     OperationBatchService,
     OperationKindService,
@@ -27,6 +28,7 @@ from core.services import (
 from tests.fakes import (
     InMemoryCategoryRepository,
     InMemoryCurrencyRepository,
+    InMemoryExpensePositionRepository,
     InMemoryTransactionRepository,
     InMemoryWalletRepository,
     InMemoryWorkspaceRepository,
@@ -58,6 +60,7 @@ def make_service(
         kinds=OperationKindService(transactions, categories),
         money=MoneyValidationService(currencies),
         files=TransactionFilesService(None, None, None),
+        positions=ExpensePositionService(InMemoryExpensePositionRepository(transactions)),
         equivalent=ExpenseEquivalentService(transactions),
     )
     return service, transactions, wallets, categories, currencies

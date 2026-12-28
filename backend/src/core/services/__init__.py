@@ -11,6 +11,7 @@ from .exchange_rate_history_service import ExchangeRateHistoryService
 from .exchange_rate_service import ExchangeRateService
 from .expense_batch_service import ExpenseBatchService
 from .expense_equivalent_service import ExpenseEquivalentService
+from .expense_position_service import ExpensePositionService
 from .expense_preview_confirmation_service import ExpensePreviewConfirmationService
 from .expense_preview_context_service import ExpensePreviewContextService
 from .expense_preview_job_service import ExpensePreviewJobService
@@ -45,6 +46,7 @@ __all__ = [
     "ExchangeRateService",
     "ExpenseBatchService",
     "ExpenseEquivalentService",
+    "ExpensePositionService",
     "ExpensePreviewConfirmationService",
     "ExpensePreviewContextService",
     "ExpensePreviewJobService",

@@ -3,9 +3,10 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field, field_validator
 
-from core.entities import normalize_tags
+from core.entities import MAX_EXPENSE_POSITIONS, normalize_tags
 
 from ..baseschema import BaseSchema, Money
+from .expense_position import ExpensePositionInput, ExpensePositionOut, ExpensePositionUpdate
 from .fields import (
     COMMENT_MAX_LENGTH,
     MAX_ATTACHED_FILES,
@@ -19,7 +20,7 @@ from .file import FileAttachmentOut
 from .pagination import PageParams
 
 
-class TransactionCreate(BaseSchema):
+class _TransactionInput(BaseSchema):
     """Данные для создания или изменения расхода."""
 
     model_config = ConfigDict(extra="forbid")
@@ -63,7 +64,22 @@ class TransactionCreate(BaseSchema):
         return validate_local_datetime(value)
 
 
-TransactionUpdate = TransactionCreate
+class TransactionCreate(_TransactionInput):
+    """Данные для создания расхода."""
+
+    positions: list[ExpensePositionInput] = Field(
+        default_factory=list, max_length=MAX_EXPENSE_POSITIONS, description="Позиции нового расхода в порядке ввода"
+    )
+
+
+class TransactionUpdate(_TransactionInput):
+    """Данные для замены расхода."""
+
+    positions: list[ExpensePositionUpdate] = Field(
+        default_factory=list,
+        max_length=MAX_EXPENSE_POSITIONS,
+        description="Полный список позиций в новом порядке; при пропуске поля позиции сохраняются",
+    )
 
 
 class TransactionLegOut(BaseSchema):
@@ -93,6 +109,7 @@ class TransactionOut(BaseSchema):
         default=None, description="Эквивалент суммы в валюте воркспейса, строка-десятичное; null, если не определён"
     )
     files: list[FileAttachmentOut] = Field(default_factory=list, description="Прикреплённые файлы")
+    positions: list[ExpensePositionOut] = Field(description="Позиции расхода в порядке ввода")
 
 
 class TransactionListParams(PageParams):

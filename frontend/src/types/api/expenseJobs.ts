@@ -1,3 +1,5 @@
+import type { ExpensePositionInput, ExpensePreviewPosition } from "./expensePositions";
+
 export interface ExpenseDraft {
   category_id: string;
   amount: string;
@@ -10,7 +12,7 @@ export interface ExpensePreviewBlock {
   occurred_at: string | null;
   currency: string;
   receipt_total: string;
-  items: ExpenseDraft[];
+  items: (ExpenseDraft & { positions: ExpensePreviewPosition[] })[];
   needs_wallet_amount: boolean;
 }
 
@@ -37,7 +39,7 @@ export interface ExpenseConfirmationBlock {
   id: string;
   occurred_at: string;
   wallet_amount: string;
-  items: ExpenseDraft[];
+  items: (ExpenseDraft & { positions?: ExpensePositionInput[] })[];
 }
 
 export interface ExpenseSubmission {

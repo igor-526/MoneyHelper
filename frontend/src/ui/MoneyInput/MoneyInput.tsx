@@ -10,6 +10,7 @@ export interface MoneyInputProps {
   disabled?: boolean;
   id?: string;
   suffix?: string;
+  status?: "error";
   "aria-label"?: string;
 }
 
@@ -25,6 +26,7 @@ export function MoneyInput({
   disabled,
   id,
   suffix,
+  status,
   "aria-label": ariaLabel,
 }: MoneyInputProps) {
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -38,6 +40,8 @@ export function MoneyInput({
     <Input
       id={id}
       suffix={suffix}
+      status={status}
+      aria-invalid={status === "error" || undefined}
       aria-label={ariaLabel}
       value={decimalPlaces === 0 ? formatAmount(value ?? "", 0) : value}
       onChange={handleChange}
