@@ -13,7 +13,7 @@
 | `make be-build-nc` | собрать образ backend без кэша |
 | `make be-attach` | запустить backend без отсоединения от терминала |
 | `make be-makemigrations msg="..."` | создать миграцию |
-| `make be-migrate` | применить миграции |
+| `make be-migrate` | применить миграции из запущенного контейнера backend |
 | `make be-down` / `make infra-down` / `make fe-docker-down` | остановить backend / инфраструктуру / контейнер frontend (тома сохраняются) |
 | `make down` | остановить всё |
 | `make ps` | контейнеры проекта `moneyhelper` |
@@ -22,10 +22,10 @@
 
 | Команда | Назначение |
 |---|---|
-| `make format` / `make lint` / `make test` | QualityGate |
+| `make format` / `make lint` / `make test` | обязательная последовательность QualityGate для изменений приложения |
 | `make quality` | автоматические проверки QualityGate: `format` → `lint` → `test` одной командой |
 | `make test-unit` | только unit-тесты |
-| `make test-smoke` | только smoke-тесты (приложение поднимается, критичные эндпоинты отвечают) |
+| `make test-smoke` | только smoke-тесты (приложение поднимается, критичные эндпоинты отвечают в тестовом окружении pytest) |
 | `make test-infra` | тесты с маркером `infrastructure` (лежат в `backend/tests/infrastructure/`, нужна БД: `make infra`) |
 | `make check-version` | сверка версий выпуска (входит в `make lint`) |
 

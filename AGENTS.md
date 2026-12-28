@@ -9,20 +9,15 @@
   ключевые слова формата (`## ADDED Requirements`, `### Requirement:`, `#### Scenario:`, `WHEN`/`THEN`/`AND`,
   `SHALL`/`MUST`), идентификаторы кода, имена файлов и команды.
 - Комментарии и docstring в коде — на русском, только если они действительно нужны (код должен быть самодокументируемым).
-  Исключение — обязательные docstring и описания полей Pydantic-моделей backend (раздел «Сущности и схемы»
-  [общего пайплайна](.agents/skills/project-pipeline/SKILL.md)).
+  Правила обязательных docstring и описаний полей Pydantic-моделей — в разделе
+  [«Сущности и схемы»](.agents/skills/backend/api.md#сущности-и-схемы).
 
 ## Порядок чтения
 
-1. Перед проектированием и реализацией прочитай этот файл и конфигурацию OpenSpec
-   [openspec/config.yaml](openspec/config.yaml).
-2. [Общий пайплайн](.agents/skills/project-pipeline/SKILL.md) — DAG ролей, Git и правила backend.
-3. Назначенная роль: [router](agents/router.md), [planner](agents/planner.md), [backend](agents/backend.md),
-   [frontend](agents/frontend.md), [quality_gate](agents/quality_gate.md). Без назначенной роли вход — router.
-4. Skills по области и операции: [frontend](.agents/skills/frontend/SKILL.md),
-   [versioning](.agents/skills/versioning/SKILL.md), [completion](.agents/skills/completion/SKILL.md),
-   [smoke](.agents/skills/smoke/SKILL.md). OpenSpec — skills `.agents/skills/openspec-*` (команды `/opsx:*`).
-5. Запуск и эксплуатация — `docs/instructions/`: [backend](docs/instructions/backend.md),
-   [frontend](docs/instructions/frontend.md), [Makefile](docs/instructions/makefile.md),
-   [деплой](docs/instructions/deploy.md). Загрузка инструкций в Codex, Cursor и Claude Code —
-   [agents.md](docs/instructions/agents.md).
+1. Прочитай [общий пайплайн](.agents/skills/project-pipeline/SKILL.md) и инструкцию назначенной роли.
+   Без назначения вход — [router](agents/router.md). Остальные роли — [planner](agents/planner.md),
+   [backend](agents/backend.md), [frontend](agents/frontend.md), [quality_gate](agents/quality_gate.md).
+2. Для работы с OpenSpec прочитай [конфигурацию](openspec/config.yaml) и skill нужной команды
+   в `.agents/skills/openspec-*` (`/opsx:*`).
+3. Профильные правила выбирай по роли и области изменения. Запуск и эксплуатация описаны в `docs/instructions/`.
+   Точки входа Codex, Cursor и Claude Code — в [инструкции по инструментам](docs/instructions/agents.md).

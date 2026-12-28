@@ -1,6 +1,6 @@
 # Backend MoneyHelper
 
-Правила разработки backend — в [общем пайплайне](../../.agents/skills/project-pipeline/SKILL.md).
+Правила разработки backend — в [backend skill](../../.agents/skills/backend/SKILL.md).
 Переменные окружения и тесты — [backend/README.md](../../backend/README.md), команды —
 [makefile.md](makefile.md).
 
@@ -15,9 +15,11 @@ cp backend/.env.example backend/.env
 
 make infra      # PostgreSQL, Redis и MinIO
 make be-build   # сборка образа backend
-make be         # backend + миграции
-make be-migrate # применить миграции вручную
+make be         # backend, контейнер миграций, воркер и диспетчер
+make be-migrate # применить миграции из запущенного контейнера backend
 ```
+
+При обновлении приложения с миграцией см. [порядок проверки](../../.agents/skills/smoke/SKILL.md).
 
 Swagger: `http://localhost:${EXPOSE_APP_PORT}/docs`.
 

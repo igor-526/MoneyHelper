@@ -65,9 +65,9 @@ make test
   (сначала `make infra` в корне репозитория).
 - `JWT_SECRET`, `ACCESS_TOKEN_TTL_MINUTES` (15), `REFRESH_TOKEN_TTL_DAYS` (30), `COOKIE_SECURE`, `COOKIE_DOMAIN`,
   `COOKIE_SAMESITE`, `REGISTRATION_ENABLED` — авторизация; токены не хранятся на сервере
-  (см. [общий пайплайн](../.agents/skills/project-pipeline/SKILL.md), раздел «Авторизация»). Вне `development` `JWT_SECRET` обязателен и должен быть не короче 32 символов.
+  (см. [Авторизация](../.agents/skills/backend/api.md#авторизация)). Вне `development` `JWT_SECRET` обязателен и должен быть не короче 32 символов.
 - `SEEDING_ENABLED` (по умолчанию `true`) — заполнение справочников из `src/seeds/*.json` при старте приложения
-  (см. [общий пайплайн](../.agents/skills/project-pipeline/SKILL.md), раздел «Сидирование»); в тестах отключается.
+  (см. [Сидирование](../.agents/skills/backend/data.md#сидирование)); в тестах отключается.
 
 ## API
 

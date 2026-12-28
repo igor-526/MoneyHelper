@@ -1,6 +1,6 @@
 ---
 name: project-pipeline
-description: Пайплайн ролей MoneyHelper, Git и правила backend; адаптер общего project-pipeline skill.
+description: Роли, передача работы, независимая приёмка и Git в MoneyHelper.
 ---
 
 Прочитайте и выполните [канонический skill](../../../.agents/skills/project-pipeline/SKILL.md).

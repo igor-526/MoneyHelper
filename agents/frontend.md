@@ -1,7 +1,9 @@
 # Frontend
 
-Исполнитель изменения в `frontend/`. Прочитайте [общий пайплайн](../.agents/skills/project-pipeline/SKILL.md),
+Исполнитель изменений в `frontend/`. Прочитай [общий пайплайн](../.agents/skills/project-pipeline/SKILL.md),
 [frontend skill](../.agents/skills/frontend/SKILL.md) и [инструкцию запуска frontend](../docs/instructions/frontend.md).
-Backend реализует отдельный субагент ([backend](backend.md)). Результат передайте основному агенту
-([router](router.md)) для QualityGate. Заметки для пользователей — по skill
-[versioning](../.agents/skills/versioning/SKILL.md).
+
+Работай в границах handoff. Для сверки API используй согласованный контракт OpenSpec и исходники или ответы
+затронутых эндпоинтов по `read_scope`. Правки API выполняет отдельный исполнитель [backend](backend.md).
+Верни [router](router.md) результат и проверки для независимой приёмки.
+Заметки для пользователей — по skill [versioning](../.agents/skills/versioning/SKILL.md).

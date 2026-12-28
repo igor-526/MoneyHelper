@@ -86,7 +86,8 @@
 по команде пользователя.
 
 - [AGENTS.md](AGENTS.md) — вход для агентов и разработчиков: язык, порядок чтения, роли и skills
-- [Общий пайплайн](.agents/skills/project-pipeline/SKILL.md) — процесс разработки по OpenSpec, Git, правила backend
+- [Общий пайплайн](.agents/skills/project-pipeline/SKILL.md) — процесс разработки по OpenSpec, роли и Git
+- [Backend skill](.agents/skills/backend/SKILL.md) — архитектура, API, данные и тесты backend
 - [Frontend skill](.agents/skills/frontend/SKILL.md) — правила frontend
 - [Версионирование](.agents/skills/versioning/SKILL.md) — журнал изменений и выпуск; история — [CHANGELOG.md](CHANGELOG.md)
 - Запуск и эксплуатация: [backend](docs/instructions/backend.md) (в том числе файловое хранилище),

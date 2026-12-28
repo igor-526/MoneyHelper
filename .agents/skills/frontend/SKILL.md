@@ -15,7 +15,7 @@ description: Правила frontend MoneyHelper (стек, SOLID, слои, о�
   с `credentials: "include"` и не хранит токены в JS/`localStorage`/`sessionStorage`. Единственное исключение по
   `localStorage` — предпочтения интерфейса: тема (`moneyhelper.theme`) и выбранный воркспейс (`moneyhelper.workspace`).
 - Адрес backend — `VITE_API_URL` (`frontend/.env.example`); dev-сервер на порту 5173 (совпадает с `CORS_ORIGINS` backend).
-- Те же принципы SOLID, что и в backend ([общий пайплайн](../project-pipeline/SKILL.md)):
+- Принципы SOLID для frontend:
   - **S**: компонент либо отображает (presentational), либо управляет данными (container/hook). Логика — в hooks и чистых функциях (`parseApiError`, `resolveTheme`, `resolveErrorMessage`), не в JSX.
   - **O**: варианты (виды операций, срезы аналитики, пункты навигации, сообщения об ошибках) — через конфигурацию и таблицы (`navItems`, `MESSAGE_BUILDERS`), без цепочек `if`.
   - **L/I**: пропсы компонентов минимальны; компонент получает только то, что использует.
