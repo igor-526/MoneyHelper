@@ -43,23 +43,34 @@ def test_unit_catalog_keys_are_unambiguous() -> None:
     assert all(len(unit) <= 40 for unit in ExpensePositionUnit)
 
 
-def test_prepare_keeps_previous_unit_only_for_same_position() -> None:
+async def test_prepare_keeps_previous_unit_only_for_same_position() -> None:
     rub = Currency(id=uuid4(), code="RUB", name="RUB", decimal_places=2)
     saved = ExpensePosition(name="Плёнка", quantity=Decimal(1), unit="бобина", amount=Decimal(5))
     row = {"name": "Плёнка", "quantity": "2", "unit": "бобина", "amount": "9"}
-    service = ExpensePositionService(repository=None)  # type: ignore[arg-type]
 
-    def prepare(**changes: object) -> tuple[ExpensePosition, ...]:
-        return service.prepare([ExpensePositionUpdate.model_validate({**row, **changes})], rub, [saved])
+    class _Products:
+        async def resolve_product_ids(self, workspace_id: object, names: object) -> dict[str, object]:
+            return {}
 
-    (kept,) = prepare(id=str(saved.id))
+        async def list_by_transaction_ids(self, workspace_id: object, transaction_ids: object) -> dict[object, tuple]:
+            return {}
+
+        async def replace(self, *args: object, **kwargs: object) -> None:
+            return None
+
+    service = ExpensePositionService(_Products())  # type: ignore[arg-type]
+
+    async def prepare(**changes: object) -> tuple[ExpensePosition, ...]:
+        return await service.prepare(uuid4(), [ExpensePositionUpdate.model_validate({**row, **changes})], rub, [saved])
+
+    (kept,) = await prepare(id=str(saved.id))
     assert (kept.id, kept.unit, kept.quantity) == (saved.id, "бобина", Decimal(2))
-    (catalog,) = prepare(id=str(saved.id), unit="штука")
+    (catalog,) = await prepare(id=str(saved.id), unit="штука")
     assert catalog.unit == ExpensePositionUnit.PIECE
     with pytest.raises(ClientError, match="из каталога"):
-        prepare()
+        await prepare()
     with pytest.raises(ClientError, match="из каталога"):
-        prepare(id=str(saved.id), unit="рулончик")
+        await prepare(id=str(saved.id), unit="рулончик")
 
 
 def test_previous_preview_unit_is_normalized_or_moved_to_hint() -> None:

@@ -11,6 +11,7 @@ from .expense_preview_job import (
 from .file import files, transaction_files
 from .fixed_rate import fixed_rates
 from .icon import icons
+from .product import product_group_groups, product_group_products, product_groups, products
 from .transaction import transaction_legs, transactions
 from .user import users
 from .wallet import wallets
@@ -29,6 +30,10 @@ __all__ = [
     "files",
     "fixed_rates",
     "icons",
+    "product_group_groups",
+    "product_group_products",
+    "product_groups",
+    "products",
     "transaction_files",
     "transaction_legs",
     "transactions",

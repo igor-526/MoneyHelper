@@ -29,6 +29,8 @@ from .icon_repository_protocol import (
     IconLookupProtocol,
     IconRepositoryProtocol,
 )
+from .product_group_repository_protocol import ProductGroupRepositoryProtocol
+from .product_repository_protocol import ProductListReaderProtocol, ProductRepositoryProtocol
 from .transaction_file_repository_protocol import (
     TransactionFileReaderProtocol,
     TransactionFileRepositoryProtocol,
@@ -85,6 +87,9 @@ __all__ = [
     "IconLookupProtocol",
     "IconRepositoryProtocol",
     "LinkedTopupReaderProtocol",
+    "ProductGroupRepositoryProtocol",
+    "ProductListReaderProtocol",
+    "ProductRepositoryProtocol",
     "TagReaderProtocol",
     "TopupLegsForRatesReaderProtocol",
     "TransactionAnalyticsReaderProtocol",

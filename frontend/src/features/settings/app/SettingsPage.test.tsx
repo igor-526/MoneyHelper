@@ -40,10 +40,13 @@ describe("SettingsPage", () => {
     const createWorkspace = screen.getByRole("button", { name: "Создать воркспейс" });
     const wallets = screen.getByRole("button", { name: "Кошельки" });
     const categories = screen.getByRole("button", { name: "Категории" });
+    const products = screen.getByRole("button", { name: "Товары" });
 
     expect(createWorkspace.closest(".ant-card-head")).toBe(workspaces.closest(".ant-card-head"));
     expect(wallets.parentElement).toBe(categories.parentElement);
+    expect(categories.parentElement).toBe(products.parentElement);
     expect(wallets.compareDocumentPosition(categories)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(categories.compareDocumentPosition(products)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(workspaces.compareDocumentPosition(wallets)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(categories.compareDocumentPosition(general)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(screen.getByText(`Версия ${version}`)).toBeInTheDocument();

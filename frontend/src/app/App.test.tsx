@@ -56,6 +56,14 @@ describe("маршруты", () => {
     expect(await screen.findByRole("heading", { name: "Вход" })).toBeInTheDocument();
   });
 
+  it("без сессии прямой переход на /products ведёт на /login", async () => {
+    renderApp({
+      apiClient: new FakeApiClient(withSession(() => ({}), null)),
+      path: "/products",
+    });
+    expect(await screen.findByRole("heading", { name: "Вход" })).toBeInTheDocument();
+  });
+
   it("без сессии прямой переход на /categories ведёт на /login", async () => {
     renderApp({
       apiClient: new FakeApiClient(withSession(() => ({}), null)),

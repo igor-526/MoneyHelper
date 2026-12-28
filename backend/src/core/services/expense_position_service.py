@@ -18,7 +18,18 @@ class ExpensePositionService:
         by_transaction = await self._repository.list_by_transaction_ids(workspace_id, ids)
         return [item.model_copy(update={"positions": by_transaction.get(item.id, ())}) for item in transactions]
 
-    def prepare(
+    async def prepare(
+        self,
+        workspace_id: UUID,
+        rows: Sequence[ExpensePositionInput | ExpensePositionCompatibleInput],
+        currency: Currency,
+        previous: Sequence[ExpensePosition] = (),
+    ) -> tuple[ExpensePosition, ...]:
+        positions = self._assemble(rows, currency, previous)
+        await self._bind(workspace_id, positions)
+        return positions
+
+    def _assemble(
         self,
         rows: Sequence[ExpensePositionInput | ExpensePositionCompatibleInput],
         currency: Currency,
@@ -51,14 +62,22 @@ class ExpensePositionService:
         self, transaction: Transaction, previous: Sequence[ExpensePosition], positions: tuple[ExpensePosition, ...]
     ) -> Transaction:
         if previous or positions:
-            await self._repository.replace(transaction.id, previous, positions)
+            product_ids = await self._bind(transaction.workspace_id, positions)
+            await self._repository.replace(transaction.id, product_ids, previous, positions)
         return transaction.model_copy(update={"positions": positions})
 
-    def prepare_update(
+    async def prepare_update(
         self, transaction: Transaction, rows: Sequence[ExpensePositionUpdate] | None, currency: Currency
     ) -> tuple[ExpensePosition, ...]:
         if rows is not None:
-            return self.prepare(rows, currency, transaction.positions)
+            return await self.prepare(transaction.workspace_id, rows, currency, transaction.positions)
         if transaction.positions and transaction.legs[0].currency_id != currency.id:
             raise ClientError("При смене валюты подтвердите суммы позиций или удалите их")
+        await self._bind(transaction.workspace_id, transaction.positions)
         return transaction.positions
+
+    async def _bind(self, workspace_id: UUID, positions: Sequence[ExpensePosition]) -> dict[str, UUID]:
+        names = sorted({item.name for item in positions})
+        if not names:
+            return {}
+        return await self._repository.resolve_product_ids(workspace_id, names)

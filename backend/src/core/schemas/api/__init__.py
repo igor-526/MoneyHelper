@@ -56,6 +56,20 @@ from .file import FileAttachmentOut
 from .fixed_rate import FixedRateListParams, FixedRateOut, FixedRateWrite
 from .operation_batch import OperationBatchDelete, OperationBatchMove, OperationBatchTags
 from .pagination import Page, PageParams
+from .product import (
+    ForbiddenParentsOut,
+    ProductDetailOut,
+    ProductGroupCreate,
+    ProductGroupDetailOut,
+    ProductGroupLinksAdd,
+    ProductGroupLinksDelete,
+    ProductGroupListParams,
+    ProductGroupOut,
+    ProductGroupRefOut,
+    ProductGroupRename,
+    ProductListParams,
+    ProductOut,
+)
 from .tag import TagListParams, TagsOut
 from .topup import TopupCreate, TopupLegIn, TopupListParams, TopupOut, TopupUpdate
 from .transaction import (
@@ -123,6 +137,18 @@ __all__ = [
     "Page",
     "PageParams",
     "RegisterRequest",
+    "ForbiddenParentsOut",
+    "ProductDetailOut",
+    "ProductGroupCreate",
+    "ProductGroupDetailOut",
+    "ProductGroupLinksAdd",
+    "ProductGroupLinksDelete",
+    "ProductGroupListParams",
+    "ProductGroupOut",
+    "ProductGroupRefOut",
+    "ProductGroupRename",
+    "ProductListParams",
+    "ProductOut",
     "TagList",
     "TagListParams",
     "TagsOut",

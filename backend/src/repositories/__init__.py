@@ -7,6 +7,8 @@ from .expense_preview_job_repository import ExpensePreviewJobRepository
 from .file_repository import FileRepository
 from .fixed_rate_repository import FixedRateRepository
 from .icon_repository import IconRepository
+from .product_group_repository import ProductGroupRepository
+from .product_repository import ProductRepository
 from .seeding_lock_repository import SeedingLockRepository
 from .transaction_file_repository import TransactionFileRepository
 from .transaction_repository import TransactionRepository
@@ -24,6 +26,8 @@ __all__ = [
     "FileRepository",
     "FixedRateRepository",
     "IconRepository",
+    "ProductGroupRepository",
+    "ProductRepository",
     "SeedingLockRepository",
     "TransactionFileRepository",
     "TransactionRepository",

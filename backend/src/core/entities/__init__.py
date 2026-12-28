@@ -12,6 +12,7 @@ from .expense_preview_job import ExpensePreviewJobError, ExpensePreviewJobStatus
 from .file import AI_PREVIEW_IMAGE_CONTENT_TYPES, IMAGE_CONTENT_TYPES, FileAttachment, StoredFile
 from .fixed_rate import FixedRate
 from .icon import Icon
+from .product import PRODUCT_GROUP_NAME_LENGTH, Product, ProductGroup, ProductGroupStats, ProductStats
 from .tag import (
     MAX_FILTER_TAGS,
     MAX_TAGS_PER_OPERATION,
@@ -45,6 +46,11 @@ __all__ = [
     "MAX_FILTER_TAGS",
     "MAX_TAGS_PER_OPERATION",
     "normalize_expense_position_unit",
+    "PRODUCT_GROUP_NAME_LENGTH",
+    "Product",
+    "ProductGroup",
+    "ProductGroupStats",
+    "ProductStats",
     "normalize_tag",
     "OPERATION_TIMEZONE",
     "normalize_tags",

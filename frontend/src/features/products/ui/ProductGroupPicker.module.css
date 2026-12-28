@@ -1,0 +1,33 @@
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pickerMobile {
+  min-height: calc(100dvh - 96px);
+}
+
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.touch {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.path {
+  overflow-wrap: anywhere;
+}

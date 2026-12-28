@@ -23,6 +23,7 @@ export function SettingsPage() {
           <>
             <Button onClick={() => void navigate("/wallets")}>Кошельки</Button>
             <Button onClick={() => void navigate("/categories")}>Категории</Button>
+            <Button onClick={() => void navigate("/products")}>Товары</Button>
           </>
         }
       />

@@ -85,7 +85,7 @@ class TransactionService:
         wallet, currency = await self._validate_transaction_input(
             workspace_id, wallet_id=wallet_id, category_id=category_id, amount=amount
         )
-        prepared_positions = self._positions.prepare(positions, currency)
+        prepared_positions = await self._positions.prepare(workspace_id, positions, currency)
         validated_files = await self._files.validate(workspace_id, file_ids)
         topup_legs = await self._auto_topup_legs(wallet, amount, auto_topup_amount)
         now = datetime.now(UTC)
@@ -192,7 +192,7 @@ class TransactionService:
         wallet, currency = await self._validate_transaction_input(
             workspace_id, wallet_id=wallet_id, category_id=category_id, amount=amount
         )
-        prepared_positions = self._positions.prepare_update(current, positions, currency)
+        prepared_positions = await self._positions.prepare_update(current, positions, currency)
         validated_files = await self._files.validate(workspace_id, file_ids)
         topup_legs = await self._auto_topup_legs(wallet, amount, auto_topup_amount)
         now = datetime.now(UTC)

@@ -1,16 +1,18 @@
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from itertools import batched
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import bindparam, insert, select
 from sqlalchemy import delete as sa_delete
 from sqlalchemy import update as sa_update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.entities import ExpensePosition
-from models import expense_positions, transactions
+from models import expense_positions, products, transactions
 
 _WRITE_BATCH_SIZE = 500
 
@@ -39,9 +41,26 @@ class ExpensePositionRepository:
             )
         return {transaction_id: tuple(positions) for transaction_id, positions in grouped.items()}
 
+    async def resolve_product_ids(self, workspace_id: UUID, names: Sequence[str]) -> dict[str, UUID]:
+        names = list(dict.fromkeys(names))
+        now = datetime.now(UTC)
+        for batch in batched(names, _WRITE_BATCH_SIZE, strict=False):
+            rows = [{"id": uuid4(), "workspace_id": workspace_id, "name": name, "created_at": now} for name in batch]
+            await self._session.execute(
+                pg_insert(products).values(rows).on_conflict_do_nothing(index_elements=["workspace_id", "name"])
+            )
+        resolved: dict[str, UUID] = {}
+        for batch in batched(names, _WRITE_BATCH_SIZE, strict=False):
+            query = select(products.c.name, products.c.id).where(
+                products.c.workspace_id == workspace_id, products.c.name.in_(batch)
+            )
+            resolved.update({row.name: row.id for row in await self._session.execute(query)})
+        return resolved
+
     async def replace(
         self,
         transaction_id: UUID,
+        product_ids: Mapping[str, UUID],
         previous: Sequence[ExpensePosition],
         positions: Sequence[ExpensePosition],
     ) -> None:
@@ -59,6 +78,7 @@ class ExpensePositionRepository:
         for ordinal, position in enumerate(positions):
             values = position.model_dump()
             values["ordinal"] = ordinal
+            values["product_id"] = product_ids[position.name]
             if position.id in previous_ids:
                 values["position_id"] = values.pop("id")
                 updates.append(values)
@@ -74,6 +94,7 @@ class ExpensePositionRepository:
             )
             .values(
                 ordinal=bindparam("ordinal"),
+                product_id=bindparam("product_id"),
                 name=bindparam("name"),
                 quantity=bindparam("quantity"),
                 unit=bindparam("unit"),

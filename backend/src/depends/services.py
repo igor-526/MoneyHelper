@@ -26,6 +26,8 @@ from core.services import (
     MoneyValidationService,
     OperationBatchService,
     OperationKindService,
+    ProductGroupService,
+    ProductService,
     RateAveragingService,
     ReceiptPreviewService,
     TagService,
@@ -45,6 +47,8 @@ from depends.repositories import (
     FileRepositoryDep,
     FixedRateRepositoryDep,
     IconRepositoryDep,
+    ProductGroupRepositoryDep,
+    ProductRepositoryDep,
     TransactionFileRepositoryDep,
     TransactionRepositoryDep,
     UserRepositoryDep,
@@ -139,6 +143,16 @@ def get_fixed_rate_service(
     currencies: CurrencyRepositoryDep,
 ) -> FixedRateService:
     return FixedRateService(rates, wallets, workspaces, currencies)
+
+
+def get_product_service(products: ProductRepositoryDep) -> ProductService:
+    return ProductService(products)
+
+
+def get_product_group_service(
+    groups: ProductGroupRepositoryDep, products: ProductRepositoryDep
+) -> ProductGroupService:
+    return ProductGroupService(groups, products)
 
 
 def get_tag_service(tags: TransactionRepositoryDep) -> TagService:
@@ -292,6 +306,8 @@ ExpensePreviewJobServiceDep = Annotated[ExpensePreviewJobService, Depends(get_ex
 FileServiceDep = Annotated[FileService, Depends(get_file_service)]
 FixedRateServiceDep = Annotated[FixedRateService, Depends(get_fixed_rate_service)]
 IconServiceDep = Annotated[IconService, Depends(get_icon_service)]
+ProductServiceDep = Annotated[ProductService, Depends(get_product_service)]
+ProductGroupServiceDep = Annotated[ProductGroupService, Depends(get_product_group_service)]
 TagServiceDep = Annotated[TagService, Depends(get_tag_service)]
 TopupServiceDep = Annotated[TopupService, Depends(get_topup_service)]
 TransactionServiceDep = Annotated[TransactionService, Depends(get_transaction_service)]

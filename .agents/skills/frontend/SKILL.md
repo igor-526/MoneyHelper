@@ -13,7 +13,8 @@ description: Правила frontend MoneyHelper (стек, SOLID, слои, о�
   `@ant-design/icons` не используется. Серверное состояние — TanStack Query, роутинг — react-router.
 - Общение с backend — только по HTTP API; токены в cookies выставляет и читает backend, frontend шлёт запросы
   с `credentials: "include"` и не хранит токены в JS/`localStorage`/`sessionStorage`. Единственное исключение по
-  `localStorage` — предпочтения интерфейса: тема (`moneyhelper.theme`) и выбранный воркспейс (`moneyhelper.workspace`).
+  `localStorage` — предпочтения интерфейса: тема (`moneyhelper.theme`), выбранный воркспейс
+  (`moneyhelper.workspace`) и недавние группы товаров (`moneyhelper.recentProductGroups`).
 - Адрес backend — `VITE_API_URL` (`frontend/.env.example`); dev-сервер на порту 5173 (совпадает с `CORS_ORIGINS` backend).
 - Принципы SOLID для frontend:
   - **S**: компонент либо отображает (presentational), либо управляет данными (container/hook). Логика — в hooks и чистых функциях (`parseApiError`, `resolveTheme`, `resolveErrorMessage`), не в JSX.

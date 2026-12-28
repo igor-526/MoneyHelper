@@ -9,6 +9,7 @@ import { RegisterPage } from "@/features/auth/app/RegisterPage";
 import { RequireAuth } from "@/features/auth/app/RequireAuth";
 import { useSession } from "@/features/auth/hooks/session";
 import { CategoriesPage } from "@/features/categories/app/CategoriesPage";
+import { ProductsPage } from "@/features/products/app/ProductsPage";
 import { ExchangeRatesPage } from "@/features/exchange-rates/app/ExchangeRatesPage";
 import { SettingsPage } from "@/features/settings/app/SettingsPage";
 import { TransactionsPage } from "@/features/transactions/app/TransactionsPage";
@@ -48,6 +49,7 @@ export const routes: RouteObject[] = [
       { index: true, element: <Navigate to="/transactions" replace /> },
       { path: "wallets", element: <WalletsPage /> },
       { path: "categories", element: <CategoriesPage /> },
+      { path: "products", element: <ProductsPage /> },
       { path: "transactions", element: <TransactionsPage /> },
       { path: "analytics", element: <AnalyticsPage /> },
       { path: "exchange-rates", element: <ExchangeRatesPage /> },

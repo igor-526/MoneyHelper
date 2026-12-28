@@ -13,6 +13,8 @@ from repositories import (
     FileRepository,
     FixedRateRepository,
     IconRepository,
+    ProductGroupRepository,
+    ProductRepository,
     SeedingLockRepository,
     TransactionFileRepository,
     TransactionRepository,
@@ -61,6 +63,14 @@ def get_icon_repository(session: SessionDep) -> IconRepository:
     return IconRepository(session)
 
 
+def get_product_group_repository(session: SessionDep) -> ProductGroupRepository:
+    return ProductGroupRepository(session)
+
+
+def get_product_repository(session: SessionDep) -> ProductRepository:
+    return ProductRepository(session)
+
+
 def get_seeding_lock_repository(session: SessionDep) -> SeedingLockRepository:
     return SeedingLockRepository(session)
 
@@ -92,6 +102,8 @@ ExpensePositionRepositoryDep = Annotated[ExpensePositionRepository, Depends(get_
 FileRepositoryDep = Annotated[FileRepository, Depends(get_file_repository)]
 FixedRateRepositoryDep = Annotated[FixedRateRepository, Depends(get_fixed_rate_repository)]
 IconRepositoryDep = Annotated[IconRepository, Depends(get_icon_repository)]
+ProductGroupRepositoryDep = Annotated[ProductGroupRepository, Depends(get_product_group_repository)]
+ProductRepositoryDep = Annotated[ProductRepository, Depends(get_product_repository)]
 TransactionFileRepositoryDep = Annotated[TransactionFileRepository, Depends(get_transaction_file_repository)]
 TransactionRepositoryDep = Annotated[TransactionRepository, Depends(get_transaction_repository)]
 UserRepositoryDep = Annotated[UserRepository, Depends(get_user_repository)]

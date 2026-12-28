@@ -6,6 +6,7 @@ from .expense_position_repository import InMemoryExpensePositionRepository
 from .file_repository import InMemoryFileRepository
 from .fixed_rate_repository import InMemoryFixedRateRepository
 from .icon_repository import InMemoryIconRepository
+from .product_repository import InMemoryProductCatalog, InMemoryProductGroupRepository, InMemoryProductRepository
 from .s3 import FakeS3UrlBuilder, InMemoryS3Storage
 from .security import FakePasswordHasher, FakeTokenService
 from .transaction_file_repository import InMemoryTransactionFileRepository
@@ -25,6 +26,9 @@ __all__ = [
     "InMemoryFileRepository",
     "InMemoryFixedRateRepository",
     "InMemoryIconRepository",
+    "InMemoryProductCatalog",
+    "InMemoryProductGroupRepository",
+    "InMemoryProductRepository",
     "InMemoryS3Storage",
     "InMemoryTransactionFileRepository",
     "InMemoryTransactionRepository",

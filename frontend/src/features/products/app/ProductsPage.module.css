@@ -1,0 +1,35 @@
+.page {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.actions {
+  position: sticky;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.actionsMobile {
+  bottom: calc(60px + env(safe-area-inset-bottom));
+}
+
+.actionsDesktop {
+  bottom: 0;
+}
+
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.touch {
+  min-width: 44px;
+  min-height: 44px;
+}
