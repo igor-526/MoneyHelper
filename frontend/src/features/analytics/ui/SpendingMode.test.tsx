@@ -10,6 +10,19 @@ vi.mock("@/features/workspaces/hooks/useCurrentWorkspace", () => ({
 vi.mock("@/features/currencies/hooks/useCurrencies", () => ({
   useCurrencies: () => ({ data: [{ id: "rub", code: "RUB" }] }),
 }));
+vi.mock("@/hooks/useToast", () => ({
+  useToast: () => ({ warning: vi.fn(), error: vi.fn(), success: vi.fn(), dismiss: vi.fn() }),
+}));
+vi.mock("@/features/analytics/hooks/useSelectedProductLabels", () => ({
+  useSelectedProductLabels: () => [],
+}));
+vi.mock("@/features/analytics/hooks/usePositionAnalytics", () => ({
+  usePositionAnalytics: () => ({
+    isSuccess: false,
+    isPending: false,
+    data: undefined,
+  }),
+}));
 vi.mock("@/features/analytics/hooks/useAnalytics", () => ({
   useAnalytics: () => ({
     isSuccess: true,
@@ -50,6 +63,7 @@ describe("SpendingMode", () => {
     expect(within(table).getByText("Минимум").closest("tr")).toHaveTextContent("0 RUB");
     expect(within(table).getByText("Средняя").closest("tr")).toHaveTextContent("10 RUB");
     expect(within(table).getByText("Медиана").closest("tr")).toHaveTextContent("10 RUB");
+    expect(screen.queryByRole("radiogroup", { name: "Сумма или цена" })).not.toBeInTheDocument();
   });
 
   it("для пополнений читает bucket.income и показывает статистику пополнений", () => {

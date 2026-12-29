@@ -10,9 +10,11 @@ from core.schemas.api import (
     ExchangeRateHistoryOut,
     ExchangeRateHistoryQueryParams,
     ExchangeRatePointOut,
+    PositionAnalyticsOut,
+    PositionAnalyticsQueryParams,
 )
 from depends.auth import WorkspaceIdDep
-from depends.services import AnalyticsServiceDep, ExchangeRateHistoryServiceDep
+from depends.services import AnalyticsServiceDep, ExchangeRateHistoryServiceDep, PositionAnalyticsServiceDep
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}/analytics", tags=["Analytics"])
 
@@ -41,6 +43,28 @@ async def get_exchange_rate_history(
             wallet_id: [ExchangeRatePointOut(date=point.date, rate=point.rate) for point in points]
             for wallet_id, points in history.wallet_points.items()
         },
+    )
+
+
+@router.get("/positions", response_model=PositionAnalyticsOut)
+async def get_position_analytics(
+    params: Annotated[PositionAnalyticsQueryParams, Query()],
+    workspace_id: WorkspaceIdDep,
+    service: PositionAnalyticsServiceDep,
+) -> PositionAnalyticsOut:
+    return await service.get_positions(
+        workspace_id,
+        product_ids=params.product_ids,
+        group_ids=params.group_ids,
+        mode=params.mode,
+        unit_kind=params.unit_kind,
+        display_currency_id=params.display_currency,
+        date_from=params.date_from,
+        date_to=params.date_to,
+        include_excluded=params.include_excluded,
+        wallet_ids=params.wallet_ids,
+        category_ids=params.category_ids,
+        tag_filter=TagFilter.from_query(params.tags, params.untagged),
     )
 
 

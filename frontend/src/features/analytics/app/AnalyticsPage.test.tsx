@@ -11,6 +11,9 @@ import { createQueryClient } from "@/app/createQueryClient";
 import { ToastProvider } from "@/app/ToastProvider";
 import { type FakeHandler, FakeApiClient } from "@/test/FakeApiClient";
 import { createToastSpy } from "@/test/toastSpy";
+import { createCatalog } from "@/features/products/app/catalogFixture";
+import { DESKTOP_QUERY } from "@/hooks/useIsMobile";
+import { setMedia } from "@/test/matchMedia";
 import { AnalyticsPage } from "./AnalyticsPage";
 
 const TEST_WORKSPACE_ID = "workspace-1";
@@ -189,6 +192,68 @@ function setup(handler: FakeHandler, categories = CATEGORIES) {
 
 function analyticsRequests(api: FakeApiClient) {
   return api.requests.filter((r) => r.path === `/api/workspaces/${TEST_WORKSPACE_ID}/analytics`);
+}
+
+function positionRequests(api: FakeApiClient) {
+  return api.requests.filter(
+    (r) => r.path === `/api/workspaces/${TEST_WORKSPACE_ID}/analytics/positions`,
+  );
+}
+
+function positionSumResult(
+  buckets: { group_key: string; income: string; expense: string }[],
+  missingIds: string[] = [],
+) {
+  return {
+    display_currency_id: "cur2",
+    buckets,
+    unconverted_currencies: [],
+    missing_ids: missingIds,
+    mode: "sum",
+  };
+}
+
+function positionPriceResult(overrides: Record<string, unknown> = {}) {
+  return {
+    display_currency_id: "cur2",
+    unconverted_currencies: [],
+    missing_ids: [],
+    mode: "price",
+    unit_kind: "кг",
+    unit_label: "RUB/кг",
+    available_unit_kinds: [
+      { unit_kind: "кг", unit_label: "RUB/кг", position_count: 2 },
+      { unit_kind: "шт", unit_label: "RUB/шт", position_count: 1 },
+    ],
+    points: [
+      {
+        date: "2026-01-01",
+        price: "80.00",
+        amount: "80.00",
+        quantity: "1.0000000001",
+        position_count: 1,
+      },
+      {
+        date: "2026-01-03",
+        price: "90.00",
+        amount: "90.00",
+        quantity: "1",
+        position_count: 1,
+      },
+    ],
+    totals: {
+      min_price: "80.00",
+      min_date: "2026-01-01",
+      max_price: "90.00",
+      max_date: "2026-01-03",
+      avg_price: "85.00",
+      last_price: "90.00",
+      change_percent: "12.50",
+    },
+    unpriced_without_unit: 1,
+    unpriced_other_unit: 1,
+    ...overrides,
+  };
 }
 
 const BUCKETS = [
@@ -926,6 +991,255 @@ describe("AnalyticsPage", () => {
         expect(last?.tags).toBeUndefined();
         expect(last?.untagged).toBeUndefined();
       });
+    });
+  });
+
+  describe("фильтр товаров в режиме «Трата»", () => {
+    const DAY_BUCKETS = [{ group_key: "2026-01-01", income: "0", expense: "80.00" }];
+    const CATALOG = {
+      products: [{ id: "p-milk", name: "Молоко 3,2%" }],
+      groups: [{ id: "g-dairy", name: "Молочное" }],
+    };
+
+    function setupProducts(positions: (request: { query?: Record<string, unknown> }) => unknown) {
+      const catalog = createCatalog(TEST_WORKSPACE_ID, CATALOG);
+      return setup((request) => {
+        if (request.path.endsWith("/analytics/positions")) return positions(request);
+        if (request.path.includes("/products") || request.path.includes("/product-groups")) {
+          return catalog(request);
+        }
+        if (request.path.endsWith("/analytics")) {
+          return analyticsResult(
+            request.query?.group_by === "day"
+              ? [{ group_key: "2026-01-01", income: "0", expense: "150.00" }]
+              : BUCKETS,
+          );
+        }
+        return undefined;
+      });
+    }
+
+    async function openSpendingFilters() {
+      await userEvent.click(screen.getByText("Трата"));
+      await screen.findByText("Всего: 150.00 RUB");
+      await userEvent.click(screen.getByRole("button", { name: "Фильтры" }));
+      return screen.findByRole("dialog", { name: "Фильтры" });
+    }
+
+    async function findPicker() {
+      const search = await screen.findByRole("textbox", { name: "Поиск товаров и групп" });
+      const picker = search.closest("[role='dialog']");
+      if (!(picker instanceof HTMLElement)) throw new Error("Окно выбора не найдено");
+      return picker;
+    }
+
+    async function chooseMilk(dialog: HTMLElement) {
+      await userEvent.click(within(dialog).getByRole("button", { name: "Товар" }));
+      const picker = await findPicker();
+      await userEvent.type(
+        within(picker).getByRole("textbox", { name: "Поиск товаров и групп" }),
+        "мол",
+      );
+      await userEvent.click(
+        await within(picker).findByRole("checkbox", { name: "Выбрать «Молоко 3,2%»" }),
+      );
+      await userEvent.click(within(picker).getByRole("button", { name: "Готово" }));
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("textbox", { name: "Поиск товаров и групп" }),
+        ).not.toBeInTheDocument(),
+      );
+    }
+
+    it("показывает поле «Товар» только в «Трата» и не учитывает его в других режимах", async () => {
+      const { wrapper } = setupProducts(() => positionSumResult(DAY_BUCKETS));
+      render(<AnalyticsPage />, { wrapper });
+      await screen.findByText("По всем категориям");
+
+      await userEvent.click(screen.getByRole("button", { name: "Фильтры" }));
+      let dialog = await screen.findByRole("dialog", { name: "Фильтры" });
+      expect(within(dialog).queryByRole("button", { name: "Товар" })).not.toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Сбросить" }));
+
+      await userEvent.click(
+        within(screen.getByRole("radiogroup", { name: "Направление" })).getByText("Доход"),
+      );
+      await userEvent.click(
+        within(screen.getByRole("radiogroup", { name: "Режим" })).getByText("Пополнения"),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Фильтры" }));
+      dialog = await screen.findByRole("dialog", { name: "Фильтры" });
+      expect(within(dialog).queryByRole("button", { name: "Товар" })).not.toBeInTheDocument();
+    });
+
+    it("переключает источник данных на /analytics/positions и сохраняет выбор при смене режима", async () => {
+      const { api, wrapper } = setupProducts(() => positionSumResult(DAY_BUCKETS));
+      render(<AnalyticsPage />, { wrapper });
+      const dialog = await openSpendingFilters();
+      await chooseMilk(dialog);
+      expect(within(dialog).getByText("Молоко 3,2%")).toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));
+      await waitFor(() => expect(dialog).not.toBeVisible());
+
+      await waitFor(() =>
+        expect(positionRequests(api).at(-1)?.query).toMatchObject({
+          mode: "sum",
+          product_ids: "p-milk",
+        }),
+      );
+      expect(analyticsRequests(api).at(-1)?.query?.group_by).toBe("day");
+      const badge = screen
+        .getByRole("button", { name: "Фильтры" })
+        .closest(".ant-badge") as HTMLElement;
+      expect(within(badge).getByText("1")).toBeInTheDocument();
+      expect(await screen.findByText("Молоко 3,2%")).toBeInTheDocument();
+      expect(await screen.findByText("Всего: 80.00 RUB")).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: "Сумма" })).toBeChecked();
+
+      await userEvent.click(
+        within(screen.getByRole("radiogroup", { name: "Режим" })).getByText("Категории"),
+      );
+      await screen.findByText("По всем категориям");
+      const before = positionRequests(api).length;
+      await userEvent.click(
+        within(screen.getByRole("radiogroup", { name: "Режим" })).getByText("Трата"),
+      );
+      await waitFor(() => expect(positionRequests(api).length).toBeGreaterThan(before));
+      expect(positionRequests(api).at(-1)?.query?.product_ids).toBe("p-milk");
+    });
+
+    it("закрытие выбора возвращает в фильтры без потери черновика", async () => {
+      const { api, wrapper } = setupProducts(() => positionSumResult(DAY_BUCKETS));
+      render(<AnalyticsPage />, { wrapper });
+      const dialog = await openSpendingFilters();
+      const wallet = within(dialog).getByRole("combobox", { name: "Кошелёк" });
+      const dropdown = await openSelectDropdown(wallet);
+      await userEvent.click(within(dropdown).getByText("Наличные"));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Товар" }));
+      const picker = await findPicker();
+      await userEvent.click(within(picker).getByRole("button", { name: "Close" }));
+      const filters = await screen.findByRole("dialog", { name: "Фильтры" });
+      await userEvent.click(within(filters).getByRole("button", { name: "Применить" }));
+      await waitFor(() => expect(analyticsRequests(api).at(-1)?.query?.wallet_ids).toBe("w1"));
+    });
+
+    it("в режиме «Цена» показывает линию, выбор единицы и итоги", async () => {
+      const { api, wrapper } = setupProducts((request) =>
+        request.query?.mode === "price" ? positionPriceResult() : positionSumResult(DAY_BUCKETS),
+      );
+      render(<AnalyticsPage />, { wrapper });
+      const dialog = await openSpendingFilters();
+      await chooseMilk(dialog);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));
+      await screen.findByRole("radio", { name: "Сумма" });
+      setMedia(DESKTOP_QUERY, true);
+      await userEvent.click(screen.getByText("Цена"));
+      expect(await screen.findByRole("img", { name: "График цены, RUB/кг" })).toBeInTheDocument();
+      expect(screen.getByText("Цена, RUB/кг")).toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: "Единица измерения" })).toBeInTheDocument();
+      expect(screen.getByRole("table", { name: "Итоги цены" })).toBeInTheDocument();
+      expect(screen.getByText(/Не учтено в цене/)).toBeInTheDocument();
+      await waitFor(() =>
+        expect(positionRequests(api).at(-1)?.query).toMatchObject({ mode: "price" }),
+      );
+      await userEvent.click(screen.getByRole("combobox", { name: "Единица измерения" }));
+      await userEvent.click(await screen.findByText("RUB/шт (1)"));
+      await waitFor(() =>
+        expect(positionRequests(api).at(-1)?.query).toMatchObject({
+          mode: "price",
+          unit_kind: "шт",
+        }),
+      );
+
+      await userEvent.click(screen.getByRole("checkbox", { name: /Не участвует в аналитике/ }));
+      await waitFor(() =>
+        expect(positionRequests(api).at(-1)?.query).toMatchObject({
+          mode: "price",
+          include_excluded: true,
+        }),
+      );
+      expect(positionRequests(api).at(-1)?.query?.unit_kind).toBeUndefined();
+    });
+
+    it("показывает пустые состояния суммы и цены", async () => {
+      const { wrapper } = setupProducts((request) =>
+        request.query?.mode === "price"
+          ? positionPriceResult({
+              points: [],
+              totals: null,
+              available_unit_kinds: [],
+              unpriced_without_unit: 2,
+              unpriced_other_unit: 0,
+            })
+          : positionSumResult([]),
+      );
+      render(<AnalyticsPage />, { wrapper });
+      const dialog = await openSpendingFilters();
+      await chooseMilk(dialog);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));
+      expect(await screen.findByText("За выбранный период покупок нет")).toBeInTheDocument();
+    });
+
+    it("в цене без единиц предлагает переключиться на сумму", async () => {
+      const { wrapper } = setupProducts((request) =>
+        request.query?.mode === "price"
+          ? positionPriceResult({
+              points: [],
+              totals: null,
+              available_unit_kinds: [],
+              unpriced_without_unit: 2,
+              unpriced_other_unit: 0,
+            })
+          : positionSumResult(DAY_BUCKETS),
+      );
+      render(<AnalyticsPage />, { wrapper });
+      const dialog = await openSpendingFilters();
+      await chooseMilk(dialog);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));
+      await userEvent.click(await screen.findByText("Цена"));
+      expect(
+        await screen.findByText("Нет позиций с единицей измерения, цену посчитать нельзя"),
+      ).toBeInTheDocument();
+    });
+
+    it("убирает устаревшие идентификаторы и показывает уведомление", async () => {
+      const { api, wrapper } = setupProducts(() => positionSumResult(DAY_BUCKETS, ["p-milk"]));
+      render(<AnalyticsPage />, { wrapper });
+      const dialog = await openSpendingFilters();
+      await chooseMilk(dialog);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));
+      expect(
+        await screen.findByText("Часть выбора товаров больше не существует"),
+      ).toBeInTheDocument();
+      await waitFor(() => expect(positionRequests(api).length).toBeGreaterThan(0));
+      await waitFor(() =>
+        expect(analyticsRequests(api).at(-1)?.query).toMatchObject({ group_by: "day" }),
+      );
+
+      const again = await openSpendingFilters();
+      await chooseMilk(again);
+      await userEvent.click(within(again).getByRole("button", { name: "Применить" }));
+      expect(
+        await screen.findAllByText("Часть выбора товаров больше не существует"),
+      ).not.toHaveLength(0);
+      await waitFor(() =>
+        expect(analyticsRequests(api).at(-1)?.query).toMatchObject({ group_by: "day" }),
+      );
+      expect(screen.queryByRole("radio", { name: "Сумма" })).not.toBeInTheDocument();
+    });
+
+    it("на телефоне итоги цены показаны списком", async () => {
+      setMedia(DESKTOP_QUERY, false);
+      const { wrapper } = setupProducts((request) =>
+        request.query?.mode === "price" ? positionPriceResult() : positionSumResult(DAY_BUCKETS),
+      );
+      render(<AnalyticsPage />, { wrapper });
+      const dialog = await openSpendingFilters();
+      await chooseMilk(dialog);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Применить" }));
+      await userEvent.click(await screen.findByText("Цена"));
+      expect(await screen.findByLabelText("Итоги цены")).toBeInTheDocument();
+      expect(screen.queryByRole("table", { name: "Итоги цены" })).not.toBeInTheDocument();
     });
   });
 });

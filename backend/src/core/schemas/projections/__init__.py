@@ -1,4 +1,4 @@
-from .analytics import DatedTopupLegRecord, LegRecord, TopupLegRecord
+from .analytics import DatedTopupLegRecord, LegRecord, PositionAggregateRecord, TopupLegRecord
 from .auth import AccessClaims, RefreshClaims, TokenPair
 from .exchange_rate import (
     CurrencyExchangeRates,
@@ -49,6 +49,7 @@ __all__ = [
     "FixedRateFilters",
     "FixedRateObservation",
     "LegRecord",
+    "PositionAggregateRecord",
     "LockedWalletSettings",
     "PhotoExtraction",
     "RecognitionCategory",

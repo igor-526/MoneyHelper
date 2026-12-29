@@ -107,6 +107,22 @@ describe("окно выбора товаров и групп", () => {
     expect(created?.body).toEqual({ name: "Кефир" });
   });
 
+  it("не показывает создание группы, если оно запрещено", async () => {
+    setMedia(DESKTOP_QUERY, true);
+    renderPicker(
+      { selectable: "products-and-groups", allowCreateGroup: false },
+      { groups: [{ id: "g-bread", name: "Хлеб" }] },
+    );
+    const dialog = await screen.findByRole("dialog", { name: "В группу" });
+    await userEvent.type(
+      within(dialog).getByRole("textbox", { name: "Поиск товаров и групп" }),
+      "Кефир",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Создать группу «Кефир»" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("показывает недавние группы с устройства", async () => {
     window.localStorage.setItem(
       RECENT_PRODUCT_GROUPS_KEY,

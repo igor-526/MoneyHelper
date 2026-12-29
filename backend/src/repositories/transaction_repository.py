@@ -51,6 +51,41 @@ def shared_topup_ids(workspace_id: UUID, *, range_start: datetime | None = None)
     return query
 
 
+def apply_analytics_transaction_filters(
+    query: Any,
+    *,
+    workspace_id: UUID,
+    date_from: datetime | None,
+    date_to: datetime | None,
+    wallet_id: UUID | None = None,
+    category_id: UUID | None = None,
+    wallet_ids: Sequence[UUID] | None = None,
+    category_ids: Sequence[UUID] | None = None,
+    include_excluded: bool = False,
+    tag_filter: TagFilter | None = None,
+) -> Any:
+    query = query.where(
+        transactions.c.workspace_id == workspace_id,
+        transactions.c.linked_expense_id.is_(None),
+        transactions.c.is_rate_only.is_(False),
+    )
+    if date_from is not None:
+        query = query.where(transactions.c.occurred_at >= date_from)
+    if date_to is not None:
+        query = query.where(transactions.c.occurred_at <= date_to)
+    if wallet_id is not None:
+        query = query.where(transactions.c.wallet_id == wallet_id)
+    if category_id is not None:
+        query = query.where(transactions.c.category_id == category_id)
+    if wallet_ids is not None:
+        query = query.where(transactions.c.wallet_id.in_(wallet_ids))
+    if category_ids is not None:
+        query = query.where(transactions.c.category_id.in_(category_ids))
+    if not include_excluded:
+        query = query.where(transactions.c.exclude_from_analytics.is_(False))
+    return _apply_tag_filter(query, tag_filter)
+
+
 def _apply_tag_filter(query: Any, tag_filter: TagFilter | None) -> Any:
     if tag_filter is None or not tag_filter.is_active:
         return query
@@ -217,45 +252,34 @@ class TransactionRepository:
         include_excluded: bool = False,
         tag_filter: TagFilter | None = None,
     ) -> list[LegRecord]:
-        query = (
-            select(
-                transactions.c.wallet_id,
-                transactions.c.category_id,
-                transaction_legs.c.currency_id,
-                transaction_legs.c.amount,
-                transactions.c.occurred_at,
-                categories.c.type,
-            )
-            .select_from(
-                transaction_legs.join(transactions, transactions.c.id == transaction_legs.c.transaction_id).join(
-                    categories, categories.c.id == transactions.c.category_id
-                )
-            )
-            .where(
-                transactions.c.workspace_id == workspace_id,
-                transactions.c.linked_expense_id.is_(None),
-                transactions.c.is_rate_only.is_(False),
+        query = select(
+            transactions.c.wallet_id,
+            transactions.c.category_id,
+            transaction_legs.c.currency_id,
+            transaction_legs.c.amount,
+            transactions.c.occurred_at,
+            categories.c.type,
+        ).select_from(
+            transaction_legs.join(transactions, transactions.c.id == transaction_legs.c.transaction_id).join(
+                categories, categories.c.id == transactions.c.category_id
             )
         )
-        if date_from is not None:
-            query = query.where(transactions.c.occurred_at >= date_from)
-        if date_to is not None:
-            query = query.where(transactions.c.occurred_at <= date_to)
-        if wallet_id is not None:
-            query = query.where(transactions.c.wallet_id == wallet_id)
-        if category_id is not None:
-            query = query.where(transactions.c.category_id == category_id)
-        if wallet_ids is not None:
-            query = query.where(transactions.c.wallet_id.in_(wallet_ids))
-        if category_ids is not None:
-            query = query.where(transactions.c.category_id.in_(category_ids))
+        query = apply_analytics_transaction_filters(
+            query,
+            workspace_id=workspace_id,
+            date_from=date_from,
+            date_to=date_to,
+            wallet_id=wallet_id,
+            category_id=category_id,
+            wallet_ids=wallet_ids,
+            category_ids=category_ids,
+            include_excluded=include_excluded,
+            tag_filter=tag_filter,
+        )
         if currency_id is not None:
             query = query.where(transaction_legs.c.currency_id == currency_id)
         if type is not None:
             query = query.where(categories.c.type == type)
-        if not include_excluded:
-            query = query.where(transactions.c.exclude_from_analytics.is_(False))
-        query = _apply_tag_filter(query, tag_filter)
         rows = await self._session.execute(query)
         return [
             LegRecord(

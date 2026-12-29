@@ -248,6 +248,15 @@ class InMemoryProductGroupRepository:
                 return group.name
         return None
 
+    async def list_product_ids_in_groups(self, workspace_id: UUID, group_ids: Sequence[UUID]) -> set[UUID]:
+        tree_ids = self.catalog.reaches(group_ids)
+        selected: set[UUID] = set()
+        for group_id, product_id in self.catalog.product_links:
+            product = self.catalog.products.get(product_id)
+            if group_id in tree_ids and product is not None and product.workspace_id == workspace_id:
+                selected.add(product_id)
+        return selected
+
     async def list_descendant_ids(self, group_ids: Sequence[UUID]) -> set[UUID]:
         return self.catalog.descendants(group_ids)
 

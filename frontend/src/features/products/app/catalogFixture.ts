@@ -143,6 +143,23 @@ export function createCatalog(workspaceId: string, options: CatalogOptions = {})
       return { ids: [id, ...descendantsOf(id)] };
     }
 
+    const oneProduct = rest.match(/^\/products\/([^/]+)$/);
+    if (method === "GET" && oneProduct) {
+      const product = products.find((item) => item.id === oneProduct[1]);
+      if (!product) {
+        throw new ApiError({ kind: "not_found", status: 404, detail: "Товар не найден" });
+      }
+      return {
+        ...productView(product),
+        groups: [...productLinks.entries()]
+          .filter(([, ids]) => ids.has(product.id))
+          .map(([groupId]) => ({
+            id: groupId,
+            name: groups.find((group) => group.id === groupId)?.name ?? groupId,
+          })),
+      };
+    }
+
     const one = rest.match(/^\/product-groups\/([^/]+)$/);
     if (one) {
       const id = one[1] ?? "";

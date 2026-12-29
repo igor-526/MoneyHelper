@@ -176,6 +176,20 @@ class ProductGroupRepository:
             await self._session.execute(select(reach.c.origin_name).where(reach.c.node_id.in_(parent_ids)).limit(1))
         ).scalar_one_or_none()
 
+    async def list_product_ids_in_groups(self, workspace_id: UUID, group_ids: Sequence[UUID]) -> set[UUID]:
+        if not group_ids:
+            return set()
+        tree_ids = set(group_ids) | await self.list_descendant_ids(group_ids)
+        query = (
+            select(product_group_products.c.product_id)
+            .join(products, products.c.id == product_group_products.c.product_id)
+            .where(
+                product_group_products.c.group_id.in_(tree_ids),
+                products.c.workspace_id == workspace_id,
+            )
+        )
+        return set((await self._session.execute(query)).scalars())
+
     async def list_descendant_ids(self, group_ids: Sequence[UUID]) -> set[UUID]:
         tree = (
             select(product_group_groups.c.child_id)

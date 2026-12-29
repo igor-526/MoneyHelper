@@ -8,10 +8,11 @@ export function analyticsQueryKey(workspaceId: string) {
   return ["analytics", workspaceId] as const;
 }
 
-export function useAnalytics(filters: AnalyticsFilters) {
+export function useAnalytics(filters: AnalyticsFilters, enabled = true) {
   const api = useApiClient();
   const workspaceId = useCurrentWorkspaceId();
   return useQuery({
+    enabled,
     queryKey: [...analyticsQueryKey(workspaceId), filters],
     queryFn: ({ signal }) => getAnalytics(api, workspaceId, filters, signal),
   });

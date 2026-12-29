@@ -7,7 +7,13 @@ from .expense_position import (
     MAX_EXPENSE_POSITIONS,
     ExpensePosition,
 )
-from .expense_position_unit import ExpensePositionUnit, normalize_expense_position_unit
+from .expense_position_unit import (
+    ExpensePositionUnit,
+    convert_quantity,
+    known_unit_kinds,
+    normalize_expense_position_unit,
+    unit_kind_of,
+)
 from .expense_preview_job import ExpensePreviewJobError, ExpensePreviewJobStatus
 from .file import AI_PREVIEW_IMAGE_CONTENT_TYPES, IMAGE_CONTENT_TYPES, FileAttachment, StoredFile
 from .fixed_rate import FixedRate
@@ -36,6 +42,8 @@ __all__ = [
     "EXPENSE_POSITION_UNIT_LENGTH",
     "ExpensePosition",
     "ExpensePositionUnit",
+    "convert_quantity",
+    "known_unit_kinds",
     "ExpensePreviewJobError",
     "ExpensePreviewJobStatus",
     "FileAttachment",
@@ -46,6 +54,7 @@ __all__ = [
     "MAX_FILTER_TAGS",
     "MAX_TAGS_PER_OPERATION",
     "normalize_expense_position_unit",
+    "unit_kind_of",
     "PRODUCT_GROUP_NAME_LENGTH",
     "Product",
     "ProductGroup",

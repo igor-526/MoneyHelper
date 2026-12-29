@@ -4,7 +4,14 @@ from uuid import uuid4
 
 import pytest
 
-from core.entities import Currency, ExpensePosition, ExpensePositionUnit, normalize_expense_position_unit
+from core.entities import (
+    Currency,
+    ExpensePosition,
+    ExpensePositionUnit,
+    convert_quantity,
+    normalize_expense_position_unit,
+    unit_kind_of,
+)
 from core.entities.expense_position_unit import _ALIASES, _unit_key
 from core.exceptions import ClientError
 from core.schemas.api import ExpensePositionUpdate, ExpensePreviewPosition
@@ -30,6 +37,37 @@ from core.services import ExpensePositionService
 )
 def test_normalize_expense_position_unit(raw: str | None, expected: ExpensePositionUnit | None) -> None:
     assert normalize_expense_position_unit(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("unit", "quantity", "kind", "converted"),
+    [
+        ("г", Decimal("500"), "кг", Decimal("0.5")),
+        ("кг", Decimal("1"), "кг", Decimal("1")),
+        ("мл", Decimal("250"), "л", Decimal("0.25")),
+        ("гал", Decimal("1"), "л", Decimal("3.785411784")),
+        ("пара", Decimal("2"), "шт", Decimal("4")),
+        ("дюж", Decimal("1"), "шт", Decimal("12")),
+        ("см", Decimal("50"), "м", Decimal("0.5")),
+        ("м²", Decimal("2"), "м²", Decimal("2")),
+        ("Вт", Decimal("1500"), "кВт", Decimal("1.5")),
+        ("ккал", Decimal("100"), "ккал", Decimal("100")),
+        ("кВт·ч", Decimal("2"), "кВт·ч", Decimal("2")),
+        ("МБ", Decimal("500"), "ГБ", Decimal("0.5")),
+        ("мин", Decimal("60"), "ч", Decimal("1")),
+        ("упак", Decimal("3"), "упак", Decimal("3")),
+        ("мес", Decimal("1"), "мес", Decimal("1")),
+    ],
+)
+def test_convert_quantity(unit: str, quantity: Decimal, kind: str, converted: Decimal) -> None:
+    assert convert_quantity(unit, quantity) == (kind, converted)
+
+
+def test_package_is_not_pieces_and_missing_unit_has_no_kind() -> None:
+    assert unit_kind_of("упак") == "упак"
+    assert unit_kind_of("шт") == "шт"
+    assert convert_quantity(None, Decimal("1")) is None
+    assert unit_kind_of(None) is None
 
 
 def test_unit_catalog_keys_are_unambiguous() -> None:

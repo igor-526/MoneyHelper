@@ -26,6 +26,7 @@ from core.services import (
     MoneyValidationService,
     OperationBatchService,
     OperationKindService,
+    PositionAnalyticsService,
     ProductGroupService,
     ProductService,
     RateAveragingService,
@@ -237,6 +238,19 @@ def get_analytics_service(
     return AnalyticsService(transactions, currencies, wallets, workspaces, RateAveragingService(transactions))
 
 
+def get_position_analytics_service(
+    positions: ExpensePositionRepositoryDep,
+    groups: ProductGroupRepositoryDep,
+    transactions: TransactionRepositoryDep,
+    currencies: CurrencyRepositoryDep,
+    wallets: WalletRepositoryDep,
+    workspaces: WorkspaceRepositoryDep,
+) -> PositionAnalyticsService:
+    return PositionAnalyticsService(
+        positions, groups, currencies, wallets, workspaces, RateAveragingService(transactions)
+    )
+
+
 def get_exchange_rate_history_service(
     history: TransactionRepositoryDep,
     fixed_rates: FixedRateRepositoryDep,
@@ -293,6 +307,7 @@ def get_expense_preview_context_service(
 
 
 AnalyticsServiceDep = Annotated[AnalyticsService, Depends(get_analytics_service)]
+PositionAnalyticsServiceDep = Annotated[PositionAnalyticsService, Depends(get_position_analytics_service)]
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 CategoryServiceDep = Annotated[CategoryService, Depends(get_category_service)]
 CurrencyServiceDep = Annotated[CurrencyService, Depends(get_currency_service)]

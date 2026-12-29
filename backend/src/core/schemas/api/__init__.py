@@ -5,6 +5,11 @@ from .analytics import (
     ExchangeRateHistoryOut,
     ExchangeRateHistoryQueryParams,
     ExchangeRatePointOut,
+    PositionAnalyticsOut,
+    PositionAnalyticsQueryParams,
+    PositionPricePointOut,
+    PositionPriceTotalsOut,
+    PositionUnitKindOut,
 )
 from .auth import (
     MAX_EMAIL_LENGTH,
@@ -100,6 +105,11 @@ __all__ = [
     "ExchangeRateHistoryQueryParams",
     "ExchangeRateOut",
     "ExchangeRatePointOut",
+    "PositionAnalyticsOut",
+    "PositionAnalyticsQueryParams",
+    "PositionPricePointOut",
+    "PositionPriceTotalsOut",
+    "PositionUnitKindOut",
     "ExpenseBatchCreate",
     "ExpenseBatchCreateInput",
     "ExpenseBatchCreated",

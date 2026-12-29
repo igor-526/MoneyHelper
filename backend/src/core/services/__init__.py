@@ -22,6 +22,7 @@ from .icon_service import IconService
 from .money_validation_service import MoneyValidationService
 from .operation_batch_service import OperationBatchService
 from .operation_kind_service import OperationKindService
+from .position_analytics_service import PositionAnalyticsService
 from .product_group_service import ProductGroupService
 from .product_service import ProductService
 from .rate_averaging_service import RateAveragingService
@@ -59,6 +60,7 @@ __all__ = [
     "MoneyValidationService",
     "OperationBatchService",
     "OperationKindService",
+    "PositionAnalyticsService",
     "RateAveragingService",
     "ReceiptPreviewService",
     "ProductGroupService",

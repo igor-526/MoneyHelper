@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -33,3 +33,14 @@ class DatedTopupLegRecord(TopupLegRecord):
 
     wallet_id: UUID = Field(description="Идентификатор кошелька")
     occurred_at: datetime = Field(description="Момент пополнения")
+
+
+class PositionAggregateRecord(BaseSchema):
+    """Агрегат позиций расхода за день, валюту и единицу измерения."""
+
+    day: date = Field(description="Календарный день расхода")
+    currency_id: UUID = Field(description="Валюта ноги расхода")
+    unit: str | None = Field(description="Единица измерения позиций агрегата")
+    amount: Decimal = Field(description="Сумма стоимостей позиций")
+    quantity: Decimal = Field(description="Сумма количеств позиций")
+    position_count: int = Field(description="Число позиций в агрегате")

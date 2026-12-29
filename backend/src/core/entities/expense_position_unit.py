@@ -1,3 +1,4 @@
+from decimal import Decimal
 from enum import StrEnum
 
 
@@ -288,3 +289,107 @@ _UNIT_BY_KEY.update({_unit_key(alias): unit for unit, aliases in _ALIASES.items(
 
 def normalize_expense_position_unit(value: str | None) -> ExpensePositionUnit | None:
     return _UNIT_BY_KEY.get(_unit_key(value)) if value else None
+
+
+def _d(value: str) -> Decimal:
+    return Decimal(value)
+
+
+_UNIT_CONVERSIONS: dict[ExpensePositionUnit, tuple[str, Decimal]] = {
+    ExpensePositionUnit.MICROGRAM: ("кг", _d("0.000000001")),
+    ExpensePositionUnit.MILLIGRAM: ("кг", _d("0.000001")),
+    ExpensePositionUnit.GRAM: ("кг", _d("0.001")),
+    ExpensePositionUnit.KILOGRAM: ("кг", _d("1")),
+    ExpensePositionUnit.CENTNER: ("кг", _d("100")),
+    ExpensePositionUnit.TONNE: ("кг", _d("1000")),
+    ExpensePositionUnit.CARAT: ("кг", _d("0.0002")),
+    ExpensePositionUnit.OUNCE: ("кг", _d("0.028349523125")),
+    ExpensePositionUnit.POUND: ("кг", _d("0.45359237")),
+    ExpensePositionUnit.STONE: ("кг", _d("6.35029318")),
+    ExpensePositionUnit.MICROLITRE: ("л", _d("0.000001")),
+    ExpensePositionUnit.MILLILITRE: ("л", _d("0.001")),
+    ExpensePositionUnit.CENTILITRE: ("л", _d("0.01")),
+    ExpensePositionUnit.DECILITRE: ("л", _d("0.1")),
+    ExpensePositionUnit.LITRE: ("л", _d("1")),
+    ExpensePositionUnit.HECTOLITRE: ("л", _d("100")),
+    ExpensePositionUnit.CUBIC_MILLIMETRE: ("л", _d("0.000001")),
+    ExpensePositionUnit.CUBIC_CENTIMETRE: ("л", _d("0.001")),
+    ExpensePositionUnit.CUBIC_DECIMETRE: ("л", _d("1")),
+    ExpensePositionUnit.CUBIC_METRE: ("л", _d("1000")),
+    ExpensePositionUnit.GALLON: ("л", _d("3.785411784")),
+    ExpensePositionUnit.QUART: ("л", _d("0.946352946")),
+    ExpensePositionUnit.PINT: ("л", _d("0.473176473")),
+    ExpensePositionUnit.FLUID_OUNCE: ("л", _d("0.0295735295625")),
+    ExpensePositionUnit.PIECE: ("шт", _d("1")),
+    ExpensePositionUnit.PAIR: ("шт", _d("2")),
+    ExpensePositionUnit.DOZEN: ("шт", _d("12")),
+    ExpensePositionUnit.MICROMETRE: ("м", _d("0.000001")),
+    ExpensePositionUnit.MILLIMETRE: ("м", _d("0.001")),
+    ExpensePositionUnit.CENTIMETRE: ("м", _d("0.01")),
+    ExpensePositionUnit.DECIMETRE: ("м", _d("0.1")),
+    ExpensePositionUnit.METRE: ("м", _d("1")),
+    ExpensePositionUnit.LINEAR_METRE: ("м", _d("1")),
+    ExpensePositionUnit.KILOMETRE: ("м", _d("1000")),
+    ExpensePositionUnit.INCH: ("м", _d("0.0254")),
+    ExpensePositionUnit.FOOT: ("м", _d("0.3048")),
+    ExpensePositionUnit.YARD: ("м", _d("0.9144")),
+    ExpensePositionUnit.MILE: ("м", _d("1609.344")),
+    ExpensePositionUnit.NAUTICAL_MILE: ("м", _d("1852")),
+    ExpensePositionUnit.SQUARE_MILLIMETRE: ("м²", _d("0.000001")),
+    ExpensePositionUnit.SQUARE_CENTIMETRE: ("м²", _d("0.0001")),
+    ExpensePositionUnit.SQUARE_DECIMETRE: ("м²", _d("0.01")),
+    ExpensePositionUnit.SQUARE_METRE: ("м²", _d("1")),
+    ExpensePositionUnit.SQUARE_KILOMETRE: ("м²", _d("1000000")),
+    ExpensePositionUnit.SQUARE_INCH: ("м²", _d("0.00064516")),
+    ExpensePositionUnit.SQUARE_FOOT: ("м²", _d("0.09290304")),
+    ExpensePositionUnit.ARE: ("м²", _d("100")),
+    ExpensePositionUnit.HECTARE: ("м²", _d("10000")),
+    ExpensePositionUnit.ACRE: ("м²", _d("4046.8564224")),
+    ExpensePositionUnit.WATT_HOUR: ("кВт·ч", _d("0.001")),
+    ExpensePositionUnit.KILOWATT_HOUR: ("кВт·ч", _d("1")),
+    ExpensePositionUnit.MEGAWATT_HOUR: ("кВт·ч", _d("1000")),
+    ExpensePositionUnit.JOULE: ("кВт·ч", _d("1") / _d("3600000")),
+    ExpensePositionUnit.KILOJOULE: ("кВт·ч", _d("1") / _d("3600")),
+    ExpensePositionUnit.KILOCALORIE: ("ккал", _d("1")),
+    ExpensePositionUnit.WATT: ("кВт", _d("0.001")),
+    ExpensePositionUnit.KILOWATT: ("кВт", _d("1")),
+    ExpensePositionUnit.BYTE: ("ГБ", _d("0.000000001")),
+    ExpensePositionUnit.KILOBYTE: ("ГБ", _d("0.000001")),
+    ExpensePositionUnit.MEGABYTE: ("ГБ", _d("0.001")),
+    ExpensePositionUnit.GIGABYTE: ("ГБ", _d("1")),
+    ExpensePositionUnit.TERABYTE: ("ГБ", _d("1000")),
+    ExpensePositionUnit.KIBIBYTE: ("ГБ", Decimal(1024) / Decimal(1_000_000_000)),
+    ExpensePositionUnit.MEBIBYTE: ("ГБ", Decimal(1024**2) / Decimal(1_000_000_000)),
+    ExpensePositionUnit.GIBIBYTE: ("ГБ", Decimal(1024**3) / Decimal(1_000_000_000)),
+    ExpensePositionUnit.TEBIBYTE: ("ГБ", Decimal(1024**4) / Decimal(1_000_000_000)),
+    ExpensePositionUnit.SECOND: ("ч", _d("1") / _d("3600")),
+    ExpensePositionUnit.MINUTE: ("ч", _d("1") / _d("60")),
+    ExpensePositionUnit.HOUR: ("ч", _d("1")),
+    ExpensePositionUnit.DAY: ("ч", _d("24")),
+    ExpensePositionUnit.WEEK: ("ч", _d("168")),
+}
+
+
+def unit_kind_of(unit: str | None) -> str | None:
+    if not unit:
+        return None
+    parsed = normalize_expense_position_unit(unit)
+    if parsed is None:
+        return unit
+    conversion = _UNIT_CONVERSIONS.get(parsed)
+    return conversion[0] if conversion is not None else parsed.value
+
+
+def convert_quantity(unit: str | None, quantity: Decimal) -> tuple[str, Decimal] | None:
+    kind = unit_kind_of(unit)
+    if kind is None or unit is None:
+        return None
+    parsed = normalize_expense_position_unit(unit)
+    factor = _UNIT_CONVERSIONS[parsed][1] if parsed is not None and parsed in _UNIT_CONVERSIONS else Decimal("1")
+    return kind, quantity * factor
+
+
+def known_unit_kinds() -> frozenset[str]:
+    kinds = {kind for kind, _ in _UNIT_CONVERSIONS.values()}
+    kinds.update(unit.value for unit in ExpensePositionUnit if unit not in _UNIT_CONVERSIONS)
+    return frozenset(kinds)

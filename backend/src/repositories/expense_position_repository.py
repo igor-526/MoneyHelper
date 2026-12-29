@@ -1,18 +1,21 @@
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from itertools import batched
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import bindparam, insert, select
+from sqlalchemy import bindparam, func, insert, select
 from sqlalchemy import delete as sa_delete
 from sqlalchemy import update as sa_update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.entities import ExpensePosition
-from models import expense_positions, products, transactions
+from core.entities import CategoryType, ExpensePosition
+from core.schemas import PositionAggregateRecord, TagFilter
+from models import categories, expense_positions, products, transactions, wallets
+
+from .transaction_repository import apply_analytics_transaction_filters
 
 _WRITE_BATCH_SIZE = 500
 
@@ -105,3 +108,61 @@ class ExpensePositionRepository:
             await self._session.execute(update, list(batch))
         for batch in batched(additions, _WRITE_BATCH_SIZE, strict=False):
             await self._session.execute(insert(expense_positions), list(batch))
+
+    async def aggregate_for_analytics(
+        self,
+        workspace_id: UUID,
+        product_ids: Sequence[UUID],
+        *,
+        date_from: datetime | None,
+        date_to: datetime | None,
+        wallet_ids: Sequence[UUID] | None = None,
+        category_ids: Sequence[UUID] | None = None,
+        include_excluded: bool = False,
+        tag_filter: TagFilter | None = None,
+        type: CategoryType = CategoryType.EXPENSE,
+    ) -> list[PositionAggregateRecord]:
+        if not product_ids:
+            return []
+        day = func.date(transactions.c.occurred_at)
+        query = (
+            select(
+                day.label("day"),
+                wallets.c.currency_id,
+                expense_positions.c.unit,
+                func.sum(expense_positions.c.amount).label("amount"),
+                func.sum(expense_positions.c.quantity).label("quantity"),
+                func.count().label("position_count"),
+            )
+            .select_from(
+                expense_positions.join(transactions, transactions.c.id == expense_positions.c.transaction_id)
+                .join(categories, categories.c.id == transactions.c.category_id)
+                .join(wallets, wallets.c.id == transactions.c.wallet_id)
+            )
+            .where(expense_positions.c.product_id.in_(product_ids), categories.c.type == type)
+            .group_by(day, wallets.c.currency_id, expense_positions.c.unit)
+        )
+        query = apply_analytics_transaction_filters(
+            query,
+            workspace_id=workspace_id,
+            date_from=date_from,
+            date_to=date_to,
+            wallet_ids=wallet_ids,
+            category_ids=category_ids,
+            include_excluded=include_excluded,
+            tag_filter=tag_filter,
+        )
+        records = []
+        for row in await self._session.execute(query):
+            row_day = row.day if isinstance(row.day, date) else row.day.date()
+            records.append(
+                PositionAggregateRecord(
+                    day=row_day,
+                    currency_id=row.currency_id,
+                    unit=row.unit,
+                    amount=row.amount,
+                    quantity=row.quantity,
+                    position_count=row.position_count,
+                )
+            )
+        return records

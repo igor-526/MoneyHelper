@@ -11,7 +11,10 @@ from .currency_repository_protocol import (
 )
 from .exchange_rate_repository_protocol import ExchangeRateReaderProtocol
 from .expense_batch_request_repository_protocol import ExpenseBatchRequestRepositoryProtocol
-from .expense_position_repository_protocol import ExpensePositionRepositoryProtocol
+from .expense_position_repository_protocol import (
+    ExpensePositionAnalyticsReaderProtocol,
+    ExpensePositionRepositoryProtocol,
+)
 from .expense_preview_job_repository_protocol import (
     ExpensePreviewConfirmationRepositoryProtocol,
     ExpensePreviewJobRepositoryProtocol,
@@ -29,7 +32,7 @@ from .icon_repository_protocol import (
     IconLookupProtocol,
     IconRepositoryProtocol,
 )
-from .product_group_repository_protocol import ProductGroupRepositoryProtocol
+from .product_group_repository_protocol import ProductAnalyticsSelectionProtocol, ProductGroupRepositoryProtocol
 from .product_repository_protocol import ProductListReaderProtocol, ProductRepositoryProtocol
 from .transaction_file_repository_protocol import (
     TransactionFileReaderProtocol,
@@ -75,6 +78,7 @@ __all__ = [
     "ExchangeRateReaderProtocol",
     "ExpenseBatchRequestRepositoryProtocol",
     "ExpenseEquivalentReaderProtocol",
+    "ExpensePositionAnalyticsReaderProtocol",
     "ExpensePositionRepositoryProtocol",
     "ExpensePreviewConfirmationRepositoryProtocol",
     "ExpensePreviewJobRepositoryProtocol",
@@ -87,6 +91,7 @@ __all__ = [
     "IconLookupProtocol",
     "IconRepositoryProtocol",
     "LinkedTopupReaderProtocol",
+    "ProductAnalyticsSelectionProtocol",
     "ProductGroupRepositoryProtocol",
     "ProductListReaderProtocol",
     "ProductRepositoryProtocol",

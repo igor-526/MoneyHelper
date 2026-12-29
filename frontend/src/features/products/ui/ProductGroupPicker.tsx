@@ -38,6 +38,8 @@ export interface ProductGroupPickerProps {
   cycleParentId?: string;
   initialProductIds?: string[];
   initialGroupIds?: string[];
+  allowCreateGroup?: boolean;
+  allowEmpty?: boolean;
   onClose: () => void;
   onConfirm: (selection: ProductPickerSelection) => void;
 }
@@ -57,6 +59,8 @@ function PickerBody({
   cycleParentId,
   initialProductIds = [],
   initialGroupIds = [],
+  allowCreateGroup = true,
+  allowEmpty = false,
   onConfirm,
 }: ProductGroupPickerProps) {
   const isMobile = useIsMobile();
@@ -176,7 +180,7 @@ function PickerBody({
           setCreateError(null);
         }}
       />
-      {search.trim() ? (
+      {allowCreateGroup && search.trim() ? (
         <Button className={styles.touch} block loading={createGroup.isPending} onClick={create}>
           Создать группу «{search.trim()}»
         </Button>
@@ -268,7 +272,7 @@ function PickerBody({
           type="primary"
           block
           className={styles.touch}
-          disabled={count === 0}
+          disabled={count === 0 && !allowEmpty}
           onClick={confirm}
         >
           Готово

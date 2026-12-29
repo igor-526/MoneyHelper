@@ -1,8 +1,10 @@
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from core.entities import ExpensePosition
+from core.entities import CategoryType, ExpensePosition
+from core.schemas import PositionAggregateRecord, TagFilter
 
 
 class ExpensePositionRepositoryProtocol(Protocol):
@@ -19,3 +21,19 @@ class ExpensePositionRepositoryProtocol(Protocol):
         previous: Sequence[ExpensePosition],
         positions: Sequence[ExpensePosition],
     ) -> None: ...
+
+
+class ExpensePositionAnalyticsReaderProtocol(Protocol):
+    async def aggregate_for_analytics(
+        self,
+        workspace_id: UUID,
+        product_ids: Sequence[UUID],
+        *,
+        date_from: datetime | None,
+        date_to: datetime | None,
+        wallet_ids: Sequence[UUID] | None = None,
+        category_ids: Sequence[UUID] | None = None,
+        include_excluded: bool = False,
+        tag_filter: TagFilter | None = None,
+        type: CategoryType = CategoryType.EXPENSE,
+    ) -> list[PositionAggregateRecord]: ...

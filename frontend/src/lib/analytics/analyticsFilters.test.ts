@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { countAnalyticsFilters, EMPTY_ANALYTICS_FILTERS } from "./analyticsFilters";
+import {
+  countAnalyticsFilters,
+  EMPTY_ANALYTICS_FILTERS,
+  hasProductFilter,
+} from "./analyticsFilters";
 
 describe("countAnalyticsFilters", () => {
   it("пустые фильтры — 0", () => {
@@ -22,5 +26,15 @@ describe("countAnalyticsFilters", () => {
         untagged: true,
       }),
     ).toBe(3);
+  });
+
+  it("считает товары одним фильтром только когда это разрешено", () => {
+    const filters = { productIds: ["p1", "p2"], productGroupIds: ["g1"] };
+    expect(hasProductFilter(filters)).toBe(true);
+    expect(countAnalyticsFilters(filters)).toBe(0);
+    expect(countAnalyticsFilters(filters, { includeProducts: true })).toBe(1);
+    expect(
+      countAnalyticsFilters({ walletIds: ["w1"], ...filters }, { includeProducts: true }),
+    ).toBe(2);
   });
 });

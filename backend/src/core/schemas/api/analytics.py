@@ -108,6 +108,109 @@ class ExchangeRatePointOut(BaseSchema):
     )
 
 
+class PositionAnalyticsQueryParams(BaseSchema):
+    """Параметры аналитики позиций расхода по товарам и группам."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    product_ids: OperationIds | None = Field(default=None, description="Товары отбора; идентификаторы через запятую")
+    group_ids: OperationIds | None = Field(default=None, description="Группы отбора; идентификаторы через запятую")
+    mode: Literal["sum", "price"] = Field(default="sum", description="Режим: сумма позиций или цена за единицу")
+    unit_kind: str | None = Field(default=None, description="Величина для режима цены; по умолчанию самая частая")
+    display_currency: UUID | None = Field(
+        default=None,
+        description="Валюта отображения: валюта воркспейса или его кошелька; по умолчанию валюта воркспейса",
+    )
+    include_excluded: bool = Field(default=False, description="Учитывать операции, исключённые из аналитики")
+    date_from: datetime | None = Field(
+        default=None, description="Начало периода включительно: локальные дата и время без часового пояса"
+    )
+    date_to: datetime | None = Field(
+        default=None, description="Конец периода включительно: локальные дата и время без часового пояса"
+    )
+    wallet_ids: OperationIds | None = Field(
+        default=None, description="Только расходы этих кошельков; идентификаторы через запятую"
+    )
+    category_ids: OperationIds | None = Field(
+        default=None, description="Только расходы этих категорий; идентификаторы через запятую"
+    )
+    tags: TagList | None = Field(
+        default=None, description="Только расходы хотя бы с одним из тегов; теги через запятую"
+    )
+    untagged: bool = Field(default=False, description="Включить расходы без тегов")
+
+    @field_validator("date_from", "date_to")
+    @classmethod
+    def ensure_local_range(cls, value: datetime | None) -> datetime | None:
+        return validate_local_datetime(value)
+
+
+class PositionUnitKindOut(BaseSchema):
+    """Доступная величина единиц измерения в отобранных позициях."""
+
+    unit_kind: str = Field(description="Ключ величины, обычно базовая единица")
+    unit_label: str = Field(description="Подпись цены: код валюты и базовая единица")
+    position_count: int = Field(description="Число позиций этой величины")
+
+
+_Price = Annotated[Decimal, PlainSerializer(lambda value: format(value, "f"), return_type=str)]
+
+
+class PositionPricePointOut(BaseSchema):
+    """Цена отобранных позиций за один день."""
+
+    date: Annotated[date, Field(description="Календарный день покупок")]
+    price: _Price = Field(description="Средневзвешенная цена за базовую единицу")
+    amount: Money = Field(description="Сумма позиций дня в валюте отображения")
+    quantity: Annotated[Decimal, PlainSerializer(lambda value: format(value, "f"), return_type=str)] = Field(
+        description="Приведённое количество позиций дня"
+    )
+    position_count: int = Field(description="Число позиций, вошедших в цену дня")
+
+
+class PositionPriceTotalsOut(BaseSchema):
+    """Итоги цены за период."""
+
+    min_price: _Price = Field(description="Минимальная дневная цена")
+    min_date: date = Field(description="Дата минимальной цены")
+    max_price: _Price = Field(description="Максимальная дневная цена")
+    max_date: date = Field(description="Дата максимальной цены")
+    avg_price: _Price = Field(description="Средневзвешенная цена за период")
+    last_price: _Price = Field(description="Цена последней точки периода")
+    change_percent: Annotated[
+        Decimal | None,
+        PlainSerializer(
+            lambda value: None if value is None else format(value, "f"),
+            return_type=str | None,
+        ),
+    ] = Field(description="Изменение цены от первой точки к последней в процентах")
+
+
+class PositionAnalyticsOut(BaseSchema):
+    """Аналитика отобранных позиций расхода."""
+
+    display_currency_id: UUID = Field(description="Идентификатор валюты отображения")
+    unconverted_currencies: list[UUID] = Field(
+        description="Валюты, суммы в которых не удалось пересчитать в валюту отображения"
+    )
+    missing_ids: list[UUID] = Field(description="Идентификаторы товаров и групп, которых нет в воркспейсе")
+    mode: Literal["sum", "price"] = Field(description="Режим расчёта")
+    buckets: list[AnalyticsBucketOut] | None = Field(default=None, description="Дневные суммы позиций в режиме sum")
+    unit_kind: str | None = Field(default=None, description="Выбранная величина в режиме price")
+    unit_label: str | None = Field(default=None, description="Подпись цены в режиме price")
+    available_unit_kinds: list[PositionUnitKindOut] | None = Field(
+        default=None, description="Доступные величины и число позиций"
+    )
+    points: list[PositionPricePointOut] | None = Field(default=None, description="Точки цены по дням с покупками")
+    totals: PositionPriceTotalsOut | None = Field(default=None, description="Итоги цены за период")
+    unpriced_without_unit: int | None = Field(
+        default=None, description="Число позиций без единицы, не вошедших в цену"
+    )
+    unpriced_other_unit: int | None = Field(
+        default=None, description="Число позиций другой величины, не вошедших в цену"
+    )
+
+
 class ExchangeRateHistoryOut(BaseSchema):
     """История курса базовой валюты к валюте воркспейса по дням."""
 
