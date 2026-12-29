@@ -12,7 +12,7 @@ def _scrub_expense_preview(event: Event, _: Hint) -> Event:
     request = event.get("request", {})
     path = urlsplit(str(request.get("url", ""))).path
     transaction = event.get("transaction") or ""
-    if not path.endswith("/transactions/ai/preview") and not transaction.endswith("/transactions/ai/preview"):
+    if not any("/transactions/ai/" in route for route in (path, transaction)):
         return event
 
     request.pop("data", None)

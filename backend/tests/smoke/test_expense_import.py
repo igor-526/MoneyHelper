@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import cast
 from uuid import UUID, uuid4
@@ -10,9 +10,16 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from pydantic import SecretStr
 
-from core.entities import CategoryType, Currency, ExpensePreviewJobStatus, StoredFile
+from core.entities import CategoryType, Currency, ExpensePreviewJobError, ExpensePreviewJobStatus, StoredFile
 from core.exceptions import ConflictError, NotFoundError
-from core.schemas import ExpensePreviewJobInput, ExpensePreviewJobResult, ExpensePreviewLimits, LockedWalletSettings
+from core.schemas import (
+    ExpensePreviewJobInput,
+    ExpensePreviewJobResult,
+    ExpensePreviewLimits,
+    ExtractedPosition,
+    ExtractedReceipt,
+    LockedWalletSettings,
+)
 from core.schemas.api import (
     ExpensePreviewBlock,
     ExpensePreviewItem,
@@ -27,6 +34,7 @@ from core.services import (
     MoneyValidationService,
     OperationBatchService,
     OperationKindService,
+    ReceiptPreviewService,
     TransactionFilesService,
     TransactionService,
 )
@@ -38,9 +46,10 @@ from depends.services import (
 from depends.utils import (
     get_expense_preview_limits,
     is_expense_preview_enabled,
+    is_qr_enabled,
 )
 from settings import settings
-from tests.api.test_transactions import make_category, make_client, make_environment, transactions_url
+from tests.api.test_transactions import make_category, make_client, make_currency, make_environment, transactions_url
 from tests.fakes import (
     FakeS3UrlBuilder,
     InMemoryExpensePositionRepository,
@@ -64,6 +73,7 @@ class PreviewJobs:
         self.results: dict[UUID, ExpensePreviewJobResult] = {}
         self.confirmed: dict[UUID, tuple[UUID, str, list[UUID]]] = {}
         self.refines: list[tuple[UUID, str]] = []
+        self.errors: dict[UUID, ExpensePreviewJobError] = {}
 
     async def find_existing(self, workspace_id: UUID, user_id: UUID, key: UUID, fingerprint: str) -> UUID | None:
         existing = self.keys.get((workspace_id, user_id, key))
@@ -99,16 +109,30 @@ class PreviewJobs:
     async def read_state(self, workspace_id: UUID, user_id: UUID, job_id: UUID) -> ExpensePreviewJobState:
         self.check_owner(workspace_id, user_id, job_id)
         status = ExpensePreviewJobStatus.SUCCEEDED if job_id in self.results else ExpensePreviewJobStatus.QUEUED
-        request = self.records[job_id].request
+        record = self.records[job_id]
+        request = record.request
+        error = self.errors.get(job_id)
         return ExpensePreviewJobState(
             job_id=job_id,
-            status=status,
+            status=ExpensePreviewJobStatus.FAILED if error else status,
+            job_type="qr" if record.qrraw else "photo",
+            error_code=error,
             created_at=self.created_at[job_id],
             wallet_id=request.wallet_id,
             wallet_amount=request.wallet_amount,
             comment=request.comment,
             refine_error_code=None,
         )
+
+    async def retry(
+        self, workspace_id: UUID, user_id: UUID, job_id: UUID, now: datetime, *, qr_enabled: bool, llm_enabled: bool
+    ) -> None:
+        self.check_owner(workspace_id, user_id, job_id)
+        if not self.records[job_id].qrraw or self.errors.get(job_id) != ExpensePreviewJobError.QR_PENDING:
+            raise ConflictError("Задание нельзя повторить")
+        if not qr_enabled:
+            raise NotFoundError("Новый запуск отключён")
+        del self.errors[job_id]
 
     async def begin_refine(self, workspace_id: UUID, user_id: UUID, job_id: UUID, comment: str, now: datetime) -> None:
         self.check_owner(workspace_id, user_id, job_id)
@@ -256,12 +280,15 @@ async def scenario() -> Scenario:
     return await _make_scenario(auto_topup=False)
 
 
-async def _make_scenario(*, auto_topup: bool) -> Scenario:
+async def _make_scenario(*, auto_topup: bool, wallet_code: str = "RUB") -> Scenario:
     workspace_id, user_id = uuid4(), uuid4()
     wallets, categories, currencies, wallet, category, currency = await make_environment(workspace_id)
     income = await make_category(categories, workspace_id, CategoryType.INCOME)
     transactions = InMemoryTransactionRepository(categories)
     workspaces = InMemoryWorkspaceRepository()
+    if wallet_code != currency.code:
+        currency = await make_currency(currencies, wallet_code)
+        wallet = await wallets.add(wallet.model_copy(update={"currency_id": currency.id}))
     workspace_currency = currency
     if auto_topup:
         workspace_currency = Currency(code="VND", name="Донг", decimal_places=0)
@@ -304,6 +331,7 @@ async def _make_scenario(*, auto_topup: bool) -> Scenario:
     cast(FastAPI, client.app).dependency_overrides.update(
         {
             is_expense_preview_enabled: lambda: True,
+            is_qr_enabled: lambda: False,
             get_expense_preview_job_service: lambda: ExpensePreviewJobService(jobs, files),
             get_expense_preview_confirmation_service: lambda: ExpensePreviewConfirmationService(jobs, service),
         }
@@ -323,7 +351,7 @@ async def _make_scenario(*, auto_topup: bool) -> Scenario:
 
 def test_queue_reads_result_and_confirms_atomically(scenario: Scenario) -> None:
     client, path = scenario.client, scenario.path
-    assert client.get(f"{path}/ai/capability").json() == {"enabled": True}
+    assert client.get(f"{path}/ai/capability").json() == {"enabled": True, "qr_enabled": False}
     request = scenario.preview_input(count=3)
     key = uuid4()
     response = scenario.submit(request, key)
@@ -419,21 +447,25 @@ def test_preview_rejects_invalid_input(scenario: Scenario) -> None:
 
 def test_preview_capability_requires_provider_key_and_s3(scenario: Scenario, monkeypatch: pytest.MonkeyPatch) -> None:
     del scenario.app.dependency_overrides[is_expense_preview_enabled]
+    del scenario.app.dependency_overrides[is_qr_enabled]
+    monkeypatch.setattr(settings, "proverkacheka_api_key", SecretStr(""))
     monkeypatch.setattr(settings, "ai_expense_api_key", SecretStr(" "))
     monkeypatch.setattr(settings, "s3_endpoint_url", "http://minio:9000")
     monkeypatch.setattr(settings, "s3_bucket", "moneyhelper")
     monkeypatch.setattr(settings, "s3_access_key_id", SecretStr("minioadmin"))
     monkeypatch.setattr(settings, "s3_secret_access_key", SecretStr("minioadmin"))
     monkeypatch.setattr(settings, "s3_public_base_url", "http://localhost:9000/moneyhelper")
-    assert scenario.client.get(f"{scenario.path}/ai/capability").json() == {"enabled": False}
+    assert scenario.client.get(f"{scenario.path}/ai/capability").json() == {"enabled": False, "qr_enabled": False}
     assert scenario.submit().status_code == 404
 
     monkeypatch.setattr(settings, "ai_expense_api_key", SecretStr("fixture-key"))
-    assert scenario.client.get(f"{scenario.path}/ai/capability").json() == {"enabled": True}
+    assert scenario.client.get(f"{scenario.path}/ai/capability").json() == {"enabled": True, "qr_enabled": False}
 
     monkeypatch.setattr(settings, "s3_bucket", "")
-    assert scenario.client.get(f"{scenario.path}/ai/capability").json() == {"enabled": False}
+    assert scenario.client.get(f"{scenario.path}/ai/capability").json() == {"enabled": False, "qr_enabled": False}
     assert scenario.submit().status_code == 404
+    monkeypatch.setattr(settings, "proverkacheka_api_key", SecretStr("fixture-key"))
+    assert scenario.client.get(f"{scenario.path}/ai/capability").json() == {"enabled": False, "qr_enabled": True}
 
 
 def test_topup_request_requires_charge_and_configured_wallet(scenario: Scenario) -> None:
@@ -474,3 +506,124 @@ def test_comment_is_stored_and_refine_requires_ready_result(scenario: Scenario) 
     assert client.post(refine_url, json={"comment": "Молоко в еду"}).status_code == 202
     assert scenario.jobs.refines == [(job_id, "Молоко в еду")]
     assert client.post(f"{path}/ai/jobs/{uuid4()}/refine", json={"comment": "Исправь"}).status_code == 404
+
+
+_QR = "t=20261207T1234&s=50&fn=1234567890123456&i=001&fp=02&n=1"
+
+
+def test_qr_validate_is_local_and_requires_workspace(scenario: Scenario) -> None:
+    client = scenario.client
+    url = f"{scenario.path}/ai/qr/validate"
+    response = client.post(url, json={"qrraw": _QR})
+    assert response.status_code == 200
+    assert response.json() == {
+        "receipt_at": "2026-12-07T12:34:00",
+        "receipt_total": "50.00",
+        "currency": "RUB",
+        "fn": "1234567890123456",
+        "i": "001",
+        "fp": "02",
+        "n": 1,
+    }
+    assert client.post(url, json={"qrraw": "invalid"}).status_code == 400
+    error = client.post(url, json={"qrraw": _QR, "extra": _QR})
+    assert error.status_code == 400
+    assert _QR not in error.text
+    assert client.post(url.replace(str(scenario.workspace_id), str(uuid4())), json={"qrraw": _QR}).status_code == 404
+    del scenario.app.dependency_overrides[get_current_user]
+    assert client.post(url, json={"qrraw": _QR}).status_code == 401
+    assert not scenario.jobs.records
+
+
+@pytest.mark.parametrize(("currency", "payment"), [("RUB", "50.00"), ("CNY", "12.37")])
+async def test_qr_preview_retry_and_confirmation(currency: str, payment: str) -> None:
+    scenario = await _make_scenario(auto_topup=False, wallet_code=currency)
+    client, path = scenario.client, scenario.path
+    job_url = f"{path}/ai/qr/preview"
+    scenario.app.dependency_overrides[is_qr_enabled] = lambda: True
+
+    key = uuid4()
+    headers = {"Idempotency-Key": str(key)}
+    body = {"qrraw": _QR, "wallet_id": str(scenario.wallet_id)}
+    assert client.post(job_url, json={**body, "wallet_amount": None}, headers=headers).status_code == 400
+    if currency == "RUB":
+        assert client.post(job_url, json={**body, "wallet_amount": payment}, headers=headers).status_code == 400
+    else:
+        assert client.post(job_url, json=body, headers=headers).status_code == 400
+        assert client.post(job_url, json={**body, "wallet_amount": "12.371"}, headers=headers).status_code == 400
+        body["wallet_amount"] = payment
+    assert client.post(job_url, json={**body, "wallet_id": str(uuid4())}, headers=headers).status_code == 404
+    started = client.post(job_url, json=body, headers=headers)
+    assert started.status_code == 202
+    job_id = UUID(started.json()["job_id"])
+    normalized = "&".join(reversed(_QR.replace("s=50", "s=50.00").split("&")))
+    assert client.post(job_url, json={**body, "qrraw": normalized}, headers=headers).json() == started.json()
+    assert client.post(job_url, json={**body, "comment": "другой"}, headers=headers).status_code == 409
+    assert scenario.submit(key=key).status_code == 409
+    assert scenario.jobs.job_files[job_id] == []
+
+    status_url = f"{path}/ai/jobs/{job_id}"
+    retry_url = f"{status_url}/retry"
+    assert client.get(status_url).json()["job_type"] == "qr"
+    assert client.post(retry_url).status_code == 409
+    scenario.jobs.errors[job_id] = ExpensePreviewJobError.QR_PENDING
+    user = scenario.app.dependency_overrides.pop(get_current_user)
+    assert client.post(retry_url).status_code == 401
+    assert client.post(job_url, json=body, headers=headers).status_code == 401
+    scenario.app.dependency_overrides[get_current_user] = uuid4
+    assert client.post(retry_url).status_code == 404
+    scenario.app.dependency_overrides[get_current_user] = user
+    retried = client.post(retry_url)
+    assert retried.status_code == 202
+    assert retried.json() == started.json()
+
+    receipt = ExtractedReceipt(
+        currency="RUB",
+        occurred_at=date(2026, 12, 7),
+        total=Decimal("50.00"),
+        positions=[
+            ExtractedPosition(
+                name="Чай", amount=Decimal("50.00"), quantity="0.5", fiscal_quantity=Decimal("0.5"), fiscal_unit="кг"
+            )
+        ],
+    )
+    scenario.jobs.results[job_id] = ReceiptPreviewService().build(scenario.jobs.records[job_id], [receipt])
+    response = client.get(f"{status_url}/result")
+    result = response.json()
+    assert result["currency"] == currency
+    assert Decimal(result["wallet_amount"]) == Decimal(payment)
+    assert "receipts" not in result
+    assert _QR not in response.text
+    [block] = result["blocks"]
+    assert (block["occurred_at"], block["currency"], block["needs_wallet_amount"]) == ("2026-12-07", "RUB", False)
+    assert Decimal(block["receipt_total"]) == Decimal("50.00")
+    [item] = block["items"]
+    assert Decimal(item["amount"]) == Decimal(payment)
+    [position] = item["positions"]
+    assert position["quantity_hint"] is None
+    assert Decimal(position["source_amount"]) == Decimal("50.00")
+    assert position["amount"] == ("50" if currency == "RUB" else None)
+
+    confirmation_headers = {"Idempotency-Key": str(uuid4())}
+    confirmation = {
+        "blocks": [
+            {
+                "id": block["id"],
+                "occurred_at": block["occurred_at"],
+                "wallet_amount": payment,
+                "items": [
+                    {
+                        "category_id": item["category_id"],
+                        "amount": payment,
+                        "positions": [{"name": "Чай", "quantity": "0.5", "unit": "кг", "amount": payment}],
+                    }
+                ],
+            }
+        ]
+    }
+    saved = client.post(f"{status_url}/confirm", json=confirmation, headers=confirmation_headers)
+    assert saved.status_code == 201, saved.text
+    assert client.post(f"{status_url}/confirm", json=confirmation, headers=confirmation_headers).json() == saved.json()
+    [expense] = client.get(path).json()["items"]
+    assert expense["files"] == []
+    assert Decimal(expense["legs"][0]["amount"]) == Decimal(payment)

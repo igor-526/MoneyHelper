@@ -16,3 +16,7 @@ class ExpensePreviewJobError(StrEnum):
     TIMEOUT = "timeout"
     UNAVAILABLE = "unavailable"
     INTERRUPTED = "interrupted"
+    QR_PENDING = "qr_pending"
+    QR_RATE_LIMIT = "qr_rate_limit"
+    QR_REJECTED = "qr_rejected"
+    QR_INVALID = "qr_invalid"

@@ -12,7 +12,6 @@ from core.entities import (
     Category,
     CategoryType,
     Currency,
-    ExpensePositionUnit,
     Transaction,
     TransactionLeg,
     User,
@@ -419,9 +418,7 @@ async def test_expense_positions_persist_across_reorder_and_batch_operations(db_
     yen = Currency(id=uuid4(), code=f"J{uuid4().hex[:8].upper()}", name="JPY", decimal_places=0)
     await CurrencyRepository(db_session).upsert_many([yen])
     wallet = await env.wallet(env.workspace, yen)
-    row = ExpensePositionInput(
-        name="Чай", quantity=Decimal("0.35"), unit=ExpensePositionUnit.KILOGRAM, amount=Decimal(2)
-    )
+    row = ExpensePositionInput(name="Чай", quantity=Decimal("0.35"), unit="кг", amount=Decimal(2))
     expense = await env.service.create_transaction(
         env.workspace.id,
         wallet_id=wallet.id,

@@ -5,6 +5,8 @@ import { AiExpenseImport } from "./AiExpenseImport";
 import { AiExpenseJobs } from "./AiExpenseJobs";
 import { AiExpenseReview } from "./AiExpenseReview";
 import { CompactPagination } from "./CompactPagination";
+import { QrExpenseImport } from "./QrExpenseImport";
+import { QrReceiptScanner } from "./QrReceiptScanner";
 import { TransactionCard } from "./TransactionCard";
 import type { TransactionKind } from "./operationKinds";
 import { useCategories } from "@/features/categories/hooks/useCategories";
@@ -20,6 +22,7 @@ import { WalletRateCard } from "@/features/wallets/ui/WalletRateCard";
 import { useCurrentWorkspace } from "@/features/workspaces/hooks/useCurrentWorkspace";
 import { toLocalDateTime } from "@/lib/occurredAt";
 import type { OperationFiltersState } from "@/lib/transactions/operationFilters";
+import type { QrReceipt } from "@/types/api/expenseJobs";
 import type { Transaction } from "@/types/api/transactions";
 import { EmptyState, Icon, SplitIconButton } from "@/ui";
 
@@ -42,9 +45,15 @@ export function OperationsTab({ kind, filters, page, onPageChange }: OperationsT
   const [formState, setFormState] = useState<FormState>({ open: false });
   const workspace = useCurrentWorkspace();
   const [aiWorkspaceId, setAiWorkspaceId] = useState<string>();
+  const [qrImport, setQrImport] = useState<{
+    workspaceId: string;
+    validated?: { qrraw: string; receipt: QrReceipt };
+  }>();
   const [review, setReview] = useState<{ workspaceId: string; jobId: string }>();
   const isExpense = kind.categoryType === "expense";
-  const aiEnabled = useAiExpenseCapability(isExpense).data?.enabled === true;
+  const capability = useAiExpenseCapability(isExpense).data;
+  const aiEnabled = capability?.enabled === true;
+  const qrEnabled = capability?.qr_enabled === true;
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get("tab");
   const selectionScope = `${workspace?.id ?? ""}:${tab ?? ""}:${page}`;
@@ -163,18 +172,24 @@ export function OperationsTab({ kind, filters, page, onPageChange }: OperationsT
   const items = listQuery.data?.items ?? [];
   const total = listQuery.data?.total ?? 0;
   const hasSelectableItems = items.some((item) => !item.linked_expense_id);
-  const showAiMenu = isExpense && aiEnabled && Boolean(workspace);
+  const menuItems = [];
+  if (isExpense && workspace) {
+    if (aiEnabled) {
+      menuItems.push({ key: "ai-receipt", label: "AI чек", icon: <Icon name="sparkles" /> });
+    }
+    if (qrEnabled) menuItems.push({ key: "qr-receipt", label: "QR (Россия)" });
+  }
   const createAction = (
     <SplitIconButton
       label="Добавить"
       onClick={openCreate}
-      menuLabel={showAiMenu ? "Варианты добавления" : undefined}
-      menuItems={
-        showAiMenu
-          ? [{ key: "ai-receipt", label: "AI чек", icon: <Icon name="sparkles" /> }]
-          : undefined
-      }
-      onMenuClick={showAiMenu && workspace ? () => setAiWorkspaceId(workspace.id) : undefined}
+      menuLabel="Варианты добавления"
+      menuItems={menuItems}
+      onMenuClick={({ key }) => {
+        if (!workspace) return;
+        if (key === "qr-receipt") setQrImport({ workspaceId: workspace.id });
+        if (key === "ai-receipt") setAiWorkspaceId(workspace.id);
+      }}
     />
   );
 
@@ -231,7 +246,7 @@ export function OperationsTab({ kind, filters, page, onPageChange }: OperationsT
       ) : null}
       {isExpense && workspace && (
         <AiExpenseJobs
-          key={workspace.id}
+          key={`jobs-${workspace.id}`}
           wallets={wallets}
           onOpen={(jobId) => setReview({ workspaceId: workspace.id, jobId })}
         />
@@ -341,7 +356,7 @@ export function OperationsTab({ kind, filters, page, onPageChange }: OperationsT
       />
       {isExpense && aiEnabled && workspace && aiWorkspaceId === workspace.id ? (
         <AiExpenseImport
-          key={workspace.id}
+          key={`photo-${workspace.id}`}
           wallets={wallets}
           categories={categories}
           currencies={currencies}
@@ -349,6 +364,28 @@ export function OperationsTab({ kind, filters, page, onPageChange }: OperationsT
           onClose={() => setAiWorkspaceId(undefined)}
         />
       ) : null}
+      {isExpense &&
+        qrEnabled &&
+        qrImport &&
+        qrImport.workspaceId === workspace?.id &&
+        (qrImport.validated ? (
+          <QrExpenseImport
+            key={`qr-form-${workspace.id}`}
+            {...qrImport.validated}
+            wallets={wallets}
+            categories={categories}
+            currencies={currencies}
+            onClose={() => setQrImport(undefined)}
+          />
+        ) : (
+          <QrReceiptScanner
+            key={`qr-scanner-${workspace.id}`}
+            onClose={() => setQrImport(undefined)}
+            onValidated={(qrraw, receipt) =>
+              setQrImport({ workspaceId: workspace.id, validated: { qrraw, receipt } })
+            }
+          />
+        ))}
       {isExpense && review && review.workspaceId === workspace?.id && (
         <AiExpenseReview
           key={review.jobId}

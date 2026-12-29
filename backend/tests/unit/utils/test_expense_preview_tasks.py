@@ -1,5 +1,6 @@
 from datetime import date
 from decimal import Decimal
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -7,16 +8,20 @@ import pytest
 from core.entities import Currency
 from core.exceptions import ExpensePreviewUnavailableError, StorageOperationError
 from core.schemas import (
+    ClassifiedReceiptRow,
     ExpensePreviewContext,
     ExpensePreviewJobFile,
     ExpensePreviewJobInput,
     ExtractedPosition,
     ExtractedReceipt,
     PhotoExtraction,
+    ReceiptClassification,
+    ReceiptCollection,
     RecognitionCategory,
     RecognitionImage,
 )
 from core.schemas.api import ExpensePreviewConfirmItem, ExpensePreviewJobRequest
+from settings import settings
 from tests.fakes import InMemoryS3Storage, MockReceiptExtractor
 from utils.expense_preview_tasks import recognize_preview
 
@@ -80,6 +85,8 @@ async def test_each_photo_is_processed_once_and_positions_are_grouped() -> None:
 
 async def test_one_category_is_assigned_without_classification_and_date_may_be_missing() -> None:
     class AssureNoClassification(MockReceiptExtractor):
+        classify = AsyncMock(side_effect=AssertionError("Классификация не нужна"))
+
         async def extract(
             self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...], comment: str | None = None
         ) -> PhotoExtraction:
@@ -95,6 +102,75 @@ async def test_one_category_is_assigned_without_classification_and_date_may_be_m
     assert block.items[0].amount == Decimal("3.34")
 
 
+@pytest.mark.parametrize("invalid", [None, "missing", "duplicate", "category"])
+async def test_photo_classification_batches_keep_original_fields_and_order(
+    monkeypatch: pytest.MonkeyPatch, invalid: str | None
+) -> None:
+    monkeypatch.setattr(settings, "ai_expense_max_output_tokens", 480)
+    food = FOOD.model_copy(update={"description": "Продукты"})
+    data, storage = job(Decimal("13.50"), categories=(food, DRINK), photos=2)
+    data.request.comment = "Разнести покупки"
+    extractor = MockReceiptExtractor("mixed")
+    extract = AsyncMock(wraps=extractor.extract)
+    monkeypatch.setattr(extractor, "extract", extract)
+
+    class ScriptedClassification:
+        def __init__(self) -> None:
+            self.batches: list[list[str | None]] = []
+
+        async def classify(
+            self,
+            positions: list[ExtractedPosition],
+            *,
+            categories: tuple[RecognitionCategory, ...],
+            comment: str | None,
+            units_only: bool,
+        ) -> ReceiptClassification:
+            assert categories == (food, DRINK)
+            assert categories[0].description == "Продукты"
+            assert comment == "Разнести покупки"
+            assert not units_only
+            self.batches.append([position.row_id for position in positions])
+            rows = [ClassifiedReceiptRow(row_id=position.row_id or "", category_id=food.id) for position in positions]
+            if invalid == "missing":
+                rows.pop()
+            elif invalid == "duplicate":
+                rows[-1] = rows[0]
+            elif invalid == "category":
+                rows[-1].category_id = uuid4()
+            return ReceiptClassification(rows=list(reversed(rows)))
+
+    classifier = ScriptedClassification()
+    monkeypatch.setattr(extractor, "classify", classifier.classify)
+    if invalid is not None:
+        with pytest.raises(ExpensePreviewUnavailableError):
+            await recognize_preview(data, extractor, storage)
+        return
+
+    result = await recognize_preview(data, extractor, storage)
+    assert result is not None
+    assert extract.await_count == 2
+    assert all(call.kwargs == {"categories": (), "comment": None} for call in extract.await_args_list)
+    assert classifier.batches == [["1", "2", "3", "4"], ["5", "6"]]
+    assert [(receipt.currency, receipt.occurred_at, receipt.total) for receipt in result.receipts] == [
+        ("VND", date(2026, 12, 4), Decimal(100000)),
+        ("USDT", date(2026, 12, 5), Decimal("3.34")),
+    ] * 2
+    expected_positions = [
+        ("Рис с курицей", "2", Decimal(70000)),
+        ("Зелёный чай", "1", Decimal(30000)),
+        ("Grab", "1", Decimal("3.34")),
+    ] * 2
+    assert [
+        (position.row_id, position.name, position.quantity, position.amount, position.category_id)
+        for receipt in result.receipts
+        for position in receipt.positions
+    ] == [
+        (str(index), name, quantity, amount, food.id)
+        for index, (name, quantity, amount) in enumerate(expected_positions, start=1)
+    ]
+
+
 async def test_mixed_currencies_on_one_photo_need_manual_amounts() -> None:
     data, storage = job(Decimal("10.01"))
     preview = await recognize_preview(data, MockReceiptExtractor("mixed"), storage)
@@ -104,6 +180,48 @@ async def test_mixed_currencies_on_one_photo_need_manual_amounts() -> None:
         ("USDT", Decimal("3.34")),
     ]
     assert all(block.needs_wallet_amount for block in preview.blocks)
+
+
+@pytest.mark.parametrize(
+    ("known_unit", "suggestion", "expected_unit"),
+    [("кг", None, "кг"), (None, None, "шт"), (None, "л", "л"), (None, "бобина", "шт")],
+)
+async def test_qr_one_category_only_classifies_missing_units(
+    monkeypatch: pytest.MonkeyPatch, known_unit: str | None, suggestion: str | None, expected_unit: str
+) -> None:
+    data, storage = job(Decimal("1.20"), categories=(FOOD,), photos=0)
+    unknown = ExtractedPosition(
+        row_id="1",
+        name="Чай",
+        quantity="0.5",
+        amount=Decimal(50),
+        fiscal_quantity=Decimal("0.5"),
+        fiscal_unit=known_unit,
+    )
+    known = unknown.model_copy(update={"row_id": "2", "fiscal_unit": "кг"})
+    data.qrraw = "t=20261207T1200&s=100.00&fn=1234567890123456&i=1&fp=2&n=1"
+    data.extracted = [
+        ExtractedReceipt(currency="RUB", occurred_at=date(2026, 12, 7), total=Decimal(100), positions=[unknown, known])
+    ]
+    extractor = MockReceiptExtractor()
+    classify = AsyncMock(return_value=ReceiptClassification(rows=[ClassifiedReceiptRow(row_id="1", unit=suggestion)]))
+    monkeypatch.setattr(extractor, "classify", classify)
+
+    result = await recognize_preview(data, extractor, storage)
+    assert result is not None
+    if known_unit is None:
+        classify.assert_awaited_once_with([unknown], categories=(FOOD,), comment=None, units_only=True)
+    else:
+        classify.assert_not_awaited()
+    assert not storage.get_calls
+    first, second = result.receipts[0].positions
+    assert (first.category_id, first.fiscal_unit, first.fiscal_quantity, first.amount) == (
+        FOOD.id,
+        expected_unit,
+        Decimal("0.5"),
+        Decimal(50),
+    )
+    assert second.fiscal_unit == "кг"
 
 
 async def test_rounding_remainder_is_distributed_across_blocks_and_preserves_total() -> None:
@@ -121,7 +239,7 @@ async def test_rounding_remainder_is_distributed_across_blocks_and_preserves_tot
                             ExtractedPosition(
                                 name=category.path, quantity="1", amount=Decimal(1), category_id=category.id
                             )
-                            for category in categories
+                            for category in (FOOD, DRINK)
                         ],
                     )
                     for day in (4, 5)
@@ -240,7 +358,7 @@ async def test_refine_uses_previous_receipts_without_reading_photos() -> None:
     class RefineRecorder(MockReceiptExtractor):
         async def refine(
             self,
-            previous: PhotoExtraction,
+            previous: ReceiptCollection,
             *,
             remark: str,
             categories: tuple[RecognitionCategory, ...],

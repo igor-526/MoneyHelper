@@ -7,7 +7,6 @@ from pydantic import BeforeValidator, ConfigDict, Field, field_validator, model_
 from core.entities import (
     EXPENSE_POSITION_NAME_LENGTH,
     EXPENSE_POSITION_UNIT_LENGTH,
-    ExpensePositionUnit,
     normalize_expense_position_unit,
 )
 
@@ -19,11 +18,16 @@ _LegacyUnit = Annotated[str, Field(max_length=EXPENSE_POSITION_UNIT_LENGTH)]
 
 def _parse_unit(value: object) -> object:
     if isinstance(value, str):
-        return normalize_expense_position_unit(value) or value.strip() or None
+        if not value.strip():
+            return None
+        unit = normalize_expense_position_unit(value)
+        if unit is None:
+            raise ValueError("Выберите единицу измерения из каталога")
+        return unit
     return value
 
 
-_CatalogUnit = Annotated[ExpensePositionUnit | None, BeforeValidator(_parse_unit)]
+_CatalogUnit = Annotated[str | None, BeforeValidator(_parse_unit)]
 
 
 class _ExpensePositionFields(BaseSchema):
@@ -60,7 +64,7 @@ class ExpensePositionInput(_ExpensePositionFields):
 class ExpensePositionCompatibleInput(_ExpensePositionFields):
     """Позиция с поддержкой прежних единиц при редактировании и повторе подтверждения."""
 
-    unit: ExpensePositionUnit | _LegacyUnit | None = Field(
+    unit: _LegacyUnit | None = Field(
         default=None,
         description="Единица из каталога; прежняя строка допустима для сохранённой позиции или повтора подтверждения",
     )
@@ -92,9 +96,7 @@ class ExpensePositionOut(BaseSchema):
     id: UUID = Field(description="Идентификатор позиции")
     name: str = Field(description="Наименование товара или услуги")
     quantity: PositiveMoney = Field(description="Количество, строка-десятичное")
-    unit: ExpensePositionUnit | str | None = Field(
-        description="Единица измерения из каталога или прежняя сохранённая строка"
-    )
+    unit: str | None = Field(description="Единица измерения из каталога или прежняя сохранённая строка")
     amount: _PositionAmount = Field(description="Стоимость всей строки в валюте расхода, строка-десятичное")
 
     @field_validator("unit")
@@ -113,9 +115,7 @@ class ExpensePreviewPosition(BaseSchema):
 
     name: str = Field(description="Распознанное наименование")
     quantity: PositiveMoney | None = Field(description="Распознанное количество; null при неоднозначности")
-    unit: ExpensePositionUnit | None = Field(
-        description="Распознанная единица измерения из каталога; null, если её нельзя определить"
-    )
+    unit: str | None = Field(description="Распознанная единица измерения из каталога; null, если её нельзя определить")
     quantity_hint: str | None = Field(description="Исходное количество, если нужно исправить его вручную")
     amount: _PositionAmount | None = Field(description="Стоимость строки; null при отличии валюты чека от кошелька")
     source_amount: _PositionAmount = Field(description="Стоимость всей строки после скидки в валюте чека")

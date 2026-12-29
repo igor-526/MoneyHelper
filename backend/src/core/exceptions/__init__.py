@@ -33,3 +33,7 @@ __all__ = [
     "StorageOperationError",
     "StorageUnavailableError",
 ]
+
+from .expense_preview import FiscalReceiptError
+
+__all__ += ["FiscalReceiptError"]

@@ -4,9 +4,13 @@ from typing import Literal
 
 from core.exceptions import ExpensePreviewUnavailableError
 from core.schemas import (
+    ClassifiedReceiptRow,
     ExtractedPosition,
     ExtractedReceipt,
     PhotoExtraction,
+    QRRefinement,
+    ReceiptClassification,
+    ReceiptCollection,
     RecognitionCategory,
     RecognitionImage,
 )
@@ -66,7 +70,7 @@ class MockReceiptExtractor:
 
     async def refine(
         self,
-        previous: PhotoExtraction,
+        previous: ReceiptCollection,
         *,
         remark: str,
         categories: tuple[RecognitionCategory, ...],
@@ -79,3 +83,37 @@ class MockReceiptExtractor:
             for position in receipts[0].positions:
                 position.category_id = categories[0].id
         return PhotoExtraction(receipts=receipts)
+
+    async def classify(
+        self,
+        positions: list[ExtractedPosition],
+        *,
+        categories: tuple[RecognitionCategory, ...],
+        comment: str | None,
+        units_only: bool,
+    ) -> ReceiptClassification:
+        return ReceiptClassification(
+            rows=[
+                ClassifiedReceiptRow(
+                    row_id=position.row_id or "",
+                    category_id=None
+                    if units_only
+                    else (
+                        categories[-1].id
+                        if position.name in {"Зелёный чай", "Grab", categories[-1].path}
+                        else categories[0].id
+                    ),
+                )
+                for position in positions
+            ]
+        )
+
+    async def refine_qr(
+        self,
+        previous: ReceiptCollection,
+        *,
+        remark: str,
+        categories: tuple[RecognitionCategory, ...],
+        comment: str | None,
+    ) -> QRRefinement:
+        return QRRefinement(rows=[])

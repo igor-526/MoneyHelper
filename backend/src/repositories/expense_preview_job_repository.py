@@ -12,8 +12,9 @@ from core.schemas import (
     ExpensePreviewJobFile,
     ExpensePreviewJobInput,
     ExpensePreviewJobResult,
+    ExtractedReceipt,
     LockedWalletSettings,
-    PhotoExtraction,
+    ReceiptCollection,
 )
 from core.schemas.api import ExpensePreviewJobState, ExpensePreviewOut
 from models import currencies, files, wallets, workspace_wallets, workspaces
@@ -48,6 +49,8 @@ class ExpensePreviewJobRepository:
                 fingerprint=fingerprint,
                 status=ExpensePreviewJobStatus.QUEUED,
                 created_at=now,
+                queued_at=now,
+                job_type="qr" if data.qrraw is not None else "photo",
                 wallet_id=data.request.wallet_id,
                 wallet_amount=data.request.wallet_amount,
                 comment=data.request.comment,
@@ -63,7 +66,7 @@ class ExpensePreviewJobRepository:
         await self._session.execute(
             insert(inputs).values(
                 job_id=job_id,
-                snapshot=data.model_dump(mode="json", exclude={"files"}),
+                snapshot=data.model_dump(mode="json", exclude={"files", "extracted"}),
             )
         )
         if data.files:
@@ -109,6 +112,7 @@ class ExpensePreviewJobRepository:
         return select(
             jobs.c.id.label("job_id"),
             jobs.c.status,
+            jobs.c.job_type,
             jobs.c.error_code,
             jobs.c.created_at,
             jobs.c.wallet_id,
@@ -256,12 +260,9 @@ class ExpensePreviewJobRepository:
             raise ConflictError("Задание уже подтверждено")
         await self._session.execute(delete(jobs).where(jobs.c.id == job_id))
 
-    async def is_running(self, job_id: UUID) -> bool:
+    async def is_running(self, job_id: UUID, started_at: datetime) -> bool:
         return (
-            await self._session.scalar(
-                select(jobs.c.id).where(jobs.c.id == job_id, jobs.c.status == ExpensePreviewJobStatus.RUNNING)
-            )
-            is not None
+            await self._session.scalar(select(jobs.c.id).where(self._running_attempt(job_id, started_at))) is not None
         )
 
     async def start(self, job_id: UUID, now: datetime) -> ExpensePreviewJobInput | None:
@@ -272,18 +273,20 @@ class ExpensePreviewJobRepository:
                     jobs.c.id == job_id, jobs.c.status == ExpensePreviewJobStatus.QUEUED, jobs.c.wallet_id.is_not(None)
                 )
                 .values(status=ExpensePreviewJobStatus.RUNNING, started_at=now)
-                .returning(jobs.c.refine_comment, jobs.c.result)
+                .returning(jobs.c.refine_comment, jobs.c.result, jobs.c.job_type)
             )
         ).one_or_none()
         if claimed is None:
             return None
         refine_comment = claimed.refine_comment
         previous = (
-            PhotoExtraction(receipts=ExpensePreviewJobResult.model_validate(claimed.result).receipts)
+            ReceiptCollection(receipts=ExpensePreviewJobResult.model_validate(claimed.result).receipts)
             if refine_comment is not None and claimed.result is not None
             else None
         )
-        snapshot = await self._session.scalar(select(inputs.c.snapshot).where(inputs.c.job_id == job_id))
+        stored = (
+            await self._session.execute(select(inputs.c.snapshot, inputs.c.extracted).where(inputs.c.job_id == job_id))
+        ).one_or_none()
         file_rows = (
             await self._session.execute(
                 select(job_files.c.file_id, files.c.storage_key, files.c.content_type)
@@ -300,11 +303,17 @@ class ExpensePreviewJobRepository:
             )
             for row in file_rows
         )
-        if snapshot is None or not job_file_refs:
-            await self.finish(job_id, result=None, error=ExpensePreviewJobError.INTERRUPTED)
+        if stored is None or (claimed.job_type == "photo" and not job_file_refs):
+            await self.finish(job_id, result=None, error=ExpensePreviewJobError.INTERRUPTED, started_at=now)
             return None
         return ExpensePreviewJobInput.model_validate(
-            {**dict(snapshot), "files": job_file_refs, "previous": previous, "refine_comment": refine_comment}
+            {
+                **stored.snapshot,
+                "extracted": stored.extracted,
+                "files": job_file_refs,
+                "previous": previous,
+                "refine_comment": refine_comment,
+            }
         )
 
     async def begin_refine(self, workspace_id: UUID, user_id: UUID, job_id: UUID, comment: str, now: datetime) -> None:
@@ -329,6 +338,7 @@ class ExpensePreviewJobRepository:
             .values(
                 status=ExpensePreviewJobStatus.QUEUED,
                 started_at=None,
+                queued_at=now,
                 refine_comment=comment,
                 refine_requested_at=now,
                 refine_error_code=None,
@@ -336,16 +346,86 @@ class ExpensePreviewJobRepository:
         )
         await self._session.execute(insert(outbox).values(job_id=job_id, next_attempt_at=now))
 
+    async def retry(
+        self, workspace_id: UUID, user_id: UUID, job_id: UUID, now: datetime, *, qr_enabled: bool, llm_enabled: bool
+    ) -> None:
+        row = (
+            await self._session.execute(
+                select(
+                    jobs.c.job_type,
+                    jobs.c.status,
+                    jobs.c.error_code,
+                    jobs.c.wallet_id,
+                    inputs.c.snapshot,
+                    inputs.c.extracted,
+                )
+                .select_from(
+                    jobs.join(workspaces, jobs.c.workspace_id == workspaces.c.id).outerjoin(
+                        inputs, jobs.c.id == inputs.c.job_id
+                    )
+                )
+                .where(*self._owned(workspace_id, user_id), jobs.c.id == job_id)
+                .with_for_update(of=jobs)
+            )
+        ).one_or_none()
+        if row is None:
+            raise NotFoundError("Задание распознавания не найдено")
+        retryable = {
+            ExpensePreviewJobError.QR_PENDING,
+            ExpensePreviewJobError.QR_RATE_LIMIT,
+            ExpensePreviewJobError.TIMEOUT,
+            ExpensePreviewJobError.UNAVAILABLE,
+            ExpensePreviewJobError.INTERRUPTED,
+        }
+        if row.job_type != "qr" or row.status != ExpensePreviewJobStatus.FAILED or row.error_code not in retryable:
+            raise ConflictError("Задание нельзя повторить")
+        if row.snapshot is None or row.wallet_id is None:
+            raise ConflictError("Входные данные задания недоступны")
+        if not (llm_enabled if row.extracted is not None else qr_enabled):
+            raise NotFoundError("Обработка задания отключена")
+        await self._session.execute(
+            update(jobs)
+            .where(jobs.c.id == job_id)
+            .values(status=ExpensePreviewJobStatus.QUEUED, error_code=None, started_at=None, queued_at=now)
+        )
+        await self._session.execute(insert(outbox).values(job_id=job_id, next_attempt_at=now))
+
+    @staticmethod
+    def _running_attempt(job_id: UUID, started_at: datetime):
+        return and_(
+            jobs.c.id == job_id, jobs.c.status == ExpensePreviewJobStatus.RUNNING, jobs.c.started_at == started_at
+        )
+
+    async def save_extracted(self, job_id: UUID, started_at: datetime, receipts: list[ExtractedReceipt]) -> bool:
+        claimed = await self._session.scalar(
+            select(jobs.c.id).where(self._running_attempt(job_id, started_at)).with_for_update(of=jobs)
+        )
+        if claimed is None:
+            return False
+        await self._session.execute(
+            update(inputs)
+            .where(inputs.c.job_id == job_id)
+            .values(extracted=[receipt.model_dump(mode="json") for receipt in receipts])
+        )
+        return True
+
     async def finish(
         self,
         job_id: UUID,
         *,
         result: ExpensePreviewOut | None,
         error: ExpensePreviewJobError | None,
+        started_at: datetime,
     ) -> None:
-        refining = await self._session.scalar(
-            select(jobs.c.refine_comment).where(jobs.c.id == job_id, jobs.c.status == ExpensePreviewJobStatus.RUNNING)
-        )
+        condition = self._running_attempt(job_id, started_at)
+        row = (
+            await self._session.execute(
+                select(jobs.c.refine_comment, jobs.c.job_type).where(condition).with_for_update(of=jobs)
+            )
+        ).one_or_none()
+        if row is None:
+            return
+        refining = row.refine_comment
         if refining is not None:
             values: dict[str, Any] = {
                 "status": ExpensePreviewJobStatus.SUCCEEDED,
@@ -360,15 +440,10 @@ class ExpensePreviewJobRepository:
                 "error_code": error,
                 "result": result.model_dump(mode="json") if result is not None else None,
             }
-        finished = await self._session.scalar(
-            update(jobs)
-            .where(jobs.c.id == job_id, jobs.c.status == ExpensePreviewJobStatus.RUNNING)
-            .values(**values)
-            .returning(jobs.c.id)
-        )
+        finished = await self._session.scalar(update(jobs).where(condition).values(**values).returning(jobs.c.id))
         if finished is not None:
             await self._session.execute(delete(outbox).where(outbox.c.job_id == job_id))
-            if result is None and refining is None:
+            if result is None and refining is None and row.job_type == "photo":
                 await self._session.execute(delete(inputs).where(inputs.c.job_id == job_id))
                 await self._session.execute(delete(job_files).where(job_files.c.job_id == job_id))
 
@@ -380,7 +455,7 @@ class ExpensePreviewJobRepository:
                 refining,
                 or_(
                     and_(jobs.c.status == ExpensePreviewJobStatus.RUNNING, jobs.c.started_at <= stale_before),
-                    and_(jobs.c.status == ExpensePreviewJobStatus.QUEUED, jobs.c.refine_requested_at <= queued_before),
+                    and_(jobs.c.status == ExpensePreviewJobStatus.QUEUED, jobs.c.queued_at <= queued_before),
                 ),
             )
             .values(
@@ -400,10 +475,19 @@ class ExpensePreviewJobRepository:
                 or_(
                     and_(
                         jobs.c.status.in_([ExpensePreviewJobStatus.QUEUED, ExpensePreviewJobStatus.RUNNING]),
-                        ~select(job_files.c.job_id).where(job_files.c.job_id == jobs.c.id).exists(),
+                        or_(
+                            and_(
+                                jobs.c.job_type == "photo",
+                                ~select(job_files.c.job_id).where(job_files.c.job_id == jobs.c.id).exists(),
+                            ),
+                            and_(
+                                jobs.c.job_type == "qr",
+                                ~select(inputs.c.job_id).where(inputs.c.job_id == jobs.c.id).exists(),
+                            ),
+                        ),
                     ),
                     and_(jobs.c.status == ExpensePreviewJobStatus.RUNNING, jobs.c.started_at <= stale_before),
-                    and_(jobs.c.status == ExpensePreviewJobStatus.QUEUED, jobs.c.created_at <= queued_before),
+                    and_(jobs.c.status == ExpensePreviewJobStatus.QUEUED, jobs.c.queued_at <= queued_before),
                     and_(jobs.c.wallet_id.is_(None), jobs.c.status != ExpensePreviewJobStatus.FAILED),
                 ),
             )
@@ -413,7 +497,8 @@ class ExpensePreviewJobRepository:
         ids = (await self._session.scalars(interrupted)).all()
         if ids:
             await self._session.execute(delete(outbox).where(outbox.c.job_id.in_(ids)))
-            await self._session.execute(delete(inputs).where(inputs.c.job_id.in_(ids)))
+            photo_ids = select(jobs.c.id).where(jobs.c.id.in_(ids), jobs.c.job_type == "photo")
+            await self._session.execute(delete(inputs).where(inputs.c.job_id.in_(photo_ids)))
             await self._session.execute(delete(job_files).where(job_files.c.job_id.in_(ids)))
 
     async def lease_publications(self, now: datetime, until: datetime, token: UUID, limit: int) -> list[UUID]:

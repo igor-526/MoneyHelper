@@ -73,3 +73,8 @@ __all__ = [
     "WalletService",
     "WorkspaceService",
 ]
+
+from .expense_position_unit_service import ExpensePositionUnitService
+from .receipt_recognition_service import ReceiptRecognitionService
+
+__all__ += ["ExpensePositionUnitService", "ReceiptRecognitionService"]

@@ -21,3 +21,8 @@ __all__ = [
     "S3UrlBuilderProtocol",
     "TokenIssuerProtocol",
 ]
+
+from .ai_protocol import QRRefinerProtocol, ReceiptClassifierProtocol, ReceiptLLMProtocol
+from .fiscal_receipt_protocol import FiscalReceiptProtocol
+
+__all__ += ["FiscalReceiptProtocol", "ReceiptClassifierProtocol", "ReceiptLLMProtocol", "QRRefinerProtocol"]

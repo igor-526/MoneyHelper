@@ -1,3 +1,4 @@
+import json
 from collections import defaultdict
 from decimal import Decimal
 from uuid import uuid4
@@ -5,37 +6,179 @@ from uuid import uuid4
 import pytest
 
 from core.entities import (
+    EXPENSE_POSITION_UNIT_SEED,
     Currency,
     ExpensePosition,
-    ExpensePositionUnit,
     convert_quantity,
     normalize_expense_position_unit,
     unit_kind_of,
 )
-from core.entities.expense_position_unit import _ALIASES, _unit_key
+from core.entities.expense_position_unit import _CATALOG, _unit_key
 from core.exceptions import ClientError
 from core.schemas.api import ExpensePositionUpdate, ExpensePreviewPosition
 from core.services import ExpensePositionService
+
+_LEGACY_UNIT_LABELS = {
+    "шт": "Штука",
+    "пара": "Пара",
+    "дюж": "Дюжина",
+    "компл": "Комплект",
+    "набор": "Набор",
+    "упак": "Упаковка",
+    "пач": "Пачка",
+    "кор": "Коробка",
+    "бут": "Бутылка",
+    "банка": "Банка",
+    "баночка": "Баночка",
+    "пакет": "Пакет",
+    "мешок": "Мешок",
+    "туба": "Туба",
+    "блистер": "Блистер",
+    "амп": "Ампула",
+    "флак": "Флакон",
+    "капс": "Капсула",
+    "табл": "Таблетка",
+    "доза": "Доза",
+    "капля": "Капля",
+    "порц": "Порция",
+    "подача": "Подача",
+    "ломтик": "Ломтик",
+    "стакан": "Стакан",
+    "чашка": "Чашка",
+    "ч. л.": "Чайная ложка",
+    "ст. л.": "Столовая ложка",
+    "пучок": "Пучок",
+    "головка": "Головка",
+    "зубчик": "Зубчик",
+    "листок": "Листок",
+    "буханка": "Буханка",
+    "рулон": "Рулон",
+    "катушка": "Катушка",
+    "лист": "Лист",
+    "стр": "Страница",
+    "экз": "Экземпляр",
+    "панель": "Панель",
+    "доска": "Доска",
+    "поддон": "Поддон",
+    "бочка": "Бочка",
+    "контейнер": "Контейнер",
+    "ящик": "Ящик",
+    "решётка": "Решётка",
+    "блок": "Блок",
+    "кубик": "Кубик",
+    "моток": "Моток",
+    "тюк": "Тюк",
+    "мкм": "Микрометр",
+    "мм": "Миллиметр",
+    "см": "Сантиметр",
+    "дм": "Дециметр",
+    "м": "Метр",
+    "пог. м": "Погонный метр",
+    "км": "Километр",
+    "дюйм": "Дюйм",
+    "фут": "Фут",
+    "ярд": "Ярд",
+    "миля": "Миля",
+    "мор. миля": "Морская миля",
+    "мм²": "Квадратный миллиметр",
+    "см²": "Квадратный сантиметр",
+    "дм²": "Квадратный дециметр",
+    "м²": "Квадратный метр",
+    "км²": "Квадратный километр",
+    "дюйм²": "Квадратный дюйм",
+    "фут²": "Квадратный фут",
+    "ар": "Ар",
+    "га": "Гектар",
+    "акр": "Акр",
+    "мм³": "Кубический миллиметр",
+    "см³": "Кубический сантиметр",
+    "дм³": "Кубический дециметр",
+    "м³": "Кубический метр",
+    "мкл": "Микролитр",
+    "мл": "Миллилитр",
+    "сл": "Сантилитр",
+    "дл": "Децилитр",
+    "л": "Литр",
+    "гл": "Гектолитр",
+    "гал": "Галлон",
+    "кварта": "Кварта",
+    "пинта": "Пинта",
+    "жидк. унция": "Жидкая унция",
+    "мкг": "Микрограмм",
+    "мг": "Миллиграмм",
+    "г": "Грамм",
+    "кг": "Килограмм",
+    "ц": "Центнер",
+    "т": "Тонна",
+    "кар": "Карат",
+    "унция": "Унция",
+    "фунт": "Фунт",
+    "стоун": "Стоун",
+    "с": "Секунда",
+    "мин": "Минута",
+    "ч": "Час",
+    "сут": "Сутки",
+    "ночь": "Ночь",
+    "нед": "Неделя",
+    "мес": "Месяц",
+    "квартал": "Квартал",
+    "год": "Год",
+    "сеанс": "Сеанс",
+    "визит": "Визит",
+    "поездка": "Поездка",
+    "рейс": "Рейс",
+    "билет": "Билет",
+    "услуга": "Услуга",
+    "смена": "Смена",
+    "занятие": "Занятие",
+    "урок": "Урок",
+    "подписка": "Подписка",
+    "чел": "Человек",
+    "место": "Место",
+    "заказ": "Заказ",
+    "доставка": "Доставка",
+    "операция": "Операция",
+    "вещь": "Вещь",
+    "Вт": "Ватт",
+    "кВт": "Киловатт",
+    "Вт·ч": "Ватт-час",
+    "кВт·ч": "Киловатт-час",
+    "МВт·ч": "Мегаватт-час",
+    "Дж": "Джоуль",
+    "кДж": "Килоджоуль",
+    "ккал": "Килокалория",
+    "Б": "Байт",
+    "КБ": "Килобайт",
+    "МБ": "Мегабайт",
+    "ГБ": "Гигабайт",
+    "ТБ": "Терабайт",
+    "КиБ": "Кибибайт",
+    "МиБ": "Мебибайт",
+    "ГиБ": "Гибибайт",
+    "ТиБ": "Тебибайт",
+    "сообщение": "Сообщение",
+    "%": "Процент",
+}
 
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
-        ("кг", ExpensePositionUnit.KILOGRAM),
-        (" KG ", ExpensePositionUnit.KILOGRAM),
-        ("Килограмм", ExpensePositionUnit.KILOGRAM),
-        ("Шт.", ExpensePositionUnit.PIECE),
-        ("pcs", ExpensePositionUnit.PIECE),
-        ("кв. м", ExpensePositionUnit.SQUARE_METRE),
-        ("ч.л.", ExpensePositionUnit.TEASPOON),
-        ("кВт*ч", ExpensePositionUnit.KILOWATT_HOUR),
-        ("решетка", ExpensePositionUnit.CRATE),
+        ("кг", "кг"),
+        (" KG ", "кг"),
+        ("Килограмм", "кг"),
+        ("Шт.", "шт"),
+        ("pcs", "шт"),
+        ("кв. м", "м²"),
+        ("ч.л.", "ч. л."),
+        ("кВт*ч", "кВт·ч"),
+        ("решетка", "решётка"),
         ("бобина", None),
         ("", None),
         (None, None),
     ],
 )
-def test_normalize_expense_position_unit(raw: str | None, expected: ExpensePositionUnit | None) -> None:
+def test_normalize_expense_position_unit(raw: str | None, expected: str | None) -> None:
     assert normalize_expense_position_unit(raw) == expected
 
 
@@ -70,15 +213,19 @@ def test_package_is_not_pieces_and_missing_unit_has_no_kind() -> None:
     assert unit_kind_of(None) is None
 
 
+def test_unit_catalog_keeps_legacy_labels() -> None:
+    rows = json.loads(EXPENSE_POSITION_UNIT_SEED.read_text(encoding="utf-8"))
+    assert len(_LEGACY_UNIT_LABELS) == 139
+    assert {row["code"]: row["label"] for row in rows} == _LEGACY_UNIT_LABELS
+
+
 def test_unit_catalog_keys_are_unambiguous() -> None:
-    units_by_key = defaultdict(set)
-    for unit in ExpensePositionUnit:
-        units_by_key[_unit_key(unit)].add(unit)
-    for unit, aliases in _ALIASES.items():
-        for alias in aliases:
-            units_by_key[_unit_key(alias)].add(unit)
+    units_by_key: defaultdict[str, set[str]] = defaultdict(set)
+    for entry in _CATALOG.values():
+        for alias in (entry.code, *entry.aliases):
+            units_by_key[_unit_key(alias)].add(entry.code)
     assert {key: units for key, units in units_by_key.items() if len(units) > 1} == {}
-    assert all(len(unit) <= 40 for unit in ExpensePositionUnit)
+    assert all(len(code) <= 40 for codes in units_by_key.values() for code in codes)
 
 
 async def test_prepare_keeps_previous_unit_only_for_same_position() -> None:
@@ -104,7 +251,7 @@ async def test_prepare_keeps_previous_unit_only_for_same_position() -> None:
     (kept,) = await prepare(id=str(saved.id))
     assert (kept.id, kept.unit, kept.quantity) == (saved.id, "бобина", Decimal(2))
     (catalog,) = await prepare(id=str(saved.id), unit="штука")
-    assert catalog.unit == ExpensePositionUnit.PIECE
+    assert catalog.unit == "шт"
     with pytest.raises(ClientError, match="из каталога"):
         await prepare()
     with pytest.raises(ClientError, match="из каталога"):
@@ -114,6 +261,6 @@ async def test_prepare_keeps_previous_unit_only_for_same_position() -> None:
 def test_previous_preview_unit_is_normalized_or_moved_to_hint() -> None:
     base = {"name": "Чай", "quantity": "0.35", "quantity_hint": None, "amount": "4", "source_amount": "4"}
     known = ExpensePreviewPosition.model_validate({**base, "unit": "килограмм"})
-    assert (known.unit, known.quantity_hint) == (ExpensePositionUnit.KILOGRAM, None)
+    assert (known.unit, known.quantity_hint) == ("кг", None)
     unknown = ExpensePreviewPosition.model_validate({**base, "unit": "бобина"})
     assert (unknown.unit, unknown.quantity, unknown.quantity_hint) == (None, Decimal("0.35"), "0.35 бобина")

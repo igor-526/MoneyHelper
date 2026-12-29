@@ -1,6 +1,7 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from decimal import Decimal
 from pathlib import Path
 from uuid import UUID
 
@@ -8,11 +9,18 @@ import pytest
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from core.entities import Icon
-from core.services import IconService
+from core.entities import (
+    EXPENSE_POSITION_UNIT_SEED,
+    ExpensePositionUnitEntry,
+    Icon,
+    convert_quantity,
+    normalize_expense_position_unit,
+)
+from core.services import ExpensePositionUnitService, IconService
 from models import currencies, icons
-from repositories import IconRepository
+from repositories import ExpensePositionUnitRepository, IconRepository
 from seeds import SEED_DEFINITIONS
+from seeds.expense_position_units import EXPENSE_POSITION_UNIT_SEED_DEFINITION
 from utils.seeding import SEEDING_LOCK_KEY, SeedDefinition, SeedSource, run_seeding
 
 pytestmark = pytest.mark.infrastructure
@@ -107,3 +115,31 @@ async def test_advisory_lock_blocks_concurrent_seeding(engine: AsyncEngine) -> N
         ).scalar_one()
         assert acquired_after is True
         await probe_connection.execute(text("SELECT pg_advisory_unlock(hashtext(:key))"), {"key": SEEDING_LOCK_KEY})
+
+
+async def test_seeded_position_units_keep_codes_and_exact_factors(engine: AsyncEngine) -> None:
+    source = await asyncio.to_thread(EXPENSE_POSITION_UNIT_SEED.read_text, encoding="utf-8")
+    expected = sorted(
+        (ExpensePositionUnitEntry.model_validate(row) for row in json.loads(source)),
+        key=lambda entry: entry.code,
+    )
+    await run_seeding(engine, [EXPENSE_POSITION_UNIT_SEED_DEFINITION])
+    async with AsyncSession(engine) as session:
+        repository = ExpensePositionUnitRepository(session)
+        entries = await repository.list_units()
+    await run_seeding(engine, [EXPENSE_POSITION_UNIT_SEED_DEFINITION])
+    async with AsyncSession(engine) as session:
+        repository = ExpensePositionUnitRepository(session)
+        assert await repository.list_units() == entries == expected
+        public_entries = await ExpensePositionUnitService(repository).list_units()
+
+    by_code = {entry.code: entry for entry in entries}
+    assert len(entries) == len(by_code)
+    assert [entry.code for entry in entries] == sorted(by_code)
+    assert all(by_code[entry.base_code].factor == 1 for entry in entries)
+    assert by_code["гал"].factor == Decimal("3.785411784")
+    assert by_code["упак"].base_code == "упак"
+    for entry in public_entries:
+        for alias in (entry.code, *entry.aliases):
+            assert normalize_expense_position_unit(alias) == entry.code
+            assert convert_quantity(alias, Decimal(1)) == (entry.base_code, Decimal(entry.factor))

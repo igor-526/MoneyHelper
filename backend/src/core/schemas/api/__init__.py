@@ -186,3 +186,14 @@ __all__ = [
     "WorkspaceOut",
     "WorkspaceUpdate",
 ]
+
+from .expense_position_unit import ExpensePositionUnitOut
+from .receipt_qr import ReceiptQRCapability, ReceiptQRInput, ReceiptQRPreviewInput, ReceiptQRValidated
+
+__all__ += [
+    "ReceiptQRInput",
+    "ReceiptQRPreviewInput",
+    "ReceiptQRValidated",
+    "ReceiptQRCapability",
+    "ExpensePositionUnitOut",
+]

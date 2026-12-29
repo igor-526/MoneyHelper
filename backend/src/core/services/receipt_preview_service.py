@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import TypeAdapter, ValidationError
 
-from core.entities import ExpensePositionUnit, normalize_expense_position_unit
+from core.entities import normalize_expense_position_unit
 from core.exceptions import ExpensePreviewUnavailableError
 from core.schemas import (
     ExpensePreviewJobInput,
@@ -21,7 +21,7 @@ _QUANTITY = re.compile(r"""([+-]?(?:[0-9]+(?:[.,][0-9]+)?|[.,][0-9]+))(?:\s*((?:
 _POSITIVE_QUANTITY = TypeAdapter(PositiveMoney)
 
 
-def _parse_quantity(text: str) -> tuple[Decimal | None, ExpensePositionUnit | None, str | None]:
+def _parse_quantity(text: str) -> tuple[Decimal | None, str | None, str | None]:
     match = _QUANTITY.fullmatch(text.strip())
     if match is None:
         return None, None, text
@@ -38,6 +38,10 @@ def _parse_quantity(text: str) -> tuple[Decimal | None, ExpensePositionUnit | No
 
 def _preview_position(position: ExtractedPosition, *, same_currency: bool) -> ExpensePreviewPosition:
     quantity, unit, quantity_hint = _parse_quantity(position.quantity)
+    if position.fiscal_quantity is not None:
+        quantity = position.fiscal_quantity
+        unit = normalize_expense_position_unit(position.fiscal_unit)
+        quantity_hint = None
     amount = position.amount.normalize()
     return ExpensePreviewPosition(
         name=position.name,

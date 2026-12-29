@@ -714,10 +714,14 @@ describe("Позиции расхода", () => {
   };
 
   it("сохраняет ввод при сворачивании, проверяет неполные строки и очищает список для нового расхода", async () => {
-    const { api, wrapper } = setup(() => ({
-      ...TRANSACTION,
-      positions: [savedPosition],
-    }));
+    const { api, wrapper } = setup((request) => {
+      if (request.path === "/api/expense-position-units")
+        return [
+          { code: "кг", label: "Килограмм", aliases: ["kilo"], base_code: "кг", factor: "1" },
+          { code: "упак", label: "Упаковка", aliases: [], base_code: "упак", factor: "1" },
+        ];
+      return { ...TRANSACTION, positions: [savedPosition] };
+    });
     render(<TransactionForm open onClose={vi.fn()} />, { wrapper });
     await fillMinimalForm();
     await userEvent.click(screen.getByRole("checkbox", { name: "Добавить ещё" }));
@@ -741,6 +745,10 @@ describe("Позиции расхода", () => {
     const unitSelect = group().getByRole("combobox", { name: "Единица измерения" });
     await userEvent.click(unitSelect);
     await userEvent.type(unitSelect, "КИЛОГРАММ");
+    expect(await screen.findByText("кг — Килограмм")).toBeInTheDocument();
+    expect(screen.queryByText("упак — Упаковка")).not.toBeInTheDocument();
+    await userEvent.clear(unitSelect);
+    await userEvent.type(unitSelect, "KILO");
     await userEvent.click(await screen.findByText("кг — Килограмм"));
     const clearUnit = group().getByRole("button", { name: "Clear" });
     await userEvent.click(clearUnit);
@@ -762,7 +770,12 @@ describe("Позиции расхода", () => {
   it("на смене валюты просит ввести новые суммы, сохраняет ID и позволяет удалить все строки", async () => {
     const legacyPosition = { ...savedPosition, unit: "бобина" };
     const transaction = { ...TRANSACTION, positions: [legacyPosition] };
-    const { api, wrapper } = setup(() => transaction);
+    const { api, wrapper } = setup((request) => {
+      if (request.path === "/api/expense-position-units") {
+        throw new ApiError({ kind: "network", status: null });
+      }
+      return transaction;
+    });
     render(<TransactionForm open transaction={transaction} onClose={vi.fn()} />, { wrapper });
     await screen.findByLabelText("Сумма (RUB)");
     await userEvent.click(screen.getByRole("button", { name: "Позиции (1)" }));

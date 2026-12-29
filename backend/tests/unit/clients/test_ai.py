@@ -10,9 +10,9 @@ import httpx
 import pytest
 from PIL import Image
 
+from clients.ai import OpenAIReceiptExtractor, OpenAIReceiptOptions, image_data_url
 from core.exceptions import ExpensePreviewTimeoutError, ExpensePreviewUnavailableError
 from core.schemas import RecognitionCategory, RecognitionImage
-from utils.ai import OpenAIReceiptExtractor, OpenAIReceiptOptions, image_data_url
 
 
 @pytest.fixture

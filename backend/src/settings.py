@@ -111,6 +111,9 @@ class Settings(BaseSettings):
         default=10_485_760, alias="FILE_MAX_BYTES", description="Максимальный размер загружаемого файла в байтах", gt=0
     )
 
+    proverkacheka_api_key: SecretStr = Field(
+        default=SecretStr(""), alias="PROVERKACHEKA_API_KEY", description="Ключ фискального сервиса"
+    )
     ai_expense_api_key: SecretStr = Field(
         default=SecretStr(""),
         alias="AI_EXPENSE_API_KEY",

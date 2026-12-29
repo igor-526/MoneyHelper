@@ -1,5 +1,6 @@
 import { Button, Collapse, Flex, Input, Select, Typography, theme } from "antd";
 import { useId, useState } from "react";
+import { useExpensePositionUnits } from "@/features/transactions/hooks/useExpensePositionUnits";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { formatAmount } from "@/lib/moneyInput";
 import {
@@ -39,6 +40,9 @@ export function ExpensePositionsEditor({
   errors,
 }: Props) {
   const [open, setOpen] = useState(Boolean(errors));
+  const units = useExpensePositionUnits(open && value.length > 0);
+  const unitOptions = positionUnitOptions(units.data ?? [], []);
+  const knownUnits = new Set(unitOptions.map(({ value }) => value));
   const [lastErrors, setLastErrors] = useState(errors);
   const prefix = useId();
   const mobile = useIsMobile();
@@ -133,9 +137,14 @@ export function ExpensePositionsEditor({
                         aria-label="Единица измерения"
                         placeholder="—"
                         value={row.unit || undefined}
-                        options={positionUnitOptions(row.unit)}
+                        options={
+                          row.unit && !knownUnits.has(row.unit)
+                            ? [...positionUnitOptions([], [row.unit]), ...unitOptions]
+                            : unitOptions
+                        }
+                        loading={units.isFetching}
                         optionRender={({ data }) => data.description}
-                        showSearch={{ optionFilterProp: "description" }}
+                        showSearch={{ optionFilterProp: "search" }}
                         popupMatchSelectWidth={240}
                         allowClear
                         status={rowErrors?.unit ? "error" : undefined}

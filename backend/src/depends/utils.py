@@ -3,16 +3,18 @@ from typing import Annotated
 
 from fastapi import Depends
 
+from clients.ai import OpenAIReceiptExtractor, OpenAIReceiptOptions
+from clients.proverkacheka import ProverkachekaClient
 from core.exceptions import NotFoundError, StorageUnavailableError
 from core.protocols.utils import (
+    FiscalReceiptProtocol,
     PasswordHasherProtocol,
-    ReceiptExtractorProtocol,
+    ReceiptLLMProtocol,
     S3StorageProtocol,
     S3UrlBuilderProtocol,
 )
 from core.schemas import ExpensePreviewLimits
 from settings import settings
-from utils.ai import OpenAIReceiptExtractor, OpenAIReceiptOptions
 from utils.s3 import S3Options, S3Storage, S3UrlBuilder
 from utils.security import Argon2PasswordHasher, JwtTokenService
 
@@ -62,7 +64,7 @@ def get_s3_storage() -> S3StorageProtocol:
     )
 
 
-def get_receipt_extractor() -> ReceiptExtractorProtocol:
+def get_receipt_extractor() -> ReceiptLLMProtocol:
     return OpenAIReceiptExtractor(
         OpenAIReceiptOptions(
             api_key=settings.ai_expense_api_key.get_secret_value().strip(),
@@ -77,6 +79,22 @@ def get_receipt_extractor() -> ReceiptExtractorProtocol:
     )
 
 
+def get_receipt_recognition_options() -> tuple[int, float]:
+    return max(1, min(32, settings.ai_expense_max_output_tokens // 120)), settings.ai_expense_timeout
+
+
+def get_fiscal_receipt_client() -> FiscalReceiptProtocol:
+    return ProverkachekaClient(settings.proverkacheka_api_key.get_secret_value().strip())
+
+
+def is_llm_enabled() -> bool:
+    return bool(settings.ai_expense_api_key.get_secret_value().strip())
+
+
+def is_qr_enabled() -> bool:
+    return is_llm_enabled() and bool(settings.proverkacheka_api_key.get_secret_value().strip())
+
+
 def is_expense_preview_enabled() -> bool:
     return bool(settings.ai_expense_api_key.get_secret_value().strip()) and settings.s3_configured
 
@@ -87,6 +105,10 @@ def get_expense_preview_limits() -> ExpensePreviewLimits:
         image_bytes=settings.ai_expense_max_image_bytes,
         image_pixels=settings.ai_expense_max_image_pixels,
     )
+
+
+QREnabledDep = Annotated[bool, Depends(is_qr_enabled)]
+LLMEnabledDep = Annotated[bool, Depends(is_llm_enabled)]
 
 
 ExpensePreviewEnabledDep = Annotated[bool, Depends(is_expense_preview_enabled)]

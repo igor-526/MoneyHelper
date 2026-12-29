@@ -8,7 +8,8 @@ from .expense_position import (
     ExpensePosition,
 )
 from .expense_position_unit import (
-    ExpensePositionUnit,
+    EXPENSE_POSITION_UNIT_SEED,
+    ExpensePositionUnitEntry,
     convert_quantity,
     known_unit_kinds,
     normalize_expense_position_unit,
@@ -19,6 +20,7 @@ from .file import AI_PREVIEW_IMAGE_CONTENT_TYPES, IMAGE_CONTENT_TYPES, FileAttac
 from .fixed_rate import FixedRate
 from .icon import Icon
 from .product import PRODUCT_GROUP_NAME_LENGTH, Product, ProductGroup, ProductGroupStats, ProductStats
+from .receipt_qr import ReceiptQR
 from .tag import (
     MAX_FILTER_TAGS,
     MAX_TAGS_PER_OPERATION,
@@ -40,8 +42,9 @@ __all__ = [
     "Entity",
     "EXPENSE_POSITION_NAME_LENGTH",
     "EXPENSE_POSITION_UNIT_LENGTH",
+    "EXPENSE_POSITION_UNIT_SEED",
     "ExpensePosition",
-    "ExpensePositionUnit",
+    "ExpensePositionUnitEntry",
     "convert_quantity",
     "known_unit_kinds",
     "ExpensePreviewJobError",
@@ -60,6 +63,7 @@ __all__ = [
     "ProductGroup",
     "ProductGroupStats",
     "ProductStats",
+    "ReceiptQR",
     "normalize_tag",
     "OPERATION_TIMEZONE",
     "normalize_tags",

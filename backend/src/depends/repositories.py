@@ -9,6 +9,7 @@ from repositories import (
     ExchangeRateRepository,
     ExpenseBatchRequestRepository,
     ExpensePositionRepository,
+    ExpensePositionUnitRepository,
     ExpensePreviewJobRepository,
     FileRepository,
     FixedRateRepository,
@@ -109,3 +110,12 @@ TransactionRepositoryDep = Annotated[TransactionRepository, Depends(get_transact
 UserRepositoryDep = Annotated[UserRepository, Depends(get_user_repository)]
 WalletRepositoryDep = Annotated[WalletRepository, Depends(get_wallet_repository)]
 WorkspaceRepositoryDep = Annotated[WorkspaceRepository, Depends(get_workspace_repository)]
+
+
+def get_expense_position_unit_repository(session: SessionDep) -> ExpensePositionUnitRepository:
+    return ExpensePositionUnitRepository(session)
+
+
+ExpensePositionUnitRepositoryDep = Annotated[
+    ExpensePositionUnitRepository, Depends(get_expense_position_unit_repository)
+]

@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.entities import CategoryType, ExpensePositionUnit, ProductGroup
+from core.entities import CategoryType, ProductGroup
 from core.schemas import TagFilter
 from core.schemas.api import ExpensePositionInput
 from models import products
@@ -21,9 +21,7 @@ DATE_TO = datetime(2026, 1, 31, 23, 59, 59)
 
 
 def _milk(amount: str, quantity: str) -> ExpensePositionInput:
-    return ExpensePositionInput(
-        name="Молоко", quantity=Decimal(quantity), unit=ExpensePositionUnit.LITRE, amount=Decimal(amount)
-    )
+    return ExpensePositionInput(name="Молоко", quantity=Decimal(quantity), unit="л", amount=Decimal(amount))
 
 
 async def _product_id(session: AsyncSession, workspace_id: UUID, name: str) -> UUID:

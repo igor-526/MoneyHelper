@@ -19,3 +19,11 @@ export interface ExpensePreviewPosition {
   amount: string | null;
   source_amount: string;
 }
+
+export interface ExpensePositionUnit {
+  code: string;
+  label: string;
+  aliases: string[];
+  base_code: string;
+  factor: string;
+}

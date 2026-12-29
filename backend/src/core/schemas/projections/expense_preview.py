@@ -6,7 +6,7 @@ from core.entities import Currency
 
 from ..api import ExpensePreviewJobRequest, ExpensePreviewOut
 from ..baseschema import BaseSchema
-from .receipt_extraction import ExtractedReceipt, PhotoExtraction
+from .receipt_extraction import ExtractedReceipt, ReceiptCollection
 
 
 class ExpensePreviewLimits(BaseSchema):
@@ -60,10 +60,12 @@ class ExpensePreviewJobFile(BaseSchema):
 class ExpensePreviewJobInput(BaseSchema):
     """Входные данные фонового задания распознавания расходов."""
 
+    qrraw: str | None = Field(default=None, description="Исходный фискальный QR")
+    extracted: list[ExtractedReceipt] | None = Field(default=None, description="Проверенные данные источника")
     request: ExpensePreviewJobRequest = Field(description="Параметры запроса на распознавание")
     context: ExpensePreviewContext = Field(description="Контекст кошелька")
     files: tuple[ExpensePreviewJobFile, ...] = Field(description="Файлы для распознавания")
-    previous: PhotoExtraction | None = Field(
+    previous: ReceiptCollection | None = Field(
         default=None, description="Ранее распознанные чеки при доработке результата; null при первичном распознавании"
     )
     refine_comment: str | None = Field(default=None, description="Замечание пользователя при доработке результата")

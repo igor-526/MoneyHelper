@@ -10,6 +10,9 @@ import {
   refineExpenseJob,
   deleteExpenseJob,
   expenseSubmission,
+  validateQrReceipt,
+  createQrExpenseJob,
+  retryQrExpenseJob,
 } from "@/features/transactions/services/expenseJobs";
 import { useCurrentWorkspaceId } from "@/features/workspaces/hooks/WorkspaceContext";
 import type {
@@ -17,6 +20,7 @@ import type {
   ExpensePreview,
   ExpensePreviewRequest,
   ExpenseSubmission,
+  QrExpensePreviewRequest,
 } from "@/types/api/expenseJobs";
 
 const POLL_INTERVAL_MS = 5_000;
@@ -165,4 +169,39 @@ export function isDefinitiveSubmissionError(error: unknown) {
   return (
     error instanceof ApiError && [400, 401, 403, 404, 409, 413, 422].includes(error.status ?? 0)
   );
+}
+
+export function useValidateQrReceipt() {
+  const workspaceId = useCurrentWorkspaceId();
+  const api = useApiClient();
+  return useMutation({
+    gcTime: 0,
+    meta: { silent: true },
+    mutationFn: ({ qrraw, signal }: { qrraw: string; signal: AbortSignal }) =>
+      validateQrReceipt(api, workspaceId, qrraw, signal),
+  });
+}
+
+export function useCreateQrExpenseJob() {
+  const workspaceId = useCurrentWorkspaceId();
+  const queryClient = useQueryClient();
+  const api = useApiClient();
+  return useMutation({
+    gcTime: 0,
+    mutationFn: (input: { key: string; body: QrExpensePreviewRequest }) =>
+      createQrExpenseJob(api, workspaceId, input),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: expenseJobsKey(workspaceId) });
+    },
+  });
+}
+
+export function useRetryQrExpenseJob() {
+  const workspaceId = useCurrentWorkspaceId();
+  const queryClient = useQueryClient();
+  const api = useApiClient();
+  return useMutation({
+    mutationFn: (jobId: string) => retryQrExpenseJob(api, workspaceId, jobId),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: expenseJobsKey(workspaceId) }),
+  });
 }

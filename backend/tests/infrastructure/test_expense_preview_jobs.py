@@ -12,16 +12,21 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from core.entities import ExpensePreviewJobError, ExpensePreviewJobStatus, StoredFile
-from core.exceptions import ConflictError, ExpensePreviewUnavailableError, NotFoundError
+from core.exceptions import ConflictError, ExpensePreviewUnavailableError, FiscalReceiptError, NotFoundError
 from core.schemas import (
     ExpensePreviewContext,
     ExpensePreviewJobFile,
     ExpensePreviewJobInput,
+    ExtractedPosition,
+    ExtractedReceipt,
     PhotoExtraction,
+    QRRefinement,
     RecognitionCategory,
     RecognitionImage,
 )
 from core.schemas.api import ExpensePreviewJobRequest
+from core.schemas.projections.receipt_extraction import RefinedQRRow
+from depends import services
 from models import (
     currencies,
     expense_preview_job_files,
@@ -333,6 +338,153 @@ async def test_pending_publication_survives_broker_failure(
         assert publications == [job_id]
     finally:
         await _cleanup(sessions, env, [f.id for f in seeded])
+
+
+@pytest.mark.parametrize("temporary_error", [ExpensePreviewJobError.QR_PENDING, ExpensePreviewJobError.QR_RATE_LIMIT])
+async def test_qr_worker_retry_preserves_snapshot_and_refines_without_provider(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, temporary_error: ExpensePreviewJobError
+) -> None:
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(expense_preview_tasks, "SessionFactory", sessions)
+    now = datetime.now(UTC)
+    qrraw = "t=20261229T1200&s=20.00&fn=1234567890123456&i=1&fp=2&n=1"
+    receipt = ExtractedReceipt(
+        currency="RUB",
+        occurred_at=now.date(),
+        total=Decimal("20"),
+        positions=[
+            ExtractedPosition(
+                row_id="1", name="Чай", quantity="1", fiscal_quantity=Decimal(1), fiscal_unit="шт", amount=Decimal(20)
+            ),
+            ExtractedPosition(row_id="2", name="Кофе", quantity="2", fiscal_quantity=Decimal(2), amount=Decimal(0)),
+        ],
+    )
+    fetch_receipt = AsyncMock(side_effect=[FiscalReceiptError(temporary_error), receipt])
+
+    class Fiscal:
+        fetch = staticmethod(fetch_receipt)
+
+    fiscal = Fiscal()
+    monkeypatch.setattr(services, "get_fiscal_receipt_client", lambda: fiscal)
+    extractor = MockReceiptExtractor()
+    classify = AsyncMock(wraps=extractor.classify, side_effect=[ExpensePreviewUnavailableError("сбой")])
+    monkeypatch.setattr(extractor, "classify", classify)
+    storage = InMemoryS3Storage()
+    async with sessions.begin() as session:
+        env = Environment(session)
+        await env.setup()
+        repository = ExpensePreviewJobRepository(session)
+        data = _input(env, []).model_copy(update={"qrraw": qrraw})
+        key = uuid4()
+
+        async def enqueue(fingerprint: str) -> UUID:
+            return await repository.enqueue(
+                job_id=uuid4(),
+                workspace_id=env.workspace.id,
+                user_id=env.user.id,
+                key=key,
+                data=data,
+                now=now,
+                fingerprint=fingerprint,
+            )
+
+        job_id = await enqueue("qr")
+        assert await enqueue("qr") == job_id
+        with pytest.raises(ConflictError):
+            await enqueue("other")
+        outbox_count = await session.scalar(
+            select(func.count()).select_from(expense_preview_outbox).where(expense_preview_outbox.c.job_id == job_id)
+        )
+        assert outbox_count == 1
+        file_count = await session.scalar(
+            select(func.count())
+            .select_from(expense_preview_job_files)
+            .where(expense_preview_job_files.c.job_id == job_id)
+        )
+        assert file_count == 0
+
+    owner = (env.workspace.id, env.user.id, job_id)
+
+    async def retry(*, qr_enabled: bool) -> bool:
+        async with sessions.begin() as session:
+            try:
+                await ExpensePreviewJobRepository(session).retry(
+                    *owner, datetime.now(UTC), qr_enabled=qr_enabled, llm_enabled=True
+                )
+            except ConflictError:
+                return False
+            return True
+
+    async def run() -> None:
+        await expense_preview_tasks.run_expense_preview(job_id, extractor, storage)
+
+    try:
+        await run()
+        async with sessions() as session:
+            assert (await ExpensePreviewJobRepository(session).read_state(*owner)).error_code is temporary_error
+            assert (
+                await session.scalar(
+                    select(expense_preview_job_inputs.c.extracted).where(expense_preview_job_inputs.c.job_id == job_id)
+                )
+                is None
+            )
+        assert sorted(await asyncio.gather(retry(qr_enabled=True), retry(qr_enabled=True))) == [False, True]
+        await run()
+        async with sessions() as session:
+            state = await ExpensePreviewJobRepository(session).read_state(*owner)
+            assert state.error_code is ExpensePreviewJobError.UNAVAILABLE
+            assert await session.scalar(
+                select(expense_preview_job_inputs.c.extracted).where(expense_preview_job_inputs.c.job_id == job_id)
+            ) == [receipt.model_dump(mode="json")]
+            old_started_at = await session.scalar(
+                select(expense_preview_jobs.c.started_at).where(expense_preview_jobs.c.id == job_id)
+            )
+            assert old_started_at is not None
+        assert await retry(qr_enabled=False)
+        classify.side_effect = None
+
+        async def classify_after_stale_attempt(*args, **kwargs):
+            async with sessions.begin() as session:
+                repository = ExpensePreviewJobRepository(session)
+                assert not await repository.save_extracted(job_id, old_started_at, [])
+                await repository.finish(
+                    job_id, started_at=old_started_at, result=None, error=ExpensePreviewJobError.INTERRUPTED
+                )
+            return await MockReceiptExtractor().classify(*args, **kwargs)
+
+        classify.side_effect = classify_after_stale_attempt
+        await run()
+        async with sessions.begin() as session:
+            repository = ExpensePreviewJobRepository(session)
+            first = await repository.read_result(*owner)
+            assert first.blocks[0].items[0].positions[0].unit == "шт"
+            await repository.begin_refine(*owner, "Измени единицу", datetime.now(UTC))
+
+        refine = AsyncMock(
+            side_effect=[
+                ExpensePreviewUnavailableError("сбой"),
+                QRRefinement(
+                    rows=[RefinedQRRow(row_id="1", unit="кг", quantity=Decimal(2)), RefinedQRRow(row_id="2")]
+                ),
+            ]
+        )
+        monkeypatch.setattr(extractor, "refine_qr", refine)
+        await run()
+        async with sessions.begin() as session:
+            repository = ExpensePreviewJobRepository(session)
+            assert (await repository.read_state(*owner)).refine_error_code is ExpensePreviewJobError.UNAVAILABLE
+            assert await repository.read_result(*owner) == first
+            await repository.begin_refine(*owner, "Два килограмма", datetime.now(UTC))
+        await run()
+        async with sessions() as session:
+            result = await ExpensePreviewJobRepository(session).read_result(*owner)
+            position = result.blocks[0].items[0].positions[0]
+            assert (position.unit, position.quantity, position.source_amount) == ("кг", Decimal(2), Decimal(20))
+        assert fetch_receipt.await_count == 2
+        assert classify.await_count == 2
+        assert not storage.get_calls
+    finally:
+        await _cleanup(sessions, env)
 
 
 async def test_celery_runs_at_most_three_jobs(engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -2,7 +2,7 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from core.entities import EXPENSE_POSITION_NAME_LENGTH, EXPENSE_POSITION_UNIT_LENGTH
 
@@ -12,6 +12,9 @@ from ..baseschema import BaseSchema, Money, PositiveMoney
 class ExtractedPosition(BaseSchema):
     """Позиция чека, распознанная ИИ."""
 
+    row_id: str | None = Field(default=None, description="Устойчивый идентификатор строки")
+    fiscal_quantity: PositiveMoney | None = Field(default=None, description="Количество из фискального документа")
+    fiscal_unit: str | None = Field(default=None, description="Единица измерения фискальной позиции")
     name: str = Field(min_length=1, max_length=EXPENSE_POSITION_NAME_LENGTH, description="Название товара или услуги")
     quantity: str = Field(
         min_length=1, max_length=EXPENSE_POSITION_UNIT_LENGTH, description="Количество в формате чека"
@@ -37,7 +40,45 @@ class ExtractedReceipt(BaseSchema):
         return self
 
 
-class PhotoExtraction(BaseSchema):
+class ReceiptCollection(BaseSchema):
+    """Извлечённые чеки задания."""
+
+    receipts: list[ExtractedReceipt] = Field(min_length=1, description="Распознанные чеки")
+
+
+class PhotoExtraction(ReceiptCollection):
     """Результат распознавания чеков на одной фотографии."""
 
     receipts: list[ExtractedReceipt] = Field(min_length=1, max_length=10, description="Распознанные чеки")
+
+
+class ClassifiedReceiptRow(BaseSchema):
+    """Ответ классификации позиции по устойчивому идентификатору."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    row_id: str = Field(description="Идентификатор исходной строки")
+    category_id: UUID | None = Field(default=None, description="Предложенная категория")
+    unit: str | None = Field(default=None, description="Предложенная единица")
+
+
+class RefinedQRRow(ClassifiedReceiptRow):
+    """Допустимые изменения одной позиции фискального чека."""
+
+    quantity: PositiveMoney | None = Field(default=None, description="Исправленное количество")
+
+
+class ReceiptClassification(BaseSchema):
+    """Классификация переданной порции позиций."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rows: list[ClassifiedReceiptRow] = Field(description="Результаты по исходным идентификаторам")
+
+
+class QRRefinement(BaseSchema):
+    """Исправления по позициям фискального чека."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rows: list[RefinedQRRow] = Field(description="Исправления по исходным идентификаторам")

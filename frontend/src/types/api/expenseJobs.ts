@@ -35,6 +35,24 @@ export interface ExpensePreviewRequest {
   comment?: string;
 }
 
+export interface QrReceipt {
+  receipt_at: string;
+  receipt_total: string;
+  currency: "RUB";
+  fn: string;
+  i: string;
+  fp: string;
+  n: 1;
+}
+
+export interface QrExpensePreviewRequest {
+  qrraw: string;
+  wallet_id: string;
+  category_ids?: string[];
+  wallet_amount?: string;
+  comment?: string;
+}
+
 export interface ExpenseConfirmationBlock {
   id: string;
   occurred_at: string;
@@ -49,6 +67,7 @@ export interface ExpenseSubmission {
 
 export interface ExpenseJob {
   job_id: string;
+  job_type: "photo" | "qr";
   status: "queued" | "running" | "succeeded" | "failed";
   error_code: string | null;
   wallet_id: string | null;

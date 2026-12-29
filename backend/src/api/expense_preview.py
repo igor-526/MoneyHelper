@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Response
 
+from core.exceptions import NotFoundError
 from core.schemas.api import (
     ExpenseBatchCreated,
     ExpensePreviewConfirm,
@@ -13,6 +14,10 @@ from core.schemas.api import (
     ExpensePreviewRefine,
     Page,
     PageParams,
+    ReceiptQRCapability,
+    ReceiptQRInput,
+    ReceiptQRPreviewInput,
+    ReceiptQRValidated,
 )
 from depends.auth import CurrentUserIdDep, WorkspaceIdDep
 from depends.services import (
@@ -20,7 +25,12 @@ from depends.services import (
     ExpensePreviewJobServiceDep,
     ExpensePreviewSubmissionServiceDep,
 )
-from depends.utils import ExpensePreviewEnabledDep, require_expense_preview_enabled
+from depends.utils import (
+    ExpensePreviewEnabledDep,
+    LLMEnabledDep,
+    QREnabledDep,
+    require_expense_preview_enabled,
+)
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}/transactions/ai", tags=["Transactions"])
 
@@ -29,8 +39,43 @@ router = APIRouter(prefix="/api/workspaces/{workspace_id}/transactions/ai", tags
 async def expense_preview_capability(
     workspace_id: WorkspaceIdDep,
     enabled: ExpensePreviewEnabledDep,
-) -> dict[str, bool]:
-    return {"enabled": enabled}
+    qr_enabled: QREnabledDep,
+) -> ReceiptQRCapability:
+    return ReceiptQRCapability(enabled=enabled, qr_enabled=qr_enabled)
+
+
+@router.post("/qr/validate")
+async def validate_receipt_qr(
+    workspace_id: WorkspaceIdDep, body: ReceiptQRInput, service: ExpensePreviewSubmissionServiceDep
+) -> ReceiptQRValidated:
+    return service.validate_qr(body.qrraw)
+
+
+@router.post("/qr/preview", status_code=202)
+async def preview_receipt_qr(
+    workspace_id: WorkspaceIdDep,
+    body: ReceiptQRPreviewInput,
+    qr_enabled: QREnabledDep,
+    user_id: CurrentUserIdDep,
+    key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    service: ExpensePreviewSubmissionServiceDep,
+) -> ExpensePreviewJobCreated:
+    if not qr_enabled:
+        raise NotFoundError("Импорт по QR отключён")
+    return ExpensePreviewJobCreated(job_id=await service.submit_qr(workspace_id, user_id, key, body))
+
+
+@router.post("/jobs/{job_id}/retry", status_code=202)
+async def retry_receipt_qr(
+    workspace_id: UUID,
+    job_id: UUID,
+    user_id: CurrentUserIdDep,
+    jobs: ExpensePreviewJobServiceDep,
+    qr_enabled: QREnabledDep,
+    llm_enabled: LLMEnabledDep,
+) -> ExpensePreviewJobCreated:
+    await jobs.retry(workspace_id, user_id, job_id, qr_enabled=qr_enabled, llm_enabled=llm_enabled)
+    return ExpensePreviewJobCreated(job_id=job_id)
 
 
 @router.post("/preview", status_code=202, dependencies=[Depends(require_expense_preview_enabled)])
@@ -74,15 +119,17 @@ async def expense_preview_result(
     return await jobs.read_result(workspace_id, user_id, job_id)
 
 
-@router.post("/jobs/{job_id}/refine", status_code=202, dependencies=[Depends(require_expense_preview_enabled)])
+@router.post("/jobs/{job_id}/refine", status_code=202)
 async def expense_preview_refine(
     workspace_id: UUID,
     job_id: UUID,
     body: ExpensePreviewRefine,
+    enabled: ExpensePreviewEnabledDep,
+    llm_enabled: LLMEnabledDep,
     user_id: CurrentUserIdDep,
     jobs: ExpensePreviewJobServiceDep,
 ) -> ExpensePreviewJobCreated:
-    await jobs.refine(workspace_id, user_id, job_id, body.comment)
+    await jobs.refine(workspace_id, user_id, job_id, body.comment, photo_enabled=enabled, llm_enabled=llm_enabled)
     return ExpensePreviewJobCreated(job_id=job_id)
 
 

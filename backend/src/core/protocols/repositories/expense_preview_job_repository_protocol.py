@@ -31,6 +31,10 @@ class ExpensePreviewJobRepositoryProtocol(Protocol):
 
     async def remove(self, workspace_id: UUID, user_id: UUID, job_id: UUID) -> None: ...
 
+    async def retry(
+        self, workspace_id: UUID, user_id: UUID, job_id: UUID, now: datetime, *, qr_enabled: bool, llm_enabled: bool
+    ) -> None: ...
+
     async def begin_refine(
         self, workspace_id: UUID, user_id: UUID, job_id: UUID, comment: str, now: datetime
     ) -> None: ...

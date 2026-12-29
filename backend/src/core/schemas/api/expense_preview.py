@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import ConfigDict, Field, field_validator
@@ -32,6 +33,7 @@ class ExpensePreviewJobCreated(BaseSchema):
 class ExpensePreviewJobState(ExpensePreviewJobCreated):
     """Состояние задачи AI-распознавания расходов."""
 
+    job_type: Literal["photo", "qr"] = Field(description="Источник данных чека")
     status: ExpensePreviewJobStatus = Field(description="Статус задачи: в очереди, выполняется, готова или с ошибкой")
     error_code: ExpensePreviewJobError | None = Field(
         default=None, description="Код ошибки задачи; null, если ошибки нет"

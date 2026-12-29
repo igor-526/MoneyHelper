@@ -115,3 +115,7 @@ __all__ = [
     "WorkspaceCurrencyReaderProtocol",
     "WorkspaceRepositoryProtocol",
 ]
+
+from .expense_position_unit_repository_protocol import ExpensePositionUnitRepositoryProtocol
+
+__all__ += ["ExpensePositionUnitRepositoryProtocol"]

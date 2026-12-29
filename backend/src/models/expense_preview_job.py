@@ -9,6 +9,7 @@ from sqlalchemy import (
     String,
     Table,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 
@@ -26,6 +27,8 @@ expense_preview_jobs = Table(
     Column("fingerprint", String(64), nullable=False),
     Column("status", String(10), nullable=False),
     Column("error_code", String(16)),
+    Column("job_type", String(5), nullable=False, server_default="photo"),
+    Column("queued_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("started_at", DateTime(timezone=True)),
     Column("wallet_id", UUID(as_uuid=True)),
@@ -40,6 +43,7 @@ expense_preview_jobs = Table(
     Column("confirmed_expense_ids", ARRAY(UUID(as_uuid=True))),
     Column("result", JSONB),
     UniqueConstraint("workspace_id", "idempotency_key", name="uq_expense_preview_jobs_workspace_key"),
+    CheckConstraint("job_type IN ('photo', 'qr')", name="expense_preview_job_type"),
     CheckConstraint("status IN ('queued', 'running', 'succeeded', 'failed')", name="expense_preview_job_status"),
     Index("ix_expense_preview_jobs_workspace_created", "workspace_id", "created_at", "id"),
 )
@@ -49,6 +53,7 @@ expense_preview_job_inputs = Table(
     metadata,
     Column("job_id", UUID(as_uuid=True), ForeignKey("expense_preview_jobs.id", ondelete="CASCADE"), primary_key=True),
     Column("snapshot", JSONB, nullable=False),
+    Column("extracted", JSONB),
 )
 
 expense_preview_job_files = Table(

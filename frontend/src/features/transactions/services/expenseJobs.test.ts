@@ -1,6 +1,13 @@
 import { expect, it } from "vitest";
 import { FakeApiClient } from "@/test/FakeApiClient";
-import { getExpenseJobResult, getExpenseJobs, expenseSubmission } from "./expenseJobs";
+import {
+  getAiExpenseCapability,
+  getExpenseJob,
+  getExpenseJobResult,
+  getExpenseJobs,
+  expenseSubmission,
+  validateQrReceipt,
+} from "./expenseJobs";
 
 const signal = new AbortController().signal;
 const invalidResponse = { name: "ApiError", kind: "unknown", status: null };
@@ -75,6 +82,60 @@ it("отклоняет позиции распознавания с денежн
     })),
   }));
   await expect(getExpenseJobResult(api, "ws", "job", signal)).rejects.toMatchObject(
+    invalidResponse,
+  );
+});
+
+it("допускает отсутствие новых полей старого backend и отклоняет их неверное значение", async () => {
+  const legacy = new FakeApiClient((request) =>
+    request.path.endsWith("/capability")
+      ? { enabled: true }
+      : {
+          job_id: "job",
+          status: "failed",
+          wallet_id: null,
+          wallet_amount: null,
+          created_at: "2026-01-01T12:00:00Z",
+        },
+  );
+  await expect(getAiExpenseCapability(legacy, "ws", signal)).resolves.toEqual({
+    enabled: true,
+    qr_enabled: false,
+  });
+  await expect(getExpenseJob(legacy, "ws", "job", signal)).resolves.toMatchObject({
+    job_type: "photo",
+  });
+  const invalid = new FakeApiClient(async (request) => ({
+    ...(await legacy.get<Record<string, unknown>>(request.path)),
+    qr_enabled: null,
+    job_type: "unknown",
+  }));
+  await expect(getAiExpenseCapability(invalid, "ws", signal)).rejects.toMatchObject(
+    invalidResponse,
+  );
+  await expect(getExpenseJob(invalid, "ws", "job", signal)).rejects.toMatchObject(invalidResponse);
+  expect(legacy.requests.slice(0, 2).every((request) => request.signal === signal)).toBe(true);
+});
+
+it.each([
+  { receipt_at: "2026-03-01T00:12:00Z" },
+  { receipt_total: 120 },
+  { receipt_total: "0.00" },
+  { fn: 1234567890123456 },
+  { currency: "USD" },
+  { n: 2 },
+])("отклоняет несовместимый ответ валидации QR %j", async (override) => {
+  const api = new FakeApiClient(() => ({
+    receipt_at: "2026-03-01T00:12:00",
+    receipt_total: "120.00",
+    currency: "RUB",
+    fn: "1234567890123456",
+    i: "001",
+    fp: "002",
+    n: 1,
+    ...override,
+  }));
+  await expect(validateQrReceipt(api, "ws", "test-qr", signal)).rejects.toMatchObject(
     invalidResponse,
   );
 });

@@ -6,6 +6,7 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.entities import CategoryType
+from core.protocols.utils import ReceiptLLMProtocol
 from core.services import (
     AnalyticsService,
     AuthService,
@@ -16,6 +17,7 @@ from core.services import (
     ExpenseBatchService,
     ExpenseEquivalentService,
     ExpensePositionService,
+    ExpensePositionUnitService,
     ExpensePreviewConfirmationService,
     ExpensePreviewContextService,
     ExpensePreviewJobService,
@@ -31,6 +33,7 @@ from core.services import (
     ProductService,
     RateAveragingService,
     ReceiptPreviewService,
+    ReceiptRecognitionService,
     TagService,
     TopupService,
     TransactionFilesService,
@@ -45,6 +48,7 @@ from depends.repositories import (
     CurrencyRepositoryDep,
     ExchangeRateRepositoryDep,
     ExpensePositionRepositoryDep,
+    ExpensePositionUnitRepositoryDep,
     FileRepositoryDep,
     FixedRateRepositoryDep,
     IconRepositoryDep,
@@ -75,6 +79,9 @@ from depends.utils import (
     S3StorageDep,
     S3UrlBuilderDep,
     TokenServiceDep,
+    get_fiscal_receipt_client,
+    get_receipt_extractor,
+    get_receipt_recognition_options,
     get_s3_url_builder,
 )
 from utils.database import get_session
@@ -342,3 +349,17 @@ def get_expense_preview_submission_service(
 ExpensePreviewSubmissionServiceDep = Annotated[
     ExpensePreviewSubmissionService, Depends(get_expense_preview_submission_service)
 ]
+
+
+def get_expense_position_unit_service(repository: ExpensePositionUnitRepositoryDep) -> ExpensePositionUnitService:
+    return ExpensePositionUnitService(repository)
+
+
+ExpensePositionUnitServiceDep = Annotated[ExpensePositionUnitService, Depends(get_expense_position_unit_service)]
+
+
+def get_receipt_recognition_service(llm: ReceiptLLMProtocol | None = None) -> ReceiptRecognitionService:
+    batch_size, timeout = get_receipt_recognition_options()
+    return ReceiptRecognitionService(
+        llm or get_receipt_extractor(), get_fiscal_receipt_client(), get_receipt_preview_service(), batch_size, timeout
+    )

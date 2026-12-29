@@ -102,8 +102,27 @@ class ExpensePreviewJobService:
     ) -> tuple[list[ExpensePreviewJobState], int]:
         return await self._jobs.list_jobs(workspace_id, user_id, limit, offset)
 
-    async def refine(self, workspace_id: UUID, user_id: UUID, job_id: UUID, comment: str) -> None:
+    async def refine(
+        self,
+        workspace_id: UUID,
+        user_id: UUID,
+        job_id: UUID,
+        comment: str,
+        *,
+        photo_enabled: bool = True,
+        llm_enabled: bool = True,
+    ) -> None:
+        state = await self._jobs.read_state(workspace_id, user_id, job_id)
+        if not (llm_enabled if state.job_type == "qr" else photo_enabled):
+            raise NotFoundError("Доработка расходов отключена")
         await self._jobs.begin_refine(workspace_id, user_id, job_id, comment, datetime.now(UTC))
+
+    async def retry(
+        self, workspace_id: UUID, user_id: UUID, job_id: UUID, *, qr_enabled: bool, llm_enabled: bool
+    ) -> None:
+        await self._jobs.retry(
+            workspace_id, user_id, job_id, datetime.now(UTC), qr_enabled=qr_enabled, llm_enabled=llm_enabled
+        )
 
     async def remove(self, workspace_id: UUID, user_id: UUID, job_id: UUID) -> None:
         await self._jobs.remove(workspace_id, user_id, job_id)

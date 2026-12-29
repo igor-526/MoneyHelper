@@ -2,6 +2,7 @@ from .category import categories
 from .currency import currencies
 from .expense_batch_request import expense_batch_requests
 from .expense_position import expense_positions
+from .expense_position_unit import expense_position_units
 from .expense_preview_job import (
     expense_preview_job_files,
     expense_preview_job_inputs,
@@ -29,6 +30,7 @@ __all__ = [
     "expense_preview_outbox",
     "files",
     "fixed_rates",
+    "expense_position_units",
     "icons",
     "product_group_groups",
     "product_group_products",

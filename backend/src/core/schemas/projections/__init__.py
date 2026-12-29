@@ -27,7 +27,15 @@ from .expense_preview import (
 )
 from .file import ValidatedFile
 from .fixed_rate import FixedRateFilters, FixedRateObservation
-from .receipt_extraction import ExtractedPosition, ExtractedReceipt, PhotoExtraction
+from .receipt_extraction import (
+    ClassifiedReceiptRow,
+    ExtractedPosition,
+    ExtractedReceipt,
+    PhotoExtraction,
+    QRRefinement,
+    ReceiptClassification,
+    ReceiptCollection,
+)
 from .tags import TagFilter
 
 __all__ = [
@@ -44,7 +52,10 @@ __all__ = [
     "ExpensePreviewJobResult",
     "ExpensePreviewLimits",
     "ExtractedPosition",
+    "ClassifiedReceiptRow",
     "ExtractedReceipt",
+    "QRRefinement",
+    "ReceiptClassification",
     "FixedExchangeRate",
     "FixedRateFilters",
     "FixedRateObservation",
@@ -52,6 +63,7 @@ __all__ = [
     "PositionAggregateRecord",
     "LockedWalletSettings",
     "PhotoExtraction",
+    "ReceiptCollection",
     "RecognitionCategory",
     "RecognitionImage",
     "RefreshClaims",

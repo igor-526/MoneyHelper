@@ -35,3 +35,7 @@ __all__ = [
     "WalletRepository",
     "WorkspaceRepository",
 ]
+
+from .expense_position_unit_repository import ExpensePositionUnitRepository
+
+__all__ += ["ExpensePositionUnitRepository"]

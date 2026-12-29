@@ -69,7 +69,8 @@ async def seed_job(
     *,
     auto_topup: Decimal | None = None,
     file_count: int = 1,
-) -> tuple[UUID, ExpensePreviewOut, list[StoredFile]]:
+    qr: bool = False,
+) -> tuple[UUID, ExpensePreviewOut, list[StoredFile], datetime]:
     amount = Decimal(12)
     wallet = env.rub_wallet if auto_topup is not None else env.cny_wallet
     currency = env.rub if auto_topup is not None else env.cny
@@ -95,6 +96,7 @@ async def seed_job(
                 auto_topup_category_id=wallet.auto_topup_category_id,
             ),
             files=job_files,
+            qrraw="t=20261207T1200&s=100.00&fn=1234567890123456&i=1&fp=2&n=1" if qr else None,
         ),
         now=now,
     )
@@ -110,15 +112,15 @@ async def seed_job(
             ExpensePreviewBlock(
                 id="1",
                 occurred_at=None,
-                currency="VND",
-                receipt_total=Decimal(100000),
+                currency="RUB" if qr else "VND",
+                receipt_total=Decimal(100 if qr else 100000),
                 items=[ExpensePreviewItem(category_id=env.expense.id, amount=amount)],
                 needs_wallet_amount=False,
             ),
         ],
         warnings=[],
     )
-    return job_id, result, seeded_files
+    return job_id, result, seeded_files, now
 
 
 def confirmation_body(category_id: UUID, auto_topup: Decimal | None = None) -> ExpensePreviewConfirm:
@@ -149,14 +151,17 @@ async def cleanup(
 
 
 @pytest.mark.parametrize("first_action", ["delete", "confirm"])
-async def test_confirmation_and_delete_are_mutually_exclusive(engine: AsyncEngine, first_action: str) -> None:
+@pytest.mark.parametrize("qr", [False, True])
+async def test_confirmation_and_delete_are_mutually_exclusive(
+    engine: AsyncEngine, first_action: str, qr: bool
+) -> None:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     async with sessions.begin() as session:
         env = Environment(session)
         await env.setup()
         repository = ExpensePreviewJobRepository(session)
-        job_id, result, seeded_files = await seed_job(repository, env, file_count=2)
-        await repository.finish(job_id, result=result, error=None)
+        job_id, result, seeded_files, started_at = await seed_job(repository, env, file_count=0 if qr else 2, qr=qr)
+        await repository.finish(job_id, result=result, error=None, started_at=started_at)
 
     args = env.workspace.id, env.user.id, job_id
     key = uuid4()
@@ -220,16 +225,18 @@ async def test_confirmation_and_delete_are_mutually_exclusive(engine: AsyncEngin
         await cleanup(sessions, env, [f.id for f in seeded_files])
 
 
-async def test_deleted_running_job_cannot_be_restored(db_session: AsyncSession) -> None:
+@pytest.mark.parametrize("qr", [False, True])
+async def test_deleted_running_job_cannot_be_restored(db_session: AsyncSession, qr: bool) -> None:
     env = Environment(db_session)
     await env.setup()
     repository = ExpensePreviewJobRepository(db_session)
-    job_id, result, _ = await seed_job(repository, env)
+    job_id, result, _, started_at = await seed_job(repository, env, file_count=0 if qr else 1, qr=qr)
 
-    assert await repository.is_running(job_id)
+    assert await repository.is_running(job_id, started_at)
     await repository.remove(env.workspace.id, env.user.id, job_id)
-    assert not await repository.is_running(job_id)
-    await repository.finish(job_id, result=result, error=None)
+    assert not await repository.is_running(job_id, started_at)
+    assert not await repository.save_extracted(job_id, started_at, [])
+    await repository.finish(job_id, result=result, error=None, started_at=started_at)
     with pytest.raises(NotFoundError):
         await repository.read_result(env.workspace.id, env.user.id, job_id)
     for table in (expense_preview_job_inputs, expense_preview_outbox, expense_preview_job_files):
@@ -241,8 +248,8 @@ async def test_confirmation_rejects_wallet_currency_changed_since_preview(db_ses
     env = Environment(db_session)
     await env.setup()
     repository = ExpensePreviewJobRepository(db_session)
-    job_id, result, _ = await seed_job(repository, env)
-    await repository.finish(job_id, result=result, error=None)
+    job_id, result, _, started_at = await seed_job(repository, env)
+    await repository.finish(job_id, result=result, error=None, started_at=started_at)
     await env.wallets.update(
         env.cny_wallet.id,
         env.workspace.id,
@@ -268,11 +275,11 @@ async def test_concurrent_confirmations_create_linked_topups(engine: AsyncEngine
             env.rub_wallet.model_copy(update={"id": uuid4(), "auto_topup_category_id": env.income.id})
         )
         repository = ExpensePreviewJobRepository(session)
-        first, result, first_files = await seed_job(repository, env, auto_topup=total)
-        second, another, second_files = await seed_job(repository, env, auto_topup=total)
+        first, result, first_files, started_at = await seed_job(repository, env, auto_topup=total)
+        second, another, second_files, second_started_at = await seed_job(repository, env, auto_topup=total)
         seeded_ids.extend(f.id for f in [*first_files, *second_files])
-        await repository.finish(first, result=result, error=None)
-        await repository.finish(second, result=another, error=None)
+        await repository.finish(first, result=result, error=None, started_at=started_at)
+        await repository.finish(second, result=another, error=None, started_at=second_started_at)
 
     def confirm_service(session: AsyncSession) -> ExpensePreviewConfirmationService:
         return ExpensePreviewConfirmationService(ExpensePreviewJobRepository(session), Environment(session).service)
@@ -311,8 +318,8 @@ async def test_confirmation_rejects_removed_auto_topup_configuration(db_session:
     )
     repository = ExpensePreviewJobRepository(db_session)
     auto_topup = Decimal(36)
-    job, result, _ = await seed_job(repository, env, auto_topup=auto_topup)
-    await repository.finish(job, result=result, error=None)
+    job, result, _, started_at = await seed_job(repository, env, auto_topup=auto_topup)
+    await repository.finish(job, result=result, error=None, started_at=started_at)
     await db_session.execute(
         update(workspace_wallets)
         .where(
@@ -333,8 +340,8 @@ async def test_confirmation_rolls_back_positions_when_later_expense_is_invalid(d
     env = Environment(db_session)
     await env.setup()
     repository = ExpensePreviewJobRepository(db_session)
-    job_id, result, _ = await seed_job(repository, env)
-    await repository.finish(job_id, result=result, error=None)
+    job_id, result, _, started_at = await seed_job(repository, env)
+    await repository.finish(job_id, result=result, error=None, started_at=started_at)
     body = confirmation_body(env.expense.id)
     body.blocks[0].items[0].amount = Decimal(6)
     row = ExpensePositionCompatibleInput(name="Чай", quantity=Decimal(1), amount=Decimal(3))
@@ -371,8 +378,8 @@ async def test_retry_accepts_legacy_confirmation_fingerprint(db_session: AsyncSe
     env = Environment(db_session)
     await env.setup()
     repository = ExpensePreviewJobRepository(db_session)
-    job_id, result, _ = await seed_job(repository, env)
-    await repository.finish(job_id, result=result, error=None)
+    job_id, result, _, started_at = await seed_job(repository, env)
+    await repository.finish(job_id, result=result, error=None, started_at=started_at)
     key, expense_id = uuid4(), uuid4()
     legacy_json = (
         '{"blocks":[{"id":"1","occurred_at":"2026-12-07","wallet_amount":"12","items":['

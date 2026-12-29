@@ -16,18 +16,51 @@ import type {
   ExpenseSubmission,
   ExpenseJob,
   ExpenseJobPage,
+  QrExpensePreviewRequest,
+  QrReceipt,
 } from "@/types/api/expenseJobs";
 
-const capabilitySchema = z.object({ enabled: z.boolean() }) satisfies z.ZodType<{
-  enabled: boolean;
-}>;
+const capabilitySchema = z.object({
+  enabled: z.boolean(),
+  qr_enabled: z.boolean().default(false),
+});
+const qrReceiptSchema = z.object({
+  receipt_at: z.iso.datetime({ local: true, precision: 0 }).refine((value) => !value.endsWith("Z")),
+  receipt_total: z
+    .string()
+    .regex(/^\d{1,16}\.\d{2}$/)
+    .refine((value) => /[1-9]/.test(value)),
+  currency: z.literal("RUB"),
+  fn: z.string().regex(/^\d{16}$/),
+  i: z
+    .string()
+    .regex(/^\d{1,10}$/)
+    .refine((value) => /[1-9]/.test(value)),
+  fp: z
+    .string()
+    .regex(/^\d{1,10}$/)
+    .refine((value) => /[1-9]/.test(value)),
+  n: z.literal(1),
+}) satisfies z.ZodType<QrReceipt>;
 const createdSchema = z.object({ job_id: idSchema }) satisfies z.ZodType<{ job_id: string }>;
 const submissionSchema = z.object({ ids: z.array(idSchema) }) satisfies z.ZodType<{
   ids: string[];
 }>;
 const jobSchema = createdSchema.extend({
+  job_type: z.enum(["photo", "qr"]).default("photo"),
   status: z.enum(["queued", "running", "succeeded", "failed"]),
-  error_code: z.enum(["timeout", "unavailable", "interrupted"]).nullable().default(null),
+  error_code: z
+    .enum([
+      "timeout",
+      "unavailable",
+      "interrupted",
+      "qr_pending",
+      "qr_rate_limit",
+      "qr_rejected",
+      "qr_invalid",
+    ])
+    .nullable()
+    .default(null),
   wallet_id: idSchema.nullable(),
   wallet_amount: moneySchema.nullable(),
   comment: z.string().nullable().default(null),
@@ -44,7 +77,7 @@ const draftSchema = z.object({
   positions: expensePreviewPositionsSchema.default([]),
 });
 const blockSchema = z.object({
-  id: idSchema,
+  id: z.string().min(1),
   occurred_at: z.iso.date().nullable(),
   currency: z.string(),
   receipt_total: moneySchema,
@@ -177,5 +210,37 @@ export async function expenseSubmission(
         headers: { "Idempotency-Key": key },
       },
     ),
+  );
+}
+
+export async function validateQrReceipt(
+  api: ApiClient,
+  workspaceId: string,
+  qrraw: string,
+  signal: AbortSignal,
+) {
+  return parseResponse(
+    qrReceiptSchema,
+    await api.post(`${jobBase(workspaceId)}/qr/validate`, { qrraw }, { signal }),
+  );
+}
+
+export async function createQrExpenseJob(
+  api: ApiClient,
+  workspaceId: string,
+  { key, body }: { key: string; body: QrExpensePreviewRequest },
+) {
+  return parseResponse(
+    createdSchema,
+    await api.post(`${jobBase(workspaceId)}/qr/preview`, body, {
+      headers: { "Idempotency-Key": key },
+    }),
+  );
+}
+
+export async function retryQrExpenseJob(api: ApiClient, workspaceId: string, jobId: string) {
+  return parseResponse(
+    createdSchema,
+    await api.post(`${jobBase(workspaceId)}/jobs/${jobId}/retry`),
   );
 }

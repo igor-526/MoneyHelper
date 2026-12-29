@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import dayjs from "dayjs";
 import { type ReactNode, useState } from "react";
 import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceContext } from "@/features/workspaces/hooks/WorkspaceContext";
 import { ApiError, ApiClientProvider } from "@/api";
 import { createQueryClient } from "@/app/createQueryClient";
@@ -14,6 +14,19 @@ import { createToastSpy } from "@/test/toastSpy";
 import { ExpenseDraftProvider } from "@/features/transactions/hooks/ExpenseDraftProvider";
 import { DEFAULT_PAGE_SIZE } from "@/features/transactions/hooks/useTransactions";
 import { TransactionsPage } from "./TransactionsPage";
+
+const camera = vi.hoisted(() => ({
+  read: undefined as ((value: string) => void) | undefined,
+}));
+vi.mock("@/features/transactions/hooks/useReceiptCamera", () => ({
+  useReceiptCamera: (enabled: boolean, read: (value: string) => void) => {
+    camera.read = enabled ? read : undefined;
+    return () => {};
+  },
+}));
+afterEach(() => {
+  camera.read = undefined;
+});
 
 const TEST_WORKSPACE_ID = "workspace-1";
 const OTHER_WORKSPACE_ID = "workspace-2";
@@ -171,6 +184,11 @@ function withFixtures(handler: FakeHandler): FakeHandler {
     if (request.path === `/api/workspaces/${TEST_WORKSPACE_ID}/wallets`)
       return page(WALLETS, { limit: 100 });
     if (request.path === "/api/currencies") return page(CURRENCIES, { limit: 100 });
+    if (request.path === "/api/expense-position-units")
+      return [
+        { code: "кг", label: "Килограмм", aliases: [], base_code: "кг", factor: "1" },
+        { code: "шт", label: "Штука", aliases: [], base_code: "шт", factor: "1" },
+      ];
     if (request.path === `/api/workspaces/${TEST_WORKSPACE_ID}/categories`) {
       const type = request.query?.type as string | undefined;
       const items = type ? CATEGORIES.filter((c) => c.type === type) : CATEGORIES;
@@ -2155,4 +2173,277 @@ describe("фильтрация по тегам и URL-параметры тег�
     await waitFor(() => expect(requestsTo(api, EXPENSES_PATH)[0]?.query?.tags).toBe(""));
     expect(requestsTo(api, EXPENSES_PATH)[0]?.query?.untagged).toBeUndefined();
   });
+});
+
+const QR_VALIDATE = `${EXPENSES_PATH}/ai/qr/validate`;
+const QR_PREVIEW = `${EXPENSES_PATH}/ai/qr/preview`;
+const QR_RETRY = `${AI_JOB}/retry`;
+const QR_RAW = "t=20260301T0012&s=120.00&fn=1234567890123456&i=001&fp=002&n=1";
+const QR_RECEIPT = {
+  receipt_at: "2026-03-01T00:12:00",
+  receipt_total: "120.00",
+  currency: "RUB",
+  fn: "1234567890123456",
+  i: "001",
+  fp: "002",
+  n: 1,
+};
+
+async function openQrScanner() {
+  await userEvent.click(await screen.findByRole("button", { name: AI_BUTTON }));
+  expect(screen.queryByRole("menuitem", { name: "AI чек" })).not.toBeInTheDocument();
+  await userEvent.click(await screen.findByRole("menuitem", { name: "QR (Россия)" }));
+  return within(await screen.findByRole("dialog", { name: "Сканировать QR (Россия)" }));
+}
+
+describe("Импорт чека QR (Россия)", () => {
+  it("отдельно проверяет строку и запускает импорт с тем же ключом после сетевой ошибки", async () => {
+    let attempts = 0;
+    const { api, toast, wrapper } = setup((request) => {
+      if (request.path === AI_CAPABILITY) return { enabled: false, qr_enabled: true };
+      if (request.path === QR_VALIDATE) return QR_RECEIPT;
+      if (request.path === QR_PREVIEW) {
+        if (++attempts === 1) throw new ApiError({ kind: "network", status: null });
+        return { job_id: "job-1" };
+      }
+      return defaultHandler()(request);
+    }, "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    await openQrScanner();
+    await act(async () => {
+      camera.read?.(QR_RAW);
+      camera.read?.(QR_RAW);
+    });
+    const form = within(await screen.findByRole("dialog", { name: "Импорт чека QR (Россия)" }));
+    const validations = api.requests.filter(({ path }) => path === QR_VALIDATE);
+    expect(validations).toHaveLength(1);
+    expect(validations[0]?.method).toBe("POST");
+    expect(validations[0]?.body).toEqual({ qrraw: QR_RAW });
+    expect(form.getByText(/01\.03\.2026 00:12:00/)).toBeInTheDocument();
+    expect(form.getByText(/120\.00 RUB/)).toBeInTheDocument();
+    const wallet = form.getByRole("combobox", { name: "Кошелёк" });
+    await chooseFromDropdown(wallet, "Карта (RUB)");
+    expect(form.queryByLabelText(/^Сумма списания/)).not.toBeInTheDocument();
+    await chooseFromDropdown(wallet, "Наличные (USD)");
+    const submit = form.getByRole("button", { name: "Импортировать чек" });
+    expect(submit).toBeDisabled();
+    await userEvent.type(form.getByLabelText("Сумма списания (USD)"), "11.75");
+    await chooseFromDropdown(wallet, "Карта (RUB)");
+    await chooseFromDropdown(wallet, "Наличные (USD)");
+    const amount = form.getByLabelText("Сумма списания (USD)");
+    expect(amount).toHaveValue("");
+    await userEvent.type(amount, "12.50");
+    await chooseFromDropdown(
+      form.getByRole("combobox", { name: "Категории для распознавания" }),
+      "Продукты",
+    );
+    await userEvent.type(form.getByLabelText("Комментарий для ИИ"), "  чай к продуктам  ");
+    await userEvent.click(submit);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    await userEvent.click(await form.findByRole("button", { name: "Повторить отправку" }));
+    expect(await screen.findByText("QR-задание добавлено")).toBeInTheDocument();
+    const submissions = api.requests.filter(({ path }) => path === QR_PREVIEW);
+    expect(submissions).toHaveLength(2);
+    expect(submissions[0]?.body).toEqual({
+      qrraw: QR_RAW,
+      wallet_id: "w1",
+      category_ids: ["c2"],
+      wallet_amount: "12.50",
+      comment: "чай к продуктам",
+    });
+    expect(submissions[0]?.headers?.["Idempotency-Key"]).toMatch(/^[\da-f-]{36}$/);
+    expect(submissions[1]).toEqual(submissions[0]);
+  }, 15000);
+
+  it("опускает сумму и категории при выборе RUB и всех расходов", async () => {
+    const { api, wrapper } = setup((request) => {
+      if (request.path === AI_CAPABILITY) return { enabled: false, qr_enabled: true };
+      if (request.path === QR_VALIDATE) return QR_RECEIPT;
+      if (request.path === QR_PREVIEW) return { job_id: "job-1" };
+      return defaultHandler()(request);
+    }, "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    await openQrScanner();
+    await act(async () => camera.read?.(QR_RAW));
+    const form = within(await screen.findByRole("dialog", { name: "Импорт чека QR (Россия)" }));
+    await chooseFromDropdown(form.getByRole("combobox", { name: "Кошелёк" }), "Карта (RUB)");
+    await userEvent.click(form.getByRole("button", { name: "Импортировать чек" }));
+    await waitFor(() =>
+      expect(api.requests.find(({ path }) => path === QR_PREVIEW)?.body).toEqual({
+        qrraw: QR_RAW,
+        wallet_id: "w2",
+      }),
+    );
+  });
+
+  it("показывает ошибку QR и отменяет следующую проверку при выходе из сканера", async () => {
+    let attempts = 0;
+    let finishValidation: (value: unknown) => void = () => {};
+    const { api, toast, wrapper } = setup((request) => {
+      if (request.path === AI_CAPABILITY) return { enabled: false, qr_enabled: true };
+      if (request.path === QR_VALIDATE) {
+        if (++attempts === 1) throw new ApiError({ kind: "validation", status: 400 });
+        return new Promise((resolve) => {
+          finishValidation = resolve;
+        });
+      }
+      return defaultHandler()(request);
+    }, "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    const scanner = await openQrScanner();
+    await act(async () => camera.read?.("отклонённый QR"));
+    expect(
+      await scanner.findByText("QR-код российского чека прихода некорректен."),
+    ).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+    await userEvent.click(scanner.getByRole("button", { name: "Сканировать снова" }));
+    await act(async () => camera.read?.(QR_RAW));
+    const request = api.requests.filter(({ path }) => path === QR_VALIDATE)[1];
+    expect(request?.signal?.aborted).toBe(false);
+    await userEvent.click(scanner.getByRole("button", { name: "Отмена" }));
+    expect(request?.signal?.aborted).toBe(true);
+    await act(async () => finishValidation(QR_RECEIPT));
+    expect(
+      screen.queryByRole("dialog", { name: "Импорт чека QR (Россия)" }),
+    ).not.toBeInTheDocument();
+    expect(api.requests.filter(({ path }) => path === QR_PREVIEW)).toHaveLength(0);
+  });
+
+  it.each([
+    { name: "только QR", types: ["qr"], labels: ["QR (Россия)"] },
+    { name: "только фото", types: ["photo"], labels: ["Фото"] },
+    { name: "QR и фото", types: ["qr", "photo"], labels: ["QR (Россия)", "Фото"] },
+  ])("подписывает задания в блоке «AI чек»: $name", async ({ types, labels }) => {
+    const { wrapper } = setup((request) => {
+      if (request.path === AI_JOBS)
+        return page(
+          types.map((job_type) => ({
+            ...aiJob(job_type === "qr" ? "succeeded" : "failed"),
+            job_id: job_type,
+            job_type,
+          })),
+        );
+      return defaultHandler()(request);
+    }, "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    const title = await screen.findByText("AI чек");
+    const block = within(title.closest(".ant-card") as HTMLElement);
+    const shown = block.getAllByText(/^(QR \(Россия\)|Фото)$/);
+    expect(shown.map((label) => label.textContent)).toEqual(labels);
+    for (const label of shown) {
+      const status = label.textContent === "Фото" ? "Ошибка распознавания" : "Готово к проверке";
+      expect(label.closest(".ant-flex")).toContainElement(block.getByText(status));
+    }
+  });
+
+  it("повторяет только временную ошибку QR и открывает готовое задание для проверки", async () => {
+    let status = "failed";
+    let resolveRefinement: (value: unknown) => void = () => {};
+    const { api, wrapper } = setup((request) => {
+      if (request.path === AI_JOB)
+        return new Promise((resolve) => {
+          resolveRefinement = resolve;
+        });
+      if (request.path === `${AI_JOB}/refine`) return { job_id: "job-1" };
+      if (request.path === AI_JOBS)
+        return page([
+          {
+            ...aiJob(status),
+            job_type: "qr",
+            error_code: status === "failed" ? "qr_pending" : null,
+          },
+          { ...aiJob("failed"), job_id: "rejected", job_type: "qr", error_code: "qr_rejected" },
+          { ...aiJob("failed"), job_id: "photo", error_code: "timeout" },
+        ]);
+      if (request.path === QR_RETRY) {
+        status = "queued";
+        return { job_id: "job-1" };
+      }
+      if (request.path === AI_RESULT_PATH)
+        return {
+          ...AI_RESULT,
+          blocks: [
+            {
+              ...AI_BLOCK,
+              currency: "RUB",
+              receipt_total: "120.00",
+              items: [
+                {
+                  ...AI_ROW,
+                  positions: [
+                    { ...AI_POSITION, amount: null, source_amount: "120.00", quantity_hint: null },
+                  ],
+                },
+              ],
+            },
+          ],
+        };
+      if (request.path === AI_CONFIRM) return { ids: ["new"] };
+      return defaultHandler()(request);
+    }, "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    expect(await screen.findAllByText("QR (Россия)")).toHaveLength(2);
+    expect(screen.getByText("Данные чека ещё не готовы. Повторите позже")).toBeInTheDocument();
+    expect(screen.getByText("Сервис проверки отклонил чек")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Повторить" }));
+    expect(await screen.findByText("Ожидает в очереди")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Повторить" })).not.toBeInTheDocument();
+    expect(api.requests.find(({ path }) => path === QR_RETRY)).toMatchObject({
+      method: "POST",
+      body: undefined,
+    });
+    status = "running";
+    await screen.findByText("Обрабатываем чек", undefined, { timeout: 7000 });
+    expect(screen.queryByRole("button", { name: "Повторить" })).not.toBeInTheDocument();
+    status = "succeeded";
+    await screen.findByText("Готово к проверке", undefined, { timeout: 7000 });
+    const review = await openAiReview();
+    await userEvent.click(await review.findByRole("button", { name: "Позиции (1)" }));
+    expect(review.getByText("Исходная сумма 120 RUB")).toBeInTheDocument();
+    await chooseFromDropdown(
+      review.getByRole("combobox", { name: "Категория расхода 1" }),
+      "Бытовые товары",
+    );
+    fireEvent.change(review.getByLabelText("Количество"), { target: { value: "2" } });
+    await chooseFromDropdown(
+      review.getByRole("combobox", { name: "Единица измерения" }),
+      "шт — Штука",
+    );
+    fireEvent.change(review.getByLabelText("Сумма позиции (USD)"), { target: { value: "12" } });
+    fireEvent.change(review.getByLabelText("Что исправить"), {
+      target: { value: "Уточни единицу" },
+    });
+    await userEvent.click(review.getByRole("button", { name: "Доработать" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Доработать и заменить" }));
+    await waitFor(() => expect(requestsTo(api, AI_JOB)).toHaveLength(1));
+    await act(async () =>
+      resolveRefinement({
+        ...aiJob("succeeded"),
+        job_type: "qr",
+        refine_error_code: "unavailable",
+      }),
+    );
+    expect(
+      await screen.findByText("Не удалось доработать результат. Показан предыдущий вариант."),
+    ).toBeInTheDocument();
+    await userEvent.click(await review.findByRole("button", { name: "Позиции (1)" }));
+    expect(review.getByLabelText("Количество")).toHaveValue("2");
+    expect(review.getByLabelText("Сумма позиции (USD)")).toHaveValue("12");
+    fireEvent.change(review.getByLabelText("Что исправить"), {
+      target: { value: "Уточни количество" },
+    });
+    expect(review.getByRole("button", { name: "Доработать" })).toBeEnabled();
+    await userEvent.click(review.getByRole("button", { name: "Добавить расходы" }));
+    await waitFor(() =>
+      expect(api.requests.find(({ path }) => path === AI_CONFIRM)?.body).toMatchObject({
+        blocks: [
+          {
+            items: [
+              { category_id: "c3", positions: [{ amount: "12", quantity: "2", unit: "шт" }] },
+            ],
+          },
+        ],
+      }),
+    );
+  }, 23000);
 });

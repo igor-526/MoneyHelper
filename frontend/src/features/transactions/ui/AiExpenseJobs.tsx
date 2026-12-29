@@ -4,12 +4,21 @@ import {
   usePendingExpenseConfirmations,
   useRemoveExpenseReview,
 } from "@/features/transactions/hooks/ExpenseDraftProvider";
-import { useDeleteExpenseJob, useExpenseJobs } from "@/features/transactions/hooks/useExpenseJobs";
+import {
+  useDeleteExpenseJob,
+  useExpenseJobs,
+  useRetryQrExpenseJob,
+} from "@/features/transactions/hooks/useExpenseJobs";
 import { JOB_PAGE_SIZE } from "@/features/transactions/services/expenseJobs";
 import { useToast } from "@/hooks/useToast";
 import type { ExpenseJob } from "@/types/api/expenseJobs";
 import type { Wallet } from "@/types/api/wallets";
 import { Icon } from "@/ui";
+
+const jobTypeLabels = {
+  photo: "Фото",
+  qr: "QR (Россия)",
+} satisfies Record<ExpenseJob["job_type"], string>;
 
 const statusLabels = {
   queued: "Ожидает в очереди",
@@ -24,6 +33,23 @@ const errorLabels: Record<string, string> = {
   unavailable: "Результат распознавания недоступен.",
 };
 
+const qrErrorLabels: Record<string, string> = {
+  qr_pending: "Данные чека ещё не готовы. Повторите позже",
+  qr_rate_limit: "Сервис проверки чеков достиг лимита. Повторите позже",
+  timeout: "Сервис не ответил вовремя. Повторите позже",
+  qr_rejected: "Сервис проверки отклонил чек",
+  qr_invalid: "Фискальные данные чека некорректны или расходятся с QR",
+  unavailable: "Сервис обработки временно недоступен",
+  interrupted: "Обработка прервана",
+};
+const retryableQrErrors = new Set([
+  "qr_pending",
+  "qr_rate_limit",
+  "timeout",
+  "unavailable",
+  "interrupted",
+]);
+
 export function AiExpenseJobs({
   wallets,
   onOpen,
@@ -34,6 +60,7 @@ export function AiExpenseJobs({
   const [page, setPage] = useState(1);
   const query = useExpenseJobs(page);
   const remove = useDeleteExpenseJob();
+  const retry = useRetryQrExpenseJob();
   const clearReview = useRemoveExpenseReview();
   const toast = useToast();
   const pendingConfirmations = usePendingExpenseConfirmations();
@@ -78,6 +105,7 @@ export function AiExpenseJobs({
         {jobs.map((job) => (
           <Flex key={job.job_id} gap={8} justify="space-between" align="center" wrap>
             <Flex vertical gap={4}>
+              <Typography.Text strong>{jobTypeLabels[job.job_type]}</Typography.Text>
               <Typography.Text>
                 {wallets.find(({ id }) => id === job.wallet_id)?.name ?? "Кошелёк"}
               </Typography.Text>
@@ -96,15 +124,31 @@ export function AiExpenseJobs({
                       : "processing"
                 }
               >
-                {statusLabels[job.status]}
+                {job.job_type === "qr" && job.status === "running"
+                  ? "Обрабатываем чек"
+                  : statusLabels[job.status]}
               </Tag>
               {job.error_code && (
                 <Typography.Text type="secondary">
-                  {errorLabels[job.error_code] ?? errorLabels.unavailable}
+                  {job.job_type === "qr"
+                    ? qrErrorLabels[job.error_code]
+                    : (errorLabels[job.error_code] ?? errorLabels.unavailable)}
                 </Typography.Text>
               )}
             </Flex>
             <Flex gap={8} wrap>
+              {job.job_type === "qr" &&
+                job.status === "failed" &&
+                job.error_code &&
+                retryableQrErrors.has(job.error_code) && (
+                  <Button
+                    onClick={() => retry.mutate(job.job_id)}
+                    disabled={retry.isPending}
+                    loading={retry.isPending && retry.variables === job.job_id}
+                  >
+                    Повторить
+                  </Button>
+                )}
               {job.status === "succeeded" && (
                 <Button onClick={() => onOpen(job.job_id)}>Проверить</Button>
               )}
