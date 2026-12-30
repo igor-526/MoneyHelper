@@ -1,12 +1,20 @@
+import json
+import logging
 from datetime import date
 from decimal import Decimal
-from unittest.mock import AsyncMock
+from io import BytesIO
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
+from PIL import Image
+from pydantic import ValidationError
 
-from core.entities import Currency
-from core.exceptions import ExpensePreviewUnavailableError, StorageOperationError
+from clients.ai import OpenAIReceiptExtractor, OpenAIReceiptOptions
+from core.entities import Currency, ExpensePreviewJobError
+from core.exceptions import ExpensePreviewUnavailableError, ReceiptRecognitionError, StorageOperationError
 from core.schemas import (
     ClassifiedReceiptRow,
     ExpensePreviewContext,
@@ -17,12 +25,14 @@ from core.schemas import (
     PhotoExtraction,
     ReceiptClassification,
     ReceiptCollection,
+    ReceiptResponseMetadata,
     RecognitionCategory,
     RecognitionImage,
 )
 from core.schemas.api import ExpensePreviewConfirmItem, ExpensePreviewJobRequest
 from settings import settings
 from tests.fakes import InMemoryS3Storage, MockReceiptExtractor
+from utils import expense_preview_tasks
 from utils.expense_preview_tasks import recognize_preview
 
 FOOD = RecognitionCategory(id=UUID(int=1), path="Еда")
@@ -143,8 +153,9 @@ async def test_photo_classification_batches_keep_original_fields_and_order(
     classifier = ScriptedClassification()
     monkeypatch.setattr(extractor, "classify", classifier.classify)
     if invalid is not None:
-        with pytest.raises(ExpensePreviewUnavailableError):
+        with pytest.raises(ReceiptRecognitionError) as exc:
             await recognize_preview(data, extractor, storage)
+        assert exc.value.code == "invalid_response"
         return
 
     result = await recognize_preview(data, extractor, storage)
@@ -380,3 +391,150 @@ async def test_refine_uses_previous_receipts_without_reading_photos() -> None:
     assert storage.get_calls == []
     assert calls == [("Всё в напитки", "чай в напитки")]
     assert {item.category_id for block in refined.blocks for item in block.items} == {FOOD.id}
+
+
+@pytest.fixture
+def worker_repository(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    sessions = MagicMock()
+    repository = SimpleNamespace(start=AsyncMock(), finish=AsyncMock(), is_running=AsyncMock(return_value=True))
+    monkeypatch.setattr(expense_preview_tasks, "SessionFactory", sessions)
+    monkeypatch.setattr(expense_preview_tasks, "get_expense_preview_job_repository", lambda _: repository)
+    repository.save_extracted = AsyncMock(return_value=True)
+    return repository
+
+
+def _logged_failure(caplog: pytest.LogCaptureFixture, job_id: UUID) -> dict:
+    records = [record for record in caplog.records if record.name == expense_preview_tasks.__name__]
+    (record,) = records
+    assert record.levelno == logging.WARNING
+    assert record.exc_info is None
+    payload = json.loads(record.getMessage().split(": ", 1)[1])
+    assert payload["job_id"] == str(job_id)
+    return payload
+
+
+@pytest.mark.parametrize(
+    ("failure", "code", "metadata"),
+    [
+        ("validation", ExpensePreviewJobError.INVALID_RESPONSE, ("stop", None, 13)),
+        ("refusal", ExpensePreviewJobError.INVALID_RESPONSE, ("unknown", "model_refused", 13)),
+        ("network", ExpensePreviewJobError.PROVIDER_ERROR, (None, None, None)),
+        ("storage", ExpensePreviewJobError.UNAVAILABLE, (None, None, None)),
+    ],
+)
+async def test_worker_reports_only_safe_context_for_second_photo(
+    caplog: pytest.LogCaptureFixture,
+    worker_repository: SimpleNamespace,
+    failure: str,
+    code: ExpensePreviewJobError,
+    metadata: tuple[str | None, str | None, int | None],
+) -> None:
+    data, storage = job(Decimal(20), photos=2)
+    data.request.comment = "секретный-комментарий"
+    worker_repository.start.return_value = data
+    source = BytesIO()
+    Image.new("RGB", (4, 4)).save(source, format="PNG")
+    for key in storage.objects:
+        storage.objects[key] = (source.getvalue(), "image/png")
+    if failure == "storage":
+        del storage.objects[data.files[1].storage_key]
+    options = OpenAIReceiptOptions(
+        "fixture-secret-token", "https://example.com/v1", "fixture-model", None, 100, 32768, 4096, 1
+    )
+    receipt = {
+        "currency": "RUB",
+        "occurred_at": None,
+        "total": "20",
+        "positions": [{"name": "секретная-позиция", "quantity": "1", "amount": "20"}],
+    }
+    calls = 0
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 2 and failure == "network":
+            raise httpx.ConnectError(f"секрет-сети {request.url}?token=секрет-URL", request=request)
+        content = receipt if calls == 1 else {**receipt, "total": "секретное-значение"}
+        refusal = calls == 2 and failure == "refusal"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "секрет-завершения" if refusal else "stop",
+                        "message": {
+                            "content": json.dumps({"receipts": [content]}),
+                            "refusal": "секрет-отказа" if refusal else None,
+                        },
+                    }
+                ],
+                "usage": {"completion_tokens": 99 if calls == 1 else 13},
+            },
+        )
+
+    job_id = uuid4()
+    await expense_preview_tasks.run_expense_preview(
+        job_id, OpenAIReceiptExtractor(options, httpx.MockTransport(respond)), storage
+    )
+    entry = _logged_failure(caplog, job_id)
+    assert (entry["stage"], entry["file_number"], entry["code"]) == ("extract_photo", 2, code)
+    assert (entry["finish_reason"], entry["refusal"], entry["completion_tokens"]) == metadata
+    if failure == "validation":
+        assert entry["validation"] == [["receipts[0].total", "Недопустимое значение"]]
+    assert "секрет" not in caplog.text and "Traceback" not in caplog.text
+    assert "fixture-secret-token" not in caplog.text
+    assert worker_repository.finish.await_args.kwargs["error"] is code
+    assert worker_repository.finish.await_args.kwargs["result"] is None
+    worker_repository.save_extracted.assert_not_awaited()
+
+
+@pytest.mark.parametrize("structural", [False, True])
+async def test_worker_uses_current_classification_batch_in_diagnostics(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    worker_repository: SimpleNamespace,
+    structural: bool,
+) -> None:
+    monkeypatch.setattr(settings, "ai_expense_max_output_tokens", 120)
+    data, storage = job(Decimal(20))
+    worker_repository.start.return_value = data
+
+    class InvalidClassification(MockReceiptExtractor):
+        calls = 0
+
+        async def classify(
+            self,
+            positions: list[ExtractedPosition],
+            *,
+            categories: tuple[RecognitionCategory, ...],
+            comment: str | None,
+            units_only: bool,
+        ) -> ReceiptClassification:
+            self.calls += 1
+            metadata = ReceiptResponseMetadata(finish_reason="stop", completion_tokens=self.calls)
+            if self.calls == 2 and structural:
+                exc = ValidationError.from_exception_data(
+                    "секрет-валидатора",
+                    [
+                        {
+                            "type": "value_error",
+                            "loc": ("rows", 0, "секрет-путь"),
+                            "input": "секрет-значение",
+                            "ctx": {"error": ValueError("секрет-сообщение")},
+                        }
+                    ],
+                )
+                raise ReceiptRecognitionError.from_validation(exc, metadata) from exc
+            response = await super().classify(positions, categories=categories, comment=comment, units_only=units_only)
+            if self.calls == 2:
+                response.rows[0].row_id = "секрет-идентификатор"
+            return response.with_metadata(metadata)
+
+    job_id = uuid4()
+    await expense_preview_tasks.run_expense_preview(job_id, InvalidClassification(), storage)
+    entry = _logged_failure(caplog, job_id)
+    assert (entry["stage"], entry["file_number"], entry["code"]) == ("classify", None, "invalid_response")
+    assert entry["completion_tokens"] == 2
+    assert entry["validation"][0][0] == ("rows[0].?" if structural else "rows[].row_id")
+    assert "секрет" not in caplog.text and "Traceback" not in caplog.text
+    assert worker_repository.finish.await_args.kwargs["error"] is ExpensePreviewJobError.INVALID_RESPONSE

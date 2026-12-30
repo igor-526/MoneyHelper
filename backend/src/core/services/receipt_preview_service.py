@@ -6,8 +6,8 @@ from uuid import UUID
 
 from pydantic import TypeAdapter, ValidationError
 
-from core.entities import normalize_expense_position_unit
-from core.exceptions import ExpensePreviewUnavailableError
+from core.entities import ExpensePreviewJobError, normalize_expense_position_unit
+from core.exceptions import ReceiptRecognitionError
 from core.schemas import (
     ExpensePreviewJobInput,
     ExpensePreviewJobResult,
@@ -80,7 +80,11 @@ class ReceiptPreviewService:
             for position in receipt.positions:
                 category = next(iter(allowed)) if len(allowed) == 1 else position.category_id
                 if category is None or category not in allowed:
-                    raise ExpensePreviewUnavailableError("Распознавание вернуло недопустимую категорию")
+                    raise ReceiptRecognitionError(
+                        ExpensePreviewJobError.INVALID_RESPONSE,
+                        "Распознавание вернуло недопустимую категорию",
+                        validation=(("receipts[].positions[].category_id", "Категория отсутствует среди допустимых"),),
+                    )
                 share = group.categories.setdefault(category, _CategoryGroup())
                 share.amount += position.amount
                 share.positions.append(_preview_position(position, same_currency=receipt.currency == currency.code))

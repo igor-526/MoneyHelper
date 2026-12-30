@@ -11,24 +11,55 @@ import {
 
 const signal = new AbortController().signal;
 const invalidResponse = { name: "ApiError", kind: "unknown", status: null };
+const job = {
+  job_id: "job",
+  status: "failed",
+  wallet_id: null,
+  wallet_amount: null,
+  created_at: "2026-01-01T12:00:00Z",
+};
+
+function jobApi(fields: Record<string, unknown>) {
+  const state = { ...job, ...fields };
+  return new FakeApiClient((request) =>
+    request.path.endsWith("/jobs") ? { items: [state], total: 1, limit: 20, offset: 0 } : state,
+  );
+}
 
 it("отклоняет неизвестный статус распознавания", async () => {
-  const api = new FakeApiClient(() => ({
-    items: [
-      {
-        job_id: "job",
-        status: "done",
-        wallet_id: null,
-        wallet_amount: null,
-        created_at: "2026-01-01T12:00:00Z",
-      },
-    ],
-    total: 1,
-    limit: 20,
-    offset: 0,
-  }));
+  const api = jobApi({ status: "done" });
   await expect(getExpenseJobs(api, "ws", 1, signal)).rejects.toMatchObject(invalidResponse);
 });
+
+it.each([
+  { error_code: "no_prices", refine_error_code: "no_prices" },
+  { error_code: "no_receipt", refine_error_code: null },
+  { error_code: "invalid_response", refine_error_code: "invalid_response" },
+  { error_code: "provider_error", refine_error_code: "provider_error" },
+  { error_code: "future_error", refine_error_code: "future_refine_error" },
+  { error_code: "", refine_error_code: "" },
+  { error_code: null, refine_error_code: null },
+])("сохраняет коды ошибок в списке и состоянии задания %j", async (codes) => {
+  const api = jobApi(codes);
+  await expect(getExpenseJobs(api, "ws", 1, signal)).resolves.toMatchObject({ items: [codes] });
+  await expect(getExpenseJob(api, "ws", "job", signal)).resolves.toMatchObject(codes);
+});
+
+it("подставляет null, если поля кодов ошибок отсутствуют", async () => {
+  const api = jobApi({});
+  const codes = { error_code: null, refine_error_code: null };
+  await expect(getExpenseJobs(api, "ws", 1, signal)).resolves.toMatchObject({ items: [codes] });
+  await expect(getExpenseJob(api, "ws", "job", signal)).resolves.toMatchObject(codes);
+});
+
+it.each([{ error_code: 123 }, { refine_error_code: { code: "timeout" } }])(
+  "отклоняет коды ошибок неверного типа в списке и состоянии задания %j",
+  async (codes) => {
+    const api = jobApi(codes);
+    await expect(getExpenseJobs(api, "ws", 1, signal)).rejects.toMatchObject(invalidResponse);
+    await expect(getExpenseJob(api, "ws", "job", signal)).rejects.toMatchObject(invalidResponse);
+  },
+);
 
 it("отклоняет пустой идентификатор подтверждённого расхода", async () => {
   const api = new FakeApiClient(() => ({ ids: [""] }));

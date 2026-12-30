@@ -3,6 +3,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+from core.entities import ExpensePreviewJobError
 from depends.repositories import get_expense_preview_job_repository
 from settings import settings
 from utils.database import SessionFactory, close_database
@@ -20,11 +21,18 @@ async def dispatch_once() -> None:
     token = uuid4()
     async with SessionFactory.begin() as session:
         repository = get_expense_preview_job_repository(session)
-        await repository.recover(
+        interrupted = await repository.recover(
             now - timedelta(seconds=settings.celery_task_time_limit + 30),
             now - timedelta(seconds=settings.ai_expense_queue_ttl_seconds),
         )
         due = await repository.lease_publications(now, now + timedelta(seconds=30), token, 10)
+
+    for job_id in interrupted:
+        logger.warning(
+            "Обработка задания прервана: job_id=%s code=%s stage=null file_number=null",
+            job_id,
+            ExpensePreviewJobError.INTERRUPTED,
+        )
 
     for job_id in due:
         try:

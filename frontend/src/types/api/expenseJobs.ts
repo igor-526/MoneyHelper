@@ -65,6 +65,19 @@ export interface ExpenseSubmission {
   blocks: ExpenseConfirmationBlock[];
 }
 
+export type ExpensePreviewJobError =
+  | "no_prices"
+  | "no_receipt"
+  | "invalid_response"
+  | "provider_error"
+  | "timeout"
+  | "interrupted"
+  | "unavailable"
+  | "qr_pending"
+  | "qr_rate_limit"
+  | "qr_rejected"
+  | "qr_invalid";
+
 export interface ExpenseJob {
   job_id: string;
   job_type: "photo" | "qr";

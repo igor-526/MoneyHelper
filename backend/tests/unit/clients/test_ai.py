@@ -11,8 +11,9 @@ import pytest
 from PIL import Image
 
 from clients.ai import OpenAIReceiptExtractor, OpenAIReceiptOptions, image_data_url
-from core.exceptions import ExpensePreviewTimeoutError, ExpensePreviewUnavailableError
-from core.schemas import RecognitionCategory, RecognitionImage
+from core.entities import ExpensePreviewJobError
+from core.exceptions import ExpensePreviewTimeoutError, ExpensePreviewUnavailableError, ReceiptRecognitionError
+from core.schemas import ReceiptCollection, RecognitionCategory, RecognitionImage
 
 
 @pytest.fixture
@@ -130,8 +131,9 @@ async def test_extractor_rejects_category_outside_requested_list(
     receipt["positions"][0]["category_id"] = str(uuid4())
     extractor = OpenAIReceiptExtractor(options, httpx.MockTransport(lambda _: _completion({"receipts": [receipt]})))
 
-    with pytest.raises(ExpensePreviewUnavailableError, match="недопустимую категорию"):
+    with pytest.raises(ReceiptRecognitionError, match="недопустимую категорию") as exc:
         await extractor.extract(image, categories=categories)
+    assert exc.value.code is ExpensePreviewJobError.INVALID_RESPONSE
 
 
 @pytest.mark.parametrize("status", [400, 401, 429, 500])
@@ -142,8 +144,9 @@ async def test_provider_errors_hide_response_content(
         return httpx.Response(status, text="Чувствительный ответ")
 
     extractor = OpenAIReceiptExtractor(options, httpx.MockTransport(respond))
-    with pytest.raises(ExpensePreviewUnavailableError) as exc:
+    with pytest.raises(ReceiptRecognitionError) as exc:
         await extractor.extract(image, categories=())
+    assert exc.value.code is ExpensePreviewJobError.PROVIDER_ERROR
     assert "Чувствительный" not in str(exc.value)
 
 
@@ -160,7 +163,6 @@ async def test_missing_key_does_not_call_transport(options: OpenAIReceiptOptions
     "response",
     [
         httpx.Response(200, content=b"x" * 33_000),
-        _completion({"receipts": []}),
         _completion({"receipts": [_receipt(amount="42.501")]}),
         _completion({"receipts": [_receipt(occurred_at="31/02/2026")]}),
         _completion({"receipts": [_receipt(currency="RUB", amount="50")]}, "length"),
@@ -173,8 +175,9 @@ async def test_invalid_large_or_truncated_output_is_rejected(
     response: httpx.Response,
 ) -> None:
     extractor = OpenAIReceiptExtractor(options, httpx.MockTransport(lambda _: response))
-    with pytest.raises(ExpensePreviewUnavailableError):
+    with pytest.raises(ReceiptRecognitionError) as exc:
         await extractor.extract(image, categories=())
+    assert exc.value.code is ExpensePreviewJobError.INVALID_RESPONSE
 
 
 async def test_provider_timeout_maps_to_preview_timeout(
@@ -230,3 +233,107 @@ async def test_description_and_comment_reach_prompt_and_refine_sends_no_image(
     assert refine_context["user_comment"] == "молоко в еду"
     assert refine_context["previous_receipts"][0]["total"] == "15000"
     assert refine_context["allowed_categories"] == context["allowed_categories"]
+
+
+@pytest.mark.parametrize("refine", [False, True])
+@pytest.mark.parametrize(
+    ("total", "amounts", "code"),
+    [
+        ("0", ["15000"], ExpensePreviewJobError.NO_PRICES),
+        ("15000", ["0", "0"], ExpensePreviewJobError.NO_PRICES),
+        ("15000", ["15000", "0"], None),
+        ("15000", [], ExpensePreviewJobError.INVALID_RESPONSE),
+        ("0", ["-2"], ExpensePreviewJobError.INVALID_RESPONSE),
+        ("-1", ["1"], ExpensePreviewJobError.INVALID_RESPONSE),
+        ("0", ["секретная сумма"], ExpensePreviewJobError.INVALID_RESPONSE),
+        ("0.000000001", ["0"], ExpensePreviewJobError.INVALID_RESPONSE),
+        (None, ["0"], ExpensePreviewJobError.INVALID_RESPONSE),
+    ],
+)
+async def test_photo_receipt_prices(
+    options: OpenAIReceiptOptions,
+    image: RecognitionImage,
+    refine: bool,
+    total: str | None,
+    amounts: list[str],
+    code: ExpensePreviewJobError | None,
+) -> None:
+    receipt = {
+        **_receipt(currency="RUB"),
+        "total": total,
+        "positions": [{"name": "Чай", "quantity": "1", "amount": amount} for amount in amounts],
+    }
+    extractor = OpenAIReceiptExtractor(options, httpx.MockTransport(lambda _: _completion({"receipts": [receipt]})))
+    previous = ReceiptCollection.model_validate({"receipts": [_receipt()]})
+
+    async def recognize() -> ReceiptCollection:
+        if refine:
+            return await extractor.refine(previous, remark="Уточни цены", categories=())
+        return await extractor.extract(image, categories=())
+
+    if code is not None:
+        with pytest.raises(ReceiptRecognitionError) as exc:
+            await recognize()
+        assert exc.value.code is code
+    else:
+        result = await recognize()
+        assert [row.amount for row in result.receipts[0].positions] == [Decimal(amount) for amount in amounts]
+
+
+async def test_empty_receipt_list_is_only_no_receipt_during_extraction(
+    options: OpenAIReceiptOptions, image: RecognitionImage
+) -> None:
+    extractor = OpenAIReceiptExtractor(options, httpx.MockTransport(lambda _: _completion({"receipts": []})))
+    with pytest.raises(ReceiptRecognitionError) as extraction:
+        await extractor.extract(image, categories=())
+    assert extraction.value.code is ExpensePreviewJobError.NO_RECEIPT
+    with pytest.raises(ReceiptRecognitionError) as refinement:
+        await extractor.refine(
+            ReceiptCollection.model_validate({"receipts": [_receipt()]}), remark="Уточни", categories=()
+        )
+    assert refinement.value.code is ExpensePreviewJobError.INVALID_RESPONSE
+
+
+@pytest.mark.parametrize(
+    ("error_location", "code"),
+    [
+        ("response", ExpensePreviewJobError.PROVIDER_ERROR),
+        ("choice", ExpensePreviewJobError.PROVIDER_ERROR),
+        (None, ExpensePreviewJobError.INVALID_RESPONSE),
+    ],
+)
+async def test_refusal_and_structured_provider_error_precedence(
+    options: OpenAIReceiptOptions,
+    image: RecognitionImage,
+    error_location: str | None,
+    code: ExpensePreviewJobError,
+) -> None:
+    choice = {"finish_reason": "секрет завершения", "message": {"refusal": "секрет отказа", "content": None}}
+    response = {"choices": [choice], "usage": {"completion_tokens": 23}}
+    if error_location == "response":
+        response["error"] = {"message": "секрет ошибки"}
+    elif error_location == "choice":
+        choice["error"] = {"message": "секрет ошибки"}
+    extractor = OpenAIReceiptExtractor(options, httpx.MockTransport(lambda _: httpx.Response(200, json=response)))
+    with pytest.raises(ReceiptRecognitionError) as exc:
+        await extractor.extract(image, categories=())
+    assert exc.value.code is code
+    assert exc.value.metadata is not None
+    assert exc.value.metadata.finish_reason == "unknown"
+    assert exc.value.metadata.refusal == "model_refused"
+    assert exc.value.metadata.completion_tokens == 23
+    assert "секрет" not in str(exc.value)
+
+
+async def test_provider_transport_error_hides_request_url(
+    options: OpenAIReceiptOptions, image: RecognitionImage
+) -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"Сбой соединения: {request.url}?token=секрет", request=request)
+
+    extractor = OpenAIReceiptExtractor(options, httpx.MockTransport(respond))
+    with pytest.raises(ReceiptRecognitionError) as exc:
+        await extractor.extract(image, categories=())
+    assert exc.value.code is ExpensePreviewJobError.PROVIDER_ERROR
+    assert exc.value.metadata is None
+    assert "секрет" not in str(exc.value)

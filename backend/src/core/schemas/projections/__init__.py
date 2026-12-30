@@ -31,10 +31,14 @@ from .receipt_extraction import (
     ClassifiedReceiptRow,
     ExtractedPosition,
     ExtractedReceipt,
+    ModelPhotoExtraction,
+    ModelReceiptCollection,
     PhotoExtraction,
     QRRefinement,
     ReceiptClassification,
     ReceiptCollection,
+    ReceiptModelResponse,
+    ReceiptResponseMetadata,
 )
 from .tags import TagFilter
 
@@ -62,8 +66,12 @@ __all__ = [
     "LegRecord",
     "PositionAggregateRecord",
     "LockedWalletSettings",
+    "ModelPhotoExtraction",
+    "ModelReceiptCollection",
     "PhotoExtraction",
     "ReceiptCollection",
+    "ReceiptModelResponse",
+    "ReceiptResponseMetadata",
     "RecognitionCategory",
     "RecognitionImage",
     "RefreshClaims",

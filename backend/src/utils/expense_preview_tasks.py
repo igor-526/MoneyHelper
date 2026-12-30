@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from datetime import UTC, datetime
 from uuid import UUID
@@ -7,7 +8,7 @@ from celery import Celery
 from celery.exceptions import SoftTimeLimitExceeded
 
 from core.entities import ExpensePreviewJobError
-from core.exceptions import ExpensePreviewTimeoutError, FiscalReceiptError
+from core.exceptions import ExpensePreviewTimeoutError, FiscalReceiptError, ReceiptRecognitionError
 from core.protocols.utils import ReceiptLLMProtocol, S3ObjectReaderProtocol
 from core.schemas import ExpensePreviewJobInput, ExpensePreviewJobResult, ExtractedReceipt
 from depends.repositories import get_expense_preview_job_repository
@@ -63,6 +64,13 @@ async def run_expense_preview(
         async with SessionFactory() as session:
             return await get_expense_preview_job_repository(session).is_running(job_id, started_at)
 
+    stage: str | None = None
+    file_number: int | None = None
+
+    def set_stage(current: str, photo: int | None) -> None:
+        nonlocal stage, file_number
+        stage, file_number = current, photo
+
     result = None
     error = None
     try:
@@ -71,16 +79,42 @@ async def run_expense_preview(
             lambda: storage if storage is not None else get_s3_storage(),
             save,
             active,
+            set_stage,
         )
         if result is None:
             return
-    except TimeoutError, ExpensePreviewTimeoutError, SoftTimeLimitExceeded:
-        error = ExpensePreviewJobError.TIMEOUT
-    except FiscalReceiptError as exc:
-        error = exc.code
     except Exception as exc:
-        error = ExpensePreviewJobError.UNAVAILABLE
-        logger.warning("Сбой распознавания задания %s: %s", job_id, type(exc).__name__)
+        metadata = None
+        validation: tuple[tuple[str, str], ...] = ()
+        exception_class = type(exc).__name__
+        match exc:
+            case ReceiptRecognitionError():
+                error, reason, metadata, validation = exc.code, exc.reason, exc.metadata, exc.validation
+            case FiscalReceiptError():
+                error, reason = exc.code, "Фискальный этап завершился ошибкой"
+            case TimeoutError() | ExpensePreviewTimeoutError() | SoftTimeLimitExceeded():
+                error, reason = ExpensePreviewJobError.TIMEOUT, "Истекло время обработки"
+            case _:
+                error, reason = ExpensePreviewJobError.UNAVAILABLE, f"Внутренний сбой ({exception_class})"
+
+        logger.warning(
+            "Сбой распознавания: %s",
+            json.dumps(
+                {
+                    "job_id": str(job_id),
+                    "stage": stage,
+                    "file_number": file_number,
+                    "exception": exception_class,
+                    "code": error,
+                    "reason": reason,
+                    "validation": validation,
+                    "finish_reason": metadata.finish_reason if metadata is not None else None,
+                    "refusal": metadata.refusal if metadata is not None else None,
+                    "completion_tokens": metadata.completion_tokens if metadata is not None else None,
+                },
+                ensure_ascii=False,
+            ),
+        )
 
     async with SessionFactory.begin() as session:
         await get_expense_preview_job_repository(session).finish(

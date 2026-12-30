@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -12,7 +13,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from core.entities import ExpensePreviewJobError, ExpensePreviewJobStatus, StoredFile
-from core.exceptions import ConflictError, ExpensePreviewUnavailableError, FiscalReceiptError, NotFoundError
+from core.exceptions import ConflictError, FiscalReceiptError, NotFoundError, ReceiptRecognitionError
 from core.schemas import (
     ExpensePreviewContext,
     ExpensePreviewJobFile,
@@ -156,10 +157,12 @@ async def test_enqueue_is_atomic_and_concurrently_idempotent(engine: AsyncEngine
 
 @pytest.mark.parametrize("via_recovery", [False, True])
 async def test_legacy_jobs_are_interrupted_without_provider_calls(
-    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, via_recovery: bool
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, via_recovery: bool
 ) -> None:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(expense_preview_tasks, "SessionFactory", sessions)
+    monkeypatch.setattr(expense_preview_dispatcher, "SessionFactory", sessions)
+    monkeypatch.setattr(expense_preview_dispatcher, "_publish", lambda _: None)
     storage = InMemoryS3Storage()
     recognizer = MockReceiptExtractor()
     extract = AsyncMock(wraps=recognizer.extract)
@@ -182,8 +185,11 @@ async def test_legacy_jobs_are_interrupted_without_provider_calls(
             )
     try:
         if via_recovery:
-            async with sessions.begin() as session:
-                await ExpensePreviewJobRepository(session).recover(now - timedelta(hours=1), now - timedelta(hours=1))
+            await expense_preview_dispatcher.dispatch_once()
+            await expense_preview_dispatcher.dispatch_once()
+            (record,) = [entry for entry in caplog.records if str(legacy_id) in entry.getMessage()]
+            assert record.levelno == logging.WARNING
+            assert "code=interrupted stage=null file_number=null" in record.getMessage()
         await expense_preview_tasks.run_expense_preview(legacy_id, recognizer, storage)
         extract.assert_not_awaited()
         assert not storage.objects
@@ -260,8 +266,15 @@ async def test_duplicate_delivery_timeout_and_recovery(engine: AsyncEngine, monk
         await _cleanup(sessions, env, [f.id for f in seeded])
 
 
-async def test_refine_overwrites_result_and_keeps_previous_on_failure(engine: AsyncEngine) -> None:
+@pytest.mark.parametrize(
+    "code",
+    [ExpensePreviewJobError.NO_PRICES, ExpensePreviewJobError.INVALID_RESPONSE, ExpensePreviewJobError.PROVIDER_ERROR],
+)
+async def test_refine_overwrites_result_and_keeps_previous_on_failure(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, code: ExpensePreviewJobError
+) -> None:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(expense_preview_tasks, "SessionFactory", sessions)
     storage = InMemoryS3Storage()
     async with sessions.begin() as session:
         env = Environment(session)
@@ -272,7 +285,7 @@ async def test_refine_overwrites_result_and_keeps_previous_on_failure(engine: As
 
     class FailingRefine(MockReceiptExtractor):
         async def refine(self, *args: object, **kwargs: object) -> PhotoExtraction:
-            raise ExpensePreviewUnavailableError("сбой")
+            raise ReceiptRecognitionError(code, "Сбой доработки")
 
     try:
         await expense_preview_tasks.run_expense_preview(job_id, MockReceiptExtractor(), storage)
@@ -289,9 +302,18 @@ async def test_refine_overwrites_result_and_keeps_previous_on_failure(engine: As
             repository = ExpensePreviewJobRepository(session)
             state = await repository.read_state(env.workspace.id, env.user.id, job_id)
             assert state.status is ExpensePreviewJobStatus.SUCCEEDED
-            assert state.refine_error_code is ExpensePreviewJobError.UNAVAILABLE
+            assert state.refine_error_code is code
+            assert state.error_code is None
             assert await repository.read_result(env.workspace.id, env.user.id, job_id) == first
             await repository.begin_refine(env.workspace.id, env.user.id, job_id, "Повтор", now)
+            assert await repository.start(job_id, now) is not None
+            assert job_id in await repository.recover(now, now)
+            interrupted = await repository.read_state(env.workspace.id, env.user.id, job_id)
+            assert interrupted.status is ExpensePreviewJobStatus.SUCCEEDED
+            assert interrupted.refine_error_code is ExpensePreviewJobError.INTERRUPTED
+            assert interrupted.error_code is None
+            assert await repository.read_result(env.workspace.id, env.user.id, job_id) == first
+            await repository.begin_refine(env.workspace.id, env.user.id, job_id, "Следующая попытка", now)
         await expense_preview_tasks.run_expense_preview(job_id, MockReceiptExtractor(), storage)
         async with sessions.begin() as session:
             repository = ExpensePreviewJobRepository(session)
@@ -340,9 +362,19 @@ async def test_pending_publication_survives_broker_failure(
         await _cleanup(sessions, env, [f.id for f in seeded])
 
 
-@pytest.mark.parametrize("temporary_error", [ExpensePreviewJobError.QR_PENDING, ExpensePreviewJobError.QR_RATE_LIMIT])
+@pytest.mark.parametrize(
+    ("temporary_error", "classification_error"),
+    [
+        (ExpensePreviewJobError.QR_PENDING, ExpensePreviewJobError.INVALID_RESPONSE),
+        (ExpensePreviewJobError.QR_RATE_LIMIT, ExpensePreviewJobError.PROVIDER_ERROR),
+        (ExpensePreviewJobError.PROVIDER_ERROR, ExpensePreviewJobError.PROVIDER_ERROR),
+    ],
+)
 async def test_qr_worker_retry_preserves_snapshot_and_refines_without_provider(
-    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, temporary_error: ExpensePreviewJobError
+    engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    temporary_error: ExpensePreviewJobError,
+    classification_error: ExpensePreviewJobError,
 ) -> None:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(expense_preview_tasks, "SessionFactory", sessions)
@@ -367,7 +399,9 @@ async def test_qr_worker_retry_preserves_snapshot_and_refines_without_provider(
     fiscal = Fiscal()
     monkeypatch.setattr(services, "get_fiscal_receipt_client", lambda: fiscal)
     extractor = MockReceiptExtractor()
-    classify = AsyncMock(wraps=extractor.classify, side_effect=[ExpensePreviewUnavailableError("сбой")])
+    classify = AsyncMock(
+        wraps=extractor.classify, side_effect=[ReceiptRecognitionError(classification_error, "Сбой классификации")]
+    )
     monkeypatch.setattr(extractor, "classify", classify)
     storage = InMemoryS3Storage()
     async with sessions.begin() as session:
@@ -432,7 +466,9 @@ async def test_qr_worker_retry_preserves_snapshot_and_refines_without_provider(
         await run()
         async with sessions() as session:
             state = await ExpensePreviewJobRepository(session).read_state(*owner)
-            assert state.error_code is ExpensePreviewJobError.UNAVAILABLE
+            assert state.error_code is classification_error
+            with pytest.raises(ConflictError):
+                await ExpensePreviewJobRepository(session).read_result(*owner)
             assert await session.scalar(
                 select(expense_preview_job_inputs.c.extracted).where(expense_preview_job_inputs.c.job_id == job_id)
             ) == [receipt.model_dump(mode="json")]
@@ -462,7 +498,7 @@ async def test_qr_worker_retry_preserves_snapshot_and_refines_without_provider(
 
         refine = AsyncMock(
             side_effect=[
-                ExpensePreviewUnavailableError("сбой"),
+                ReceiptRecognitionError(ExpensePreviewJobError.PROVIDER_ERROR, "Сбой доработки"),
                 QRRefinement(
                     rows=[RefinedQRRow(row_id="1", unit="кг", quantity=Decimal(2)), RefinedQRRow(row_id="2")]
                 ),
@@ -472,7 +508,7 @@ async def test_qr_worker_retry_preserves_snapshot_and_refines_without_provider(
         await run()
         async with sessions.begin() as session:
             repository = ExpensePreviewJobRepository(session)
-            assert (await repository.read_state(*owner)).refine_error_code is ExpensePreviewJobError.UNAVAILABLE
+            assert (await repository.read_state(*owner)).refine_error_code is ExpensePreviewJobError.PROVIDER_ERROR
             assert await repository.read_result(*owner) == first
             await repository.begin_refine(*owner, "Два килограмма", datetime.now(UTC))
         await run()

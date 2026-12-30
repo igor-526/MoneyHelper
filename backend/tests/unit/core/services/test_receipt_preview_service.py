@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 
 from core.entities import Currency
-from core.exceptions import ExpensePreviewUnavailableError
+from core.exceptions import ReceiptRecognitionError
 from core.schemas import (
     ExpensePreviewContext,
     ExpensePreviewJobInput,
@@ -113,7 +113,7 @@ def test_currency_rounding_preserves_total_with_zero_draft_share(
 def test_unknown_provider_category_is_rejected(context: ExpensePreviewContext, receipt: ExtractedReceipt) -> None:
     invalid = receipt.positions[0].model_copy(update={"category_id": uuid4()})
     receipt = receipt.model_copy(update={"positions": [invalid, receipt.positions[1]]})
-    with pytest.raises(ExpensePreviewUnavailableError):
+    with pytest.raises(ReceiptRecognitionError):
         ReceiptPreviewService().build(_job(context), [receipt])
 
 

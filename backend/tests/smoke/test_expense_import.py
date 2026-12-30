@@ -74,6 +74,7 @@ class PreviewJobs:
         self.confirmed: dict[UUID, tuple[UUID, str, list[UUID]]] = {}
         self.refines: list[tuple[UUID, str]] = []
         self.errors: dict[UUID, ExpensePreviewJobError] = {}
+        self.refine_errors: dict[UUID, ExpensePreviewJobError] = {}
 
     async def find_existing(self, workspace_id: UUID, user_id: UUID, key: UUID, fingerprint: str) -> UUID | None:
         existing = self.keys.get((workspace_id, user_id, key))
@@ -121,7 +122,7 @@ class PreviewJobs:
             wallet_id=request.wallet_id,
             wallet_amount=request.wallet_amount,
             comment=request.comment,
-            refine_error_code=None,
+            refine_error_code=self.refine_errors.get(job_id),
         )
 
     async def retry(
@@ -409,8 +410,13 @@ def test_delete_and_isolation(scenario: Scenario) -> None:
     overrides[get_current_user] = uuid4
     assert scenario.client.get(url).status_code == 404
     assert scenario.client.get(f"{url}/result").status_code == 404
+    assert scenario.client.get(f"{scenario.path}/ai/jobs").status_code == 404
     assert scenario.client.delete(url).status_code == 404
+    overrides.pop(get_current_user)
+    assert scenario.client.get(url).status_code == 401
+    assert scenario.client.get(f"{scenario.path}/ai/jobs").status_code == 401
     overrides[get_current_user] = original
+    assert scenario.client.get(f"{scenario.path}/ai/jobs/{uuid4()}").status_code == 404
     assert scenario.client.delete(url).status_code == 204
     assert scenario.client.get(url).status_code == 404
     assert scenario.client.get(f"{scenario.path}/ai/jobs").json()["total"] == 0
@@ -627,3 +633,49 @@ async def test_qr_preview_retry_and_confirmation(currency: str, payment: str) ->
     [expense] = client.get(path).json()["items"]
     assert expense["files"] == []
     assert Decimal(expense["legs"][0]["amount"]) == Decimal(payment)
+
+
+@pytest.mark.parametrize("code", list(ExpensePreviewJobError))
+def test_job_error_codes_in_list_and_status(scenario: Scenario, code: ExpensePreviewJobError) -> None:
+    job_id = UUID(scenario.submit().json()["job_id"])
+    url = f"{scenario.path}/ai/jobs/{job_id}"
+    scenario.jobs.errors[job_id] = code
+    status = scenario.client.get(url)
+    assert status.status_code == 200
+    assert status.json()["status"] == "failed"
+    assert status.json()["error_code"] == code.value
+    assert status.json()["refine_error_code"] is None
+    listing = scenario.client.get(f"{scenario.path}/ai/jobs")
+    assert listing.status_code == 200
+    assert listing.json()["items"] == [status.json()]
+    assert scenario.client.get(f"{url}/result").status_code == 409
+    assert scenario.client.get(scenario.path).json()["total"] == 0
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        ExpensePreviewJobError.NO_PRICES,
+        ExpensePreviewJobError.INVALID_RESPONSE,
+        ExpensePreviewJobError.PROVIDER_ERROR,
+        ExpensePreviewJobError.INTERRUPTED,
+        ExpensePreviewJobError.TIMEOUT,
+        ExpensePreviewJobError.UNAVAILABLE,
+    ],
+)
+def test_refinement_error_codes_leave_previous_result(scenario: Scenario, code: ExpensePreviewJobError) -> None:
+    job_id = UUID(scenario.submit().json()["job_id"])
+    scenario.result(job_id)
+    url = f"{scenario.path}/ai/jobs/{job_id}"
+    original = scenario.client.get(f"{url}/result")
+    assert original.status_code == 200
+    assert scenario.client.post(f"{url}/refine", json={"comment": "Уточни позиции"}).status_code == 202
+    scenario.result(job_id)
+    scenario.jobs.refine_errors[job_id] = code
+    status = scenario.client.get(url)
+    assert status.status_code == 200
+    assert status.json()["status"] == "succeeded"
+    assert status.json()["error_code"] is None
+    assert status.json()["refine_error_code"] == code.value
+    assert scenario.client.get(f"{scenario.path}/ai/jobs").json()["items"] == [status.json()]
+    assert scenario.client.get(f"{url}/result").json() == original.json()

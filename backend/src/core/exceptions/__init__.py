@@ -11,6 +11,8 @@ from .expense_preview import (
     ExpensePreviewTimeoutError,
     ExpensePreviewTooLargeError,
     ExpensePreviewUnavailableError,
+    FiscalReceiptError,
+    ReceiptRecognitionError,
 )
 from .file import (
     FileTooLargeError,
@@ -28,12 +30,10 @@ __all__ = [
     "ExpensePreviewTooLargeError",
     "ExpensePreviewUnavailableError",
     "FileTooLargeError",
+    "FiscalReceiptError",
     "NotFoundError",
     "PermissionDeniedError",
+    "ReceiptRecognitionError",
     "StorageOperationError",
     "StorageUnavailableError",
 ]
-
-from .expense_preview import FiscalReceiptError
-
-__all__ += ["FiscalReceiptError"]

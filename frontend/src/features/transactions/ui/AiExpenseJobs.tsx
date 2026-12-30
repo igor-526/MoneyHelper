@@ -1,5 +1,6 @@
 import { Alert, Button, Card, Flex, Pagination, Popconfirm, Tag, Typography } from "antd";
 import { useState } from "react";
+import { canRetryQrExpenseJob, expenseJobErrorMessage } from "./expenseJobErrors";
 import {
   usePendingExpenseConfirmations,
   useRemoveExpenseReview,
@@ -26,29 +27,6 @@ const statusLabels = {
   succeeded: "Готово к проверке",
   failed: "Ошибка распознавания",
 } satisfies Record<ExpenseJob["status"], string>;
-
-const errorLabels: Record<string, string> = {
-  timeout: "Распознавание заняло слишком много времени.",
-  interrupted: "Распознавание прервано.",
-  unavailable: "Результат распознавания недоступен.",
-};
-
-const qrErrorLabels: Record<string, string> = {
-  qr_pending: "Данные чека ещё не готовы. Повторите позже",
-  qr_rate_limit: "Сервис проверки чеков достиг лимита. Повторите позже",
-  timeout: "Сервис не ответил вовремя. Повторите позже",
-  qr_rejected: "Сервис проверки отклонил чек",
-  qr_invalid: "Фискальные данные чека некорректны или расходятся с QR",
-  unavailable: "Сервис обработки временно недоступен",
-  interrupted: "Обработка прервана",
-};
-const retryableQrErrors = new Set([
-  "qr_pending",
-  "qr_rate_limit",
-  "timeout",
-  "unavailable",
-  "interrupted",
-]);
 
 export function AiExpenseJobs({
   wallets,
@@ -128,27 +106,22 @@ export function AiExpenseJobs({
                   ? "Обрабатываем чек"
                   : statusLabels[job.status]}
               </Tag>
-              {job.error_code && (
+              {job.error_code !== null && (
                 <Typography.Text type="secondary">
-                  {job.job_type === "qr"
-                    ? qrErrorLabels[job.error_code]
-                    : (errorLabels[job.error_code] ?? errorLabels.unavailable)}
+                  {expenseJobErrorMessage(job.error_code, job.job_type)}
                 </Typography.Text>
               )}
             </Flex>
             <Flex gap={8} wrap>
-              {job.job_type === "qr" &&
-                job.status === "failed" &&
-                job.error_code &&
-                retryableQrErrors.has(job.error_code) && (
-                  <Button
-                    onClick={() => retry.mutate(job.job_id)}
-                    disabled={retry.isPending}
-                    loading={retry.isPending && retry.variables === job.job_id}
-                  >
-                    Повторить
-                  </Button>
-                )}
+              {canRetryQrExpenseJob(job) && (
+                <Button
+                  onClick={() => retry.mutate(job.job_id)}
+                  disabled={retry.isPending}
+                  loading={retry.isPending && retry.variables === job.job_id}
+                >
+                  Повторить
+                </Button>
+              )}
               {job.status === "succeeded" && (
                 <Button onClick={() => onOpen(job.job_id)}>Проверить</Button>
               )}

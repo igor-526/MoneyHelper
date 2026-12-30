@@ -3,6 +3,7 @@ import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 import { ExpenseDialog } from "./ExpenseDialog";
 import { ExpensePositionsEditor } from "./ExpensePositionsEditor";
+import { expenseJobErrorMessage } from "./expenseJobErrors";
 import { CategorySelect } from "@/features/categories/ui/CategorySelect";
 import {
   type EditableExpenseBlock,
@@ -104,7 +105,7 @@ export function AiExpenseReview({
   const { preview, blocks, saving, submission, completed, refinement, dirty, positionErrors } =
     draft;
   const [initialCompletion] = useState(completed);
-  const [remark, setRemark] = useState("");
+  const remark = draft.remark ?? "";
   const result = useExpenseJobResult(
     jobId,
     (!preview && !completed) || refinement === "result",
@@ -124,18 +125,18 @@ export function AiExpenseReview({
     if (completed && completed !== initialCompletion) onSaved();
   }, [completed, initialCompletion, onSaved]);
 
-  function finishRefinementError(phase: "running" | "result") {
+  function finishRefinementError(phase: "running" | "result", code: string | null = null) {
     const current = get();
     if (current?.refinement !== phase) return;
     if (replace(current, { ...current, refinement: undefined })) {
-      toast.error("Не удалось доработать результат. Показан предыдущий вариант.");
+      toast.error(`${expenseJobErrorMessage(code, "refine")}. Показан предыдущий вариант.`);
     }
   }
 
-  function receiveJobState({ status, refine_error_code }: ExpenseJob) {
+  function receiveJobState({ status, error_code, refine_error_code }: ExpenseJob) {
     if (status === "queued" || status === "running") return;
-    if (refine_error_code || status === "failed") {
-      finishRefinementError("running");
+    if (refine_error_code !== null || status === "failed") {
+      finishRefinementError("running", refine_error_code ?? error_code);
       return;
     }
     const current = get();
@@ -216,7 +217,6 @@ export function AiExpenseReview({
       return;
     }
     replace(starting, { ...starting, refinement: "running" });
-    setRemark("");
   }
 
   async function submit() {
@@ -352,7 +352,7 @@ export function AiExpenseReview({
                 autoSize={{ minRows: 2, maxRows: 5 }}
                 value={remark}
                 disabled={saving || Boolean(refinement)}
-                onChange={(event) => setRemark(event.target.value)}
+                onChange={(event) => update({ ...draft, remark: event.target.value })}
               />
               <Popconfirm
                 title="Новый результат заменит ручные правки"

@@ -13,6 +13,10 @@ class ExpensePreviewJobStatus(StrEnum):
 class ExpensePreviewJobError(StrEnum):
     """Причина неуспешного завершения задачи распознавания чека."""
 
+    NO_PRICES = "no_prices"
+    NO_RECEIPT = "no_receipt"
+    INVALID_RESPONSE = "invalid_response"
+    PROVIDER_ERROR = "provider_error"
     TIMEOUT = "timeout"
     UNAVAILABLE = "unavailable"
     INTERRUPTED = "interrupted"

@@ -371,6 +371,8 @@ class ExpensePreviewJobRepository:
         if row is None:
             raise NotFoundError("Задание распознавания не найдено")
         retryable = {
+            ExpensePreviewJobError.INVALID_RESPONSE,
+            ExpensePreviewJobError.PROVIDER_ERROR,
             ExpensePreviewJobError.QR_PENDING,
             ExpensePreviewJobError.QR_RATE_LIMIT,
             ExpensePreviewJobError.TIMEOUT,
@@ -447,7 +449,7 @@ class ExpensePreviewJobRepository:
                 await self._session.execute(delete(inputs).where(inputs.c.job_id == job_id))
                 await self._session.execute(delete(job_files).where(job_files.c.job_id == job_id))
 
-    async def recover(self, stale_before: datetime, queued_before: datetime) -> None:
+    async def recover(self, stale_before: datetime, queued_before: datetime) -> list[UUID]:
         refining = jobs.c.refine_comment.is_not(None)
         stale_refines = (
             update(jobs)
@@ -500,6 +502,8 @@ class ExpensePreviewJobRepository:
             photo_ids = select(jobs.c.id).where(jobs.c.id.in_(ids), jobs.c.job_type == "photo")
             await self._session.execute(delete(inputs).where(inputs.c.job_id.in_(photo_ids)))
             await self._session.execute(delete(job_files).where(job_files.c.job_id.in_(ids)))
+
+        return [*refine_ids, *ids]
 
     async def lease_publications(self, now: datetime, until: datetime, token: UUID, limit: int) -> list[UUID]:
         selected = (

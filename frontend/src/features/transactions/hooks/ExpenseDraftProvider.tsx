@@ -34,6 +34,7 @@ export interface ExpenseReviewState {
   preview?: ExpensePreview;
   blocks: EditableExpenseBlock[];
   dirty?: boolean;
+  remark?: string;
   refinement?: "starting" | "running" | "result";
   positionErrors?: Partial<Record<string, PositionErrors>>;
   submission?: ExpenseSubmission;

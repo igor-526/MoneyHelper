@@ -46,25 +46,15 @@ const createdSchema = z.object({ job_id: idSchema }) satisfies z.ZodType<{ job_i
 const submissionSchema = z.object({ ids: z.array(idSchema) }) satisfies z.ZodType<{
   ids: string[];
 }>;
+const jobErrorCodeSchema = z.string().nullable().default(null);
 const jobSchema = createdSchema.extend({
   job_type: z.enum(["photo", "qr"]).default("photo"),
   status: z.enum(["queued", "running", "succeeded", "failed"]),
-  error_code: z
-    .enum([
-      "timeout",
-      "unavailable",
-      "interrupted",
-      "qr_pending",
-      "qr_rate_limit",
-      "qr_rejected",
-      "qr_invalid",
-    ])
-    .nullable()
-    .default(null),
+  error_code: jobErrorCodeSchema,
   wallet_id: idSchema.nullable(),
   wallet_amount: moneySchema.nullable(),
   comment: z.string().nullable().default(null),
-  refine_error_code: z.enum(["timeout", "unavailable", "interrupted"]).nullable().default(null),
+  refine_error_code: jobErrorCodeSchema,
   created_at: dateTimeSchema,
 }) satisfies z.ZodType<ExpenseJob>;
 const jobPageSchema = pageSchema(jobSchema) satisfies z.ZodType<ExpenseJobPage>;

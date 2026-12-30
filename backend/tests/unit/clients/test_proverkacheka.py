@@ -59,7 +59,7 @@ def test_validate_rejects_invalid_receipt(raw: str) -> None:
         (200, 8, "qr_invalid"),
         (400, 1, "qr_rejected"),
         (429, 1, "qr_rate_limit"),
-        (503, 1, "unavailable"),
+        (503, 1, "provider_error"),
     ],
 )
 async def test_provider_errors_are_safe(status: int, code: int, expected: str) -> None:
@@ -134,3 +134,13 @@ async def test_mismatched_fiscal_document(field: str, value: object) -> None:
     with pytest.raises(FiscalReceiptError) as info:
         await ProverkachekaClient("fixture-token", transport=transport).fetch(ReceiptQR.parse(QR))
     assert info.value.code is ExpensePreviewJobError.QR_INVALID
+
+
+async def test_provider_transport_error() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("секрет фискального провайдера", request=request)
+
+    with pytest.raises(FiscalReceiptError) as exc:
+        await ProverkachekaClient("fixture-token", transport=httpx.MockTransport(respond)).fetch(ReceiptQR.parse(QR))
+    assert exc.value.code == "provider_error"
+    assert "секрет" not in str(exc.value)

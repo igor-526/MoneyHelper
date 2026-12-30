@@ -92,7 +92,7 @@ class ProverkachekaClient:
                 if 400 <= status < 500:
                     raise FiscalReceiptError(ExpensePreviewJobError.QR_REJECTED)
                 if not 200 <= status < 300:
-                    raise FiscalReceiptError(ExpensePreviewJobError.UNAVAILABLE)
+                    raise FiscalReceiptError(ExpensePreviewJobError.PROVIDER_ERROR)
                 body = bytearray()
                 async for chunk in response.aiter_bytes(chunk_size=65536):
                     if len(body) + len(chunk) > _MAX_BYTES:
@@ -102,6 +102,6 @@ class ProverkachekaClient:
         except TimeoutError, httpx.TimeoutException:
             raise FiscalReceiptError(ExpensePreviewJobError.TIMEOUT) from None
         except httpx.HTTPError:
-            raise FiscalReceiptError(ExpensePreviewJobError.UNAVAILABLE) from None
+            raise FiscalReceiptError(ExpensePreviewJobError.PROVIDER_ERROR) from None
         except ValueError, KeyError, TypeError, ValidationError, ArithmeticError, RecursionError:
             raise FiscalReceiptError(ExpensePreviewJobError.QR_INVALID) from None

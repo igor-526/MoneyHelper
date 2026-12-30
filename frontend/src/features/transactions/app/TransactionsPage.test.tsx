@@ -1465,7 +1465,10 @@ describe("Распознавание расходов", () => {
     expect(review.getByLabelText("Наименование")).toHaveValue("Исправлено");
   }, 30000);
 
-  it("предупреждает о замене правок и возвращает их после ошибки доработки", async () => {
+  it.each([
+    ["provider_error", "Сервис распознавания временно недоступен"],
+    ["future_refine_error", "Не удалось доработать результат"],
+  ])("возвращает ручные правки и замечание после ошибки доработки %s", async (code, reason) => {
     const refinePath = `${AI_JOB}/refine`;
     let rejectStatus: (value: unknown) => void = () => {};
     const { api, wrapper } = setup((request) => {
@@ -1498,22 +1501,24 @@ describe("Распознавание расходов", () => {
     });
     await userEvent.click(review.getByRole("button", { name: "Доработать" }));
     expect(await screen.findByText("Новый результат заменит ручные правки")).toBeInTheDocument();
-    expect(requestsTo(api, refinePath)).toHaveLength(0);
+    expect(api.requests.some(({ path }) => path === refinePath)).toBe(false);
     await userEvent.click(screen.getByRole("button", { name: "Отмена" }));
     expect(review.getByLabelText("Наименование")).toHaveValue("Кефир");
     await userEvent.click(review.getByRole("button", { name: "Доработать" }));
     await userEvent.click(await screen.findByRole("button", { name: "Доработать и заменить" }));
     expect(await review.findByText("Дорабатываем результат…")).toBeInTheDocument();
     await waitFor(() => expect(requestsTo(api, AI_JOB)).toHaveLength(1));
-    await act(async () =>
-      rejectStatus({ ...aiJob("succeeded"), refine_error_code: "unavailable" }),
-    );
+    await act(async () => rejectStatus({ ...aiJob("succeeded"), refine_error_code: code }));
     expect(
-      await screen.findByText("Не удалось доработать результат. Показан предыдущий вариант."),
+      await screen.findByText(
+        `${reason}. Повторите отправку замечания позже. Показан предыдущий вариант.`,
+      ),
     ).toBeInTheDocument();
     await userEvent.click(await review.findByRole("button", { name: "Позиции (1)" }));
     expect(review.getByLabelText("Наименование")).toHaveValue("Кефир");
     expect(review.getByLabelText("Сумма позиции (USD)")).toHaveValue("16");
+    expect(review.getByLabelText("Что исправить")).toHaveValue("Уточни товары");
+    expect(review.getByRole("button", { name: "Доработать" })).toBeEnabled();
     expect(requestsTo(api, AI_RESULT_PATH)).toHaveLength(1);
   });
 
@@ -2336,6 +2341,85 @@ describe("Импорт чека QR (Россия)", () => {
     }
   });
 
+  it("показывает причины сбоев фото и QR и разрешает повтор по контракту", async () => {
+    const failures = [
+      [
+        "photo",
+        "no_prices",
+        "На фото не найдены цены. Переснимите чек или загрузите другое фото",
+        false,
+      ],
+      [
+        "photo",
+        "no_receipt",
+        "На фото не найден чек. Переснимите чек или загрузите другое фото",
+        false,
+      ],
+      ["photo", "interrupted", "Обработка прервана. Повторите отправку фото", false],
+      ["qr", "interrupted", "Обработка прервана. Повторите QR-задание", true],
+      [
+        "qr",
+        "invalid_response",
+        "Модель вернула неполный или недопустимый ответ. Повторите позже",
+        true,
+      ],
+      ["qr", "provider_error", "Сервис распознавания временно недоступен. Повторите позже", true],
+      ["qr", "qr_invalid", "Фискальные данные чека некорректны или расходятся с QR", false],
+      ["qr", "qr_rate_limit", "Сервис проверки чеков достиг лимита. Повторите позже", true],
+      ["qr", "unavailable", "Сервис обработки временно недоступен. Повторите позже", true],
+      ["qr", "timeout", "Сервис не ответил вовремя. Повторите позже", true],
+      ["qr", "constructor", "Сбой распознавания. Повторите позже", false],
+    ] as const;
+    const { wrapper } = setup((request) => {
+      if (request.path === AI_JOBS)
+        return page(
+          failures.map(([job_type, error_code]) => ({
+            ...aiJob("failed"),
+            job_id: `${job_type}-${error_code}`,
+            job_type,
+            error_code,
+          })),
+        );
+      return defaultHandler()(request);
+    }, "/transactions?tab=expense");
+    render(<TransactionsPage />, { wrapper });
+    await screen.findByText("AI чек");
+    for (const [, , message, retryable] of failures) {
+      const details = screen.getByText(message).closest(".ant-flex");
+      expect(details).toBeInTheDocument();
+      const retry = within(details!.parentElement!).queryByRole("button", { name: "Повторить" });
+      expect(Boolean(retry)).toBe(retryable);
+    }
+  });
+
+  it.each(["invalid_response", "provider_error"])(
+    "повторяет QR-задание со сбоем %s",
+    async (code) => {
+      let retried = false;
+      const { api, wrapper } = setup((request) => {
+        if (request.path === AI_JOBS)
+          return page([
+            {
+              ...aiJob(retried ? "queued" : "failed"),
+              job_type: "qr",
+              error_code: retried ? null : code,
+            },
+          ]);
+        if (request.path === QR_RETRY) {
+          retried = true;
+          return { job_id: "job-1" };
+        }
+        return defaultHandler()(request);
+      }, "/transactions?tab=expense");
+      render(<TransactionsPage />, { wrapper });
+      await userEvent.click(await screen.findByRole("button", { name: "Повторить" }));
+      expect(await screen.findByText("Ожидает в очереди")).toBeInTheDocument();
+      expect(api.requests.filter(({ path }) => path === QR_RETRY)).toMatchObject([
+        { method: "POST", body: undefined },
+      ]);
+    },
+  );
+
   it("повторяет только временную ошибку QR и открывает готовое задание для проверки", async () => {
     let status = "failed";
     let resolveRefinement: (value: unknown) => void = () => {};
@@ -2424,7 +2508,9 @@ describe("Импорт чека QR (Россия)", () => {
       }),
     );
     expect(
-      await screen.findByText("Не удалось доработать результат. Показан предыдущий вариант."),
+      await screen.findByText(
+        "Не удалось доработать результат. Повторите отправку замечания позже. Показан предыдущий вариант.",
+      ),
     ).toBeInTheDocument();
     await userEvent.click(await review.findByRole("button", { name: "Позиции (1)" }));
     expect(review.getByLabelText("Количество")).toHaveValue("2");
