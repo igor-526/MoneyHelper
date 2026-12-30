@@ -21,11 +21,16 @@ async def dispatch_once() -> None:
     token = uuid4()
     async with SessionFactory.begin() as session:
         repository = get_expense_preview_job_repository(session)
+        await repository.purge_stale_failures(now)
         interrupted = await repository.recover(
             now - timedelta(seconds=settings.celery_task_time_limit + 30),
             now - timedelta(seconds=settings.ai_expense_queue_ttl_seconds),
         )
+        diagnostics_failed = repository.diagnostics_write_failed
         due = await repository.lease_publications(now, now + timedelta(seconds=30), token, 10)
+
+    if diagnostics_failed:
+        logger.warning("Не удалось сохранить диагностику сбоя при восстановлении заданий")
 
     for job_id in interrupted:
         logger.warning(

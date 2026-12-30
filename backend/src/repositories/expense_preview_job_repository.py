@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import and_, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.entities import ExpensePreviewJobError, ExpensePreviewJobStatus
 from core.exceptions import ConflictError, NotFoundError
 from core.schemas import (
+    ExpensePreviewFailureMetadata,
+    ExpensePreviewFailureRecord,
     ExpensePreviewJobFile,
     ExpensePreviewJobInput,
     ExpensePreviewJobResult,
@@ -18,15 +20,20 @@ from core.schemas import (
 )
 from core.schemas.api import ExpensePreviewJobState, ExpensePreviewOut
 from models import currencies, files, wallets, workspace_wallets, workspaces
+from models import expense_preview_job_failures as failures
 from models import expense_preview_job_files as job_files
 from models import expense_preview_job_inputs as inputs
 from models import expense_preview_jobs as jobs
 from models import expense_preview_outbox as outbox
 
+FAILURE_RETENTION = timedelta(days=7)
+_EMPTY_FAILURE = ExpensePreviewFailureRecord(metadata=ExpensePreviewFailureMetadata(), raw_response="")
+
 
 class ExpensePreviewJobRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+        self.diagnostics_write_failed = False
 
     async def enqueue(
         self,
@@ -289,7 +296,14 @@ class ExpensePreviewJobRepository:
         ).one_or_none()
         file_rows = (
             await self._session.execute(
-                select(job_files.c.file_id, files.c.storage_key, files.c.content_type)
+                select(
+                    job_files.c.file_id,
+                    files.c.storage_key,
+                    files.c.content_type,
+                    files.c.size_bytes,
+                    files.c.image_width,
+                    files.c.image_height,
+                )
                 .select_from(job_files.join(files, job_files.c.file_id == files.c.id))
                 .where(job_files.c.job_id == job_id)
                 .order_by(job_files.c.position)
@@ -300,6 +314,9 @@ class ExpensePreviewJobRepository:
                 file_id=row.file_id,
                 storage_key=row.storage_key,
                 content_type=row.content_type,
+                size_bytes=row.size_bytes,
+                image_width=row.image_width,
+                image_height=row.image_height,
             )
             for row in file_rows
         )
@@ -418,7 +435,8 @@ class ExpensePreviewJobRepository:
         result: ExpensePreviewOut | None,
         error: ExpensePreviewJobError | None,
         started_at: datetime,
-    ) -> None:
+        failure: ExpensePreviewFailureRecord | None = None,
+    ) -> bool:
         condition = self._running_attempt(job_id, started_at)
         row = (
             await self._session.execute(
@@ -426,7 +444,7 @@ class ExpensePreviewJobRepository:
             )
         ).one_or_none()
         if row is None:
-            return
+            return False
         refining = row.refine_comment
         if refining is not None:
             values: dict[str, Any] = {
@@ -443,11 +461,16 @@ class ExpensePreviewJobRepository:
                 "result": result.model_dump(mode="json") if result is not None else None,
             }
         finished = await self._session.scalar(update(jobs).where(condition).values(**values).returning(jobs.c.id))
+        diagnostics_failed = False
         if finished is not None:
             await self._session.execute(delete(outbox).where(outbox.c.job_id == job_id))
             if result is None and refining is None and row.job_type == "photo":
                 await self._session.execute(delete(inputs).where(inputs.c.job_id == job_id))
                 await self._session.execute(delete(job_files).where(job_files.c.job_id == job_id))
+            failed = (result is None and refining is None) or (refining is not None and error is not None)
+            if failed:
+                diagnostics_failed = await self._save_failure(job_id, failure or _EMPTY_FAILURE)
+        return diagnostics_failed
 
     async def recover(self, stale_before: datetime, queued_before: datetime) -> list[UUID]:
         refining = jobs.c.refine_comment.is_not(None)
@@ -503,7 +526,42 @@ class ExpensePreviewJobRepository:
             await self._session.execute(delete(inputs).where(inputs.c.job_id.in_(photo_ids)))
             await self._session.execute(delete(job_files).where(job_files.c.job_id.in_(ids)))
 
-        return [*refine_ids, *ids]
+        recovered = [*refine_ids, *ids]
+        self.diagnostics_write_failed = False
+        for job_id in recovered:
+            if await self._save_failure(job_id, _EMPTY_FAILURE):
+                self.diagnostics_write_failed = True
+        return recovered
+
+    async def purge_stale_failures(self, now: datetime) -> None:
+        await self._session.execute(delete(failures).where(failures.c.created_at < now - FAILURE_RETENTION))
+
+    async def _save_failure(self, job_id: UUID, record: ExpensePreviewFailureRecord) -> bool:
+        payload = record.metadata.model_dump(mode="json")
+        statement = (
+            pg_insert(failures)
+            .values(
+                id=uuid4(),
+                job_id=job_id,
+                payload=payload,
+                raw_response=record.raw_response,
+                created_at=datetime.now(UTC),
+            )
+            .on_conflict_do_update(
+                index_elements=[failures.c.job_id],
+                set_={
+                    failures.c.payload: payload,
+                    failures.c.raw_response: record.raw_response,
+                    failures.c.created_at: datetime.now(UTC),
+                },
+            )
+        )
+        try:
+            async with self._session.begin_nested():
+                await self._session.execute(statement)
+        except Exception:
+            return True
+        return False
 
     async def lease_publications(self, now: datetime, until: datetime, token: UUID, limit: int) -> list[UUID]:
         selected = (

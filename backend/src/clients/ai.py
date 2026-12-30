@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from base64 import b64encode
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -62,9 +63,10 @@ def _flatten(image: Image.Image) -> Image.Image:
     return image.convert("RGB")
 
 
-def image_data_url(source: RecognitionImage, byte_limit: int) -> str:
+def _prepare_jpeg(source: RecognitionImage, byte_limit: int) -> tuple[bytes, int, int, int, int]:
     try:
         with Image.open(BytesIO(source.data)) as original:
+            original_width, original_height = original.size
             _resize_source(original)
             image = _flatten(original)
             if image is not original:
@@ -74,7 +76,9 @@ def image_data_url(source: RecognitionImage, byte_limit: int) -> str:
                     with BytesIO() as output:
                         image.save(output, format="JPEG", quality=85, optimize=True)
                         if output.tell() <= byte_limit:
-                            return f"data:image/jpeg;base64,{b64encode(output.getbuffer()).decode('ascii')}"
+                            prepared = output.getvalue()
+                            width, height = image.size
+                            return prepared, width, height, original_width, original_height
                     width, height = image.size
                     dimensions = max(1, width * 4 // 5), max(1, height * 4 // 5)
                     if dimensions == image.size:
@@ -86,6 +90,11 @@ def image_data_url(source: RecognitionImage, byte_limit: int) -> str:
                 image.close()
     except OSError, SyntaxError, ValueError, Image.DecompressionBombError:
         raise ClientError("Не удалось подготовить изображение для распознавания") from None
+
+
+def image_data_url(source: RecognitionImage, byte_limit: int) -> str:
+    prepared, *_ = _prepare_jpeg(source, byte_limit)
+    return f"data:image/jpeg;base64,{b64encode(prepared).decode('ascii')}"
 
 
 _SYSTEM_PROMPT = """Извлеки все различимые чеки на одной фотографии для предпросмотра расходов MoneyHelper.
@@ -180,18 +189,85 @@ def _first_choice(document: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
-def _metadata(document: dict[str, Any], choice: dict[str, Any]) -> ReceiptResponseMetadata:
+def _non_negative_int(value: object) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+def _cost(value: object) -> float | None:
+    if type(value) is int:
+        return float(value)
+    if type(value) is float and value == value and value not in {float("inf"), float("-inf")}:
+        return value
+    return None
+
+
+def _raw_response(content: str | None, body: bytes) -> str:
+    text = body.decode("utf-8", errors="replace")
+    if content:
+        return f"{content}\n{text}" if text else content
+    return text
+
+
+def _metadata(
+    document: dict[str, Any],
+    choice: dict[str, Any],
+    *,
+    model: str,
+    http_status: int | None,
+    response_bytes: int | None,
+    duration_ms: int | None,
+    prepared: tuple[int, int, int, int, int] | None = None,
+) -> ReceiptResponseMetadata:
     finish_reason = choice.get("finish_reason")
     if finish_reason is not None and (not isinstance(finish_reason, str) or finish_reason not in _FINISH_REASONS):
         finish_reason = "unknown"
+    native = choice.get("native_finish_reason")
     message = choice.get("message")
     refusal = message.get("refusal") if isinstance(message, dict) else None
     usage = document.get("usage")
-    tokens = usage.get("completion_tokens") if isinstance(usage, dict) else None
+    usage_fields = usage if isinstance(usage, dict) else {}
+    provider = document.get("provider")
+    generation_id = document.get("id")
+    prepared_bytes = prepared_width = prepared_height = original_width = original_height = None
+    if prepared is not None:
+        prepared_bytes, prepared_width, prepared_height, original_width, original_height = prepared
     return ReceiptResponseMetadata(
-        finish_reason=finish_reason,
+        finish_reason=finish_reason if isinstance(finish_reason, str) else None,
         refusal="model_refused" if refusal else None,
-        completion_tokens=tokens if type(tokens) is int and tokens >= 0 else None,
+        completion_tokens=_non_negative_int(usage_fields.get("completion_tokens")),
+        model=model,
+        provider=provider if isinstance(provider, str) else None,
+        generation_id=generation_id if isinstance(generation_id, str) else None,
+        http_status=http_status,
+        native_finish_reason=native if isinstance(native, str) else None,
+        response_bytes=response_bytes,
+        prompt_tokens=_non_negative_int(usage_fields.get("prompt_tokens")),
+        cost=_cost(usage_fields.get("cost")),
+        duration_ms=duration_ms,
+        prepared_bytes=prepared_bytes,
+        prepared_width=prepared_width,
+        prepared_height=prepared_height,
+        original_width=original_width,
+        original_height=original_height,
+    )
+
+
+def _empty_metadata(
+    model: str,
+    *,
+    http_status: int | None = None,
+    response_bytes: int | None = None,
+    duration_ms: int | None = None,
+    prepared: tuple[int, int, int, int, int] | None = None,
+) -> ReceiptResponseMetadata:
+    return _metadata(
+        {},
+        {},
+        model=model,
+        http_status=http_status,
+        response_bytes=response_bytes,
+        duration_ms=duration_ms,
+        prepared=prepared,
     )
 
 
@@ -223,7 +299,7 @@ class OpenAIReceiptExtractor:
 
     def _request_bytes(
         self, image: RecognitionImage, categories: tuple[RecognitionCategory, ...], comment: str | None
-    ) -> bytes:
+    ) -> tuple[bytes, tuple[int, int, int, int, int]]:
         options = self._options
         content: list[dict[str, Any]] = []
         context: dict[str, Any] = {}
@@ -233,8 +309,11 @@ class OpenAIReceiptExtractor:
             context["user_comment"] = comment
         if context:
             content.append({"type": "text", "text": json.dumps(context, ensure_ascii=False)})
-        content.append({"type": "image_url", "image_url": {"url": image_data_url(image, options.max_image_bytes)}})
-        return self._body(_SYSTEM_PROMPT, content, classify=bool(categories))
+        prepared, width, height, original_width, original_height = _prepare_jpeg(image, options.max_image_bytes)
+        data_url = f"data:image/jpeg;base64,{b64encode(prepared).decode('ascii')}"
+        content.append({"type": "image_url", "image_url": {"url": data_url}})
+        body = self._body(_SYSTEM_PROMPT, content, classify=bool(categories))
+        return body, (len(prepared), width, height, original_width, original_height)
 
     def _refine_bytes(
         self,
@@ -277,9 +356,14 @@ class OpenAIReceiptExtractor:
             body["provider"] = {"require_parameters": True}
         return json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
 
-    async def _completion(self, body: bytes) -> tuple[_Choice, ReceiptResponseMetadata]:
+    async def _completion(
+        self, body: bytes, prepared: tuple[int, int, int, int, int] | None = None
+    ) -> tuple[_Choice, ReceiptResponseMetadata, str]:
         options = self._options
         url = f"{options.base_url.rstrip('/')}/chat/completions"
+        started = time.perf_counter()
+        status: int | None = None
+        buffer = bytearray()
         try:
             async with (
                 asyncio.timeout(options.timeout),
@@ -291,55 +375,132 @@ class OpenAIReceiptExtractor:
                     content=body,
                 ) as response,
             ):
-                if response.status_code in {408, 504}:
-                    raise ExpensePreviewTimeoutError("Распознавание не ответило вовремя")
-                response.raise_for_status()
-                buffer = bytearray()
+                status = response.status_code
                 async for chunk in response.aiter_bytes():
                     if len(buffer) + len(chunk) > options.max_response_bytes:
+                        duration_ms = int((time.perf_counter() - started) * 1000)
+                        metadata = _empty_metadata(
+                            options.model,
+                            http_status=status,
+                            response_bytes=len(buffer) + len(chunk),
+                            duration_ms=duration_ms,
+                            prepared=prepared,
+                        )
                         raise ReceiptRecognitionError(
-                            ExpensePreviewJobError.INVALID_RESPONSE, "Ответ модели превышает допустимый размер"
+                            ExpensePreviewJobError.INVALID_RESPONSE,
+                            "Ответ модели превышает допустимый размер",
+                            metadata=metadata,
+                            raw_response=_raw_response(None, bytes(buffer)),
                         )
                     buffer.extend(chunk)
+        except ReceiptRecognitionError:
+            raise
         except TimeoutError, httpx.TimeoutException:
-            raise ExpensePreviewTimeoutError("Распознавание не ответило вовремя") from None
+            duration_ms = int((time.perf_counter() - started) * 1000)
+            metadata = _empty_metadata(
+                options.model,
+                http_status=status,
+                response_bytes=len(buffer) or None,
+                duration_ms=duration_ms,
+                prepared=prepared,
+            )
+            raise ExpensePreviewTimeoutError(
+                "Распознавание не ответило вовремя",
+                metadata=metadata,
+                raw_response=_raw_response(None, bytes(buffer)),
+            ) from None
         except httpx.HTTPError:
+            duration_ms = int((time.perf_counter() - started) * 1000)
+            metadata = _empty_metadata(options.model, http_status=status, duration_ms=duration_ms, prepared=prepared)
             raise ReceiptRecognitionError(
-                ExpensePreviewJobError.PROVIDER_ERROR, "Ошибка HTTP или транспорта провайдера модели"
+                ExpensePreviewJobError.PROVIDER_ERROR,
+                "Ошибка HTTP или транспорта провайдера модели",
+                metadata=metadata,
             ) from None
 
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        raw = bytes(buffer)
+        if status in {408, 504}:
+            metadata = _empty_metadata(
+                options.model,
+                http_status=status,
+                response_bytes=len(raw),
+                duration_ms=duration_ms,
+                prepared=prepared,
+            )
+            raise ExpensePreviewTimeoutError(
+                "Распознавание не ответило вовремя", metadata=metadata, raw_response=_raw_response(None, raw)
+            )
+        if status is not None and status >= 400:
+            metadata = _empty_metadata(
+                options.model,
+                http_status=status,
+                response_bytes=len(raw),
+                duration_ms=duration_ms,
+                prepared=prepared,
+            )
+            raise ReceiptRecognitionError(
+                ExpensePreviewJobError.PROVIDER_ERROR,
+                "Ошибка HTTP или транспорта провайдера модели",
+                metadata=metadata,
+                raw_response=_raw_response(None, raw),
+            )
+
         try:
-            document = json.loads(buffer)
+            document = json.loads(raw)
         except ValueError, RecursionError:
+            metadata = _empty_metadata(
+                options.model,
+                http_status=status,
+                response_bytes=len(raw),
+                duration_ms=duration_ms,
+                prepared=prepared,
+            )
             raise ReceiptRecognitionError(
                 ExpensePreviewJobError.INVALID_RESPONSE,
                 "Некорректный JSON ответа",
+                metadata=metadata,
                 validation=(("$", "Некорректный JSON"),),
+                raw_response=_raw_response(None, raw),
             ) from None
 
         fields = document if isinstance(document, dict) else {}
         choice = _first_choice(fields)
-        metadata = _metadata(fields, choice)
+        metadata = _metadata(
+            fields,
+            choice,
+            model=options.model,
+            http_status=status,
+            response_bytes=len(raw),
+            duration_ms=duration_ms,
+            prepared=prepared,
+        )
+        message = choice.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        raw_text = _raw_response(content if isinstance(content, str) else None, raw)
         if isinstance(fields.get("error"), dict) or isinstance(choice.get("error"), dict):
             raise ReceiptRecognitionError(
-                ExpensePreviewJobError.PROVIDER_ERROR, "Провайдер модели сообщил об ошибке", metadata=metadata
+                ExpensePreviewJobError.PROVIDER_ERROR,
+                "Провайдер модели сообщил об ошибке",
+                metadata=metadata,
+                raw_response=raw_text,
             )
         try:
-            return _Completion.model_validate(document).choices[0], metadata
+            return _Completion.model_validate(document).choices[0], metadata, raw_text
         except ValidationError as exc:
-            raise ReceiptRecognitionError.from_validation(exc, metadata) from None
+            raise ReceiptRecognitionError.from_validation(exc, metadata, raw_text) from None
 
     async def extract(
         self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...], comment: str | None = None
     ) -> PhotoExtraction:
         allowed = self._allowed(categories)
         try:
-            body = await asyncio.to_thread(self._request_bytes, image, allowed, comment)
+            body, prepared = await asyncio.to_thread(self._request_bytes, image, allowed, comment)
         except ClientError:
             raise ReceiptRecognitionError(
                 ExpensePreviewJobError.UNAVAILABLE, "Не удалось подготовить изображение для распознавания"
             ) from None
-        return await self._parse(body, allowed, PhotoExtraction)
+        return await self._parse(body, allowed, PhotoExtraction, prepared)
 
     async def refine(
         self,
@@ -358,15 +519,22 @@ class OpenAIReceiptExtractor:
         return categories if len(categories) > 1 else ()
 
     async def _parse[T: ReceiptCollection](
-        self, body: bytes, allowed: tuple[RecognitionCategory, ...], schema: type[T]
+        self,
+        body: bytes,
+        allowed: tuple[RecognitionCategory, ...],
+        schema: type[T],
+        prepared: tuple[int, int, int, int, int] | None = None,
     ) -> T:
-        content, metadata = await self._content(body)
+        content, metadata, raw_text = await self._content(body, prepared)
         raw_schema = ModelPhotoExtraction if schema is PhotoExtraction else ModelReceiptCollection
         try:
             raw = raw_schema.model_validate_json(content, extra="forbid")
             if isinstance(raw, ModelPhotoExtraction) and not raw.receipts:
                 raise ReceiptRecognitionError(
-                    ExpensePreviewJobError.NO_RECEIPT, "На фото не найден чек", metadata=metadata
+                    ExpensePreviewJobError.NO_RECEIPT,
+                    "На фото не найден чек",
+                    metadata=metadata,
+                    raw_response=raw_text,
                 )
             for index, receipt in enumerate(raw.receipts):
                 if receipt.total > 0 and not receipt.positions:
@@ -375,6 +543,7 @@ class OpenAIReceiptExtractor:
                         "В чеке с положительным итогом отсутствуют позиции",
                         metadata=metadata,
                         validation=((f"receipts[{index}].positions", "Список позиций пуст"),),
+                        raw_response=raw_text,
                     )
             for index, receipt in enumerate(raw.receipts):
                 if receipt.total == 0 or all(position.amount == 0 for position in receipt.positions):
@@ -383,10 +552,11 @@ class OpenAIReceiptExtractor:
                         "На фото не найдены цены",
                         metadata=metadata,
                         validation=((f"receipts[{index}]", "Нулевой итог или нулевые суммы всех позиций"),),
+                        raw_response=raw_text,
                     )
-            extracted = schema.model_validate(raw.model_dump()).with_metadata(metadata)
+            extracted = schema.model_validate(raw.model_dump()).with_metadata(metadata, raw_text)
         except ValidationError as exc:
-            raise ReceiptRecognitionError.from_validation(exc, metadata) from None
+            raise ReceiptRecognitionError.from_validation(exc, metadata, raw_text) from None
         if allowed:
             allowed_ids = {category.id for category in allowed}
             if any(
@@ -399,16 +569,22 @@ class OpenAIReceiptExtractor:
                     "Распознавание вернуло недопустимую категорию",
                     metadata=metadata,
                     validation=(("receipts[].positions[].category_id", "Категория отсутствует среди допустимых"),),
+                    raw_response=raw_text,
                 )
         return extracted
 
-    async def _content(self, body: bytes) -> tuple[str, ReceiptResponseMetadata]:
-        choice, metadata = await self._completion(body)
+    async def _content(
+        self, body: bytes, prepared: tuple[int, int, int, int, int] | None = None
+    ) -> tuple[str, ReceiptResponseMetadata, str]:
+        choice, metadata, raw_text = await self._completion(body, prepared)
         if choice.finish_reason != "stop" or metadata.refusal or not choice.message.content:
             raise ReceiptRecognitionError(
-                ExpensePreviewJobError.INVALID_RESPONSE, "Модель не вернула полный результат", metadata=metadata
+                ExpensePreviewJobError.INVALID_RESPONSE,
+                "Модель не вернула полный результат",
+                metadata=metadata,
+                raw_response=raw_text,
             )
-        return choice.message.content, metadata
+        return choice.message.content, metadata, raw_text
 
     async def classify(
         self,
@@ -473,8 +649,8 @@ class OpenAIReceiptExtractor:
             [{"type": "text", "text": json.dumps(context, ensure_ascii=False)}],
             response_format=response_format,
         )
-        content, metadata = await self._content(body)
+        content, metadata, raw_text = await self._content(body)
         try:
-            return schema.model_validate_json(content).with_metadata(metadata)
+            return schema.model_validate_json(content).with_metadata(metadata, raw_text)
         except ValidationError as exc:
-            raise ReceiptRecognitionError.from_validation(exc, metadata) from None
+            raise ReceiptRecognitionError.from_validation(exc, metadata, raw_text) from None

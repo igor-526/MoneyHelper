@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from celery.contrib.testing.worker import start_worker
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, inspect, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from core.entities import ExpensePreviewJobError, ExpensePreviewJobStatus, StoredFile
@@ -30,6 +30,7 @@ from core.schemas.projections.receipt_extraction import RefinedQRRow
 from depends import services
 from models import (
     currencies,
+    expense_preview_job_failures,
     expense_preview_job_files,
     expense_preview_job_inputs,
     expense_preview_jobs,
@@ -625,5 +626,199 @@ async def test_removed_job_drops_late_result_and_skips_remaining_photos(
             jobs, total = await repository.list_jobs(env.workspace.id, env.user.id, 10, 0)
             assert jobs == []
             assert total == 0
+            leftover = await session.scalar(
+                select(expense_preview_job_failures.c.job_id).where(expense_preview_job_failures.c.job_id == job_id)
+            )
+            assert leftover is None
+    finally:
+        await _cleanup(sessions, env, [f.id for f in seeded])
+
+
+def _public_payload(value: object) -> str:
+    if hasattr(value, "model_dump"):
+        return str(value.model_dump(mode="json"))
+    return str(value)
+
+
+async def test_failure_diagnostics_table_lifecycle(engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch) -> None:
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(expense_preview_tasks, "SessionFactory", sessions)
+    monkeypatch.setattr(expense_preview_dispatcher, "SessionFactory", sessions)
+    monkeypatch.setattr(expense_preview_dispatcher, "_publish", lambda _: None)
+    storage = InMemoryS3Storage()
+    async with sessions.begin() as session:
+        env = Environment(session)
+        await env.setup()
+        now = datetime.now(UTC)
+        seeded = await _seed_files(session, env.workspace.id, storage=storage)
+        job_id = await _enqueue(env, uuid4(), now, seeded)
+
+    try:
+        async with engine.connect() as connection:
+            columns = await connection.run_sync(
+                lambda sync: {column["name"] for column in inspect(sync).get_columns("expense_preview_job_failures")}
+            )
+            indexes = await connection.run_sync(
+                lambda sync: {index["name"] for index in inspect(sync).get_indexes("expense_preview_job_failures")}
+            )
+        assert {"id", "job_id", "metadata", "raw_response", "created_at"} <= columns
+        assert "ix_expense_preview_job_failures_created_at" in indexes
+
+        class FailingExtractor(MockReceiptExtractor):
+            async def extract(self, *args: object, **kwargs: object) -> PhotoExtraction:
+                raise ReceiptRecognitionError(
+                    ExpensePreviewJobError.INVALID_RESPONSE,
+                    "Сбой извлечения",
+                    raw_response="сырой-ответ-модели",
+                )
+
+        await expense_preview_tasks.run_expense_preview(job_id, FailingExtractor(), storage)
+        async with sessions() as session:
+            repository = ExpensePreviewJobRepository(session)
+            state = await repository.read_state(env.workspace.id, env.user.id, job_id)
+            listed, _ = await repository.list_jobs(env.workspace.id, env.user.id, 10, 0)
+            assert state.status is ExpensePreviewJobStatus.FAILED
+            public = _public_payload(state) + _public_payload(listed[0])
+            assert "metadata" not in public
+            assert "сырой-ответ-модели" not in public
+            assert "raw_response" not in public
+            with pytest.raises(ConflictError):
+                await repository.read_result(env.workspace.id, env.user.id, job_id)
+            row = (
+                (
+                    await session.execute(
+                        select(expense_preview_job_failures).where(expense_preview_job_failures.c.job_id == job_id)
+                    )
+                )
+                .mappings()
+                .one()
+            )
+            assert row["raw_response"] == "сырой-ответ-модели"
+            assert row["payload"]["stage"] == "extract_photo"
+
+        success_id = None
+        async with sessions.begin() as session:
+            env.session = session
+            success_id = await _enqueue(env, uuid4(), datetime.now(UTC), seeded)
+        await expense_preview_tasks.run_expense_preview(success_id, MockReceiptExtractor(), storage)
+        async with sessions.begin() as session:
+            repository = ExpensePreviewJobRepository(session)
+            assert (
+                await session.scalar(
+                    select(expense_preview_job_failures.c.id).where(
+                        expense_preview_job_failures.c.job_id == success_id
+                    )
+                )
+                is None
+            )
+            first = await repository.read_result(env.workspace.id, env.user.id, success_id)
+            await repository.begin_refine(env.workspace.id, env.user.id, success_id, "Исправь", datetime.now(UTC))
+
+        class FailingRefine(MockReceiptExtractor):
+            async def refine(self, *args: object, **kwargs: object) -> PhotoExtraction:
+                raise ReceiptRecognitionError(ExpensePreviewJobError.PROVIDER_ERROR, "Сбой доработки")
+
+        await expense_preview_tasks.run_expense_preview(success_id, FailingRefine(), storage)
+        async with sessions() as session:
+            repository = ExpensePreviewJobRepository(session)
+            state = await repository.read_state(env.workspace.id, env.user.id, success_id)
+            result = await repository.read_result(env.workspace.id, env.user.id, success_id)
+            assert state.status is ExpensePreviewJobStatus.SUCCEEDED
+            assert state.refine_error_code is ExpensePreviewJobError.PROVIDER_ERROR
+            public = _public_payload(state) + _public_payload(result)
+            assert "raw_response" not in public
+            row = (
+                await session.execute(
+                    select(expense_preview_job_failures.c.payload).where(
+                        expense_preview_job_failures.c.job_id == success_id
+                    )
+                )
+            ).scalar_one()
+            assert row["stage"] == "refine"
+            assert await repository.read_result(env.workspace.id, env.user.id, success_id) == first
+
+        stale_created = datetime.now(UTC) - timedelta(days=8)
+        async with sessions.begin() as session:
+            await session.execute(
+                update(expense_preview_job_failures)
+                .where(expense_preview_job_failures.c.job_id == job_id)
+                .values(created_at=stale_created)
+            )
+        await expense_preview_dispatcher.dispatch_once()
+        async with sessions.begin() as session:
+            repository = ExpensePreviewJobRepository(session)
+            assert (
+                await session.scalar(
+                    select(expense_preview_job_failures.c.id).where(expense_preview_job_failures.c.job_id == job_id)
+                )
+                is None
+            )
+            state = await repository.read_state(env.workspace.id, env.user.id, job_id)
+            assert state.status is ExpensePreviewJobStatus.FAILED
+            assert state.error_code is ExpensePreviewJobError.INVALID_RESPONSE
+            await repository.remove(env.workspace.id, env.user.id, success_id)
+            assert (
+                await session.scalar(
+                    select(expense_preview_job_failures.c.id).where(
+                        expense_preview_job_failures.c.job_id == success_id
+                    )
+                )
+                is None
+            )
+    finally:
+        await _cleanup(sessions, env, [f.id for f in seeded])
+
+
+async def test_recover_writes_empty_failure_and_diagnostics_error_keeps_job(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(expense_preview_tasks, "SessionFactory", sessions)
+    storage = InMemoryS3Storage()
+    async with sessions.begin() as session:
+        env = Environment(session)
+        await env.setup()
+        now = datetime.now(UTC)
+        seeded = await _seed_files(session, env.workspace.id, storage=storage)
+        lost_id = await _enqueue(env, uuid4(), now, seeded)
+        failed_id = await _enqueue(env, uuid4(), now, seeded)
+
+    try:
+        async with sessions.begin() as session:
+            repository = ExpensePreviewJobRepository(session)
+            assert await repository.start(lost_id, now) is not None
+            assert lost_id in await repository.recover(now + timedelta(minutes=1), now - timedelta(hours=1))
+            row = (
+                (
+                    await session.execute(
+                        select(expense_preview_job_failures).where(expense_preview_job_failures.c.job_id == lost_id)
+                    )
+                )
+                .mappings()
+                .one()
+            )
+            assert row["raw_response"] == ""
+            assert row["payload"]["stage"] is None
+            assert row["payload"]["model"] is None
+
+        async def boom(self: ExpensePreviewJobRepository, job_id: UUID, record: object) -> bool:
+            try:
+                async with self._session.begin_nested():
+                    raise RuntimeError("diagnostics")
+            except RuntimeError:
+                return True
+            return False
+
+        monkeypatch.setattr(ExpensePreviewJobRepository, "_save_failure", boom)
+
+        class FailingExtractor(MockReceiptExtractor):
+            async def extract(self, *args: object, **kwargs: object) -> PhotoExtraction:
+                raise ReceiptRecognitionError(ExpensePreviewJobError.PROVIDER_ERROR, "Сбой")
+
+        await expense_preview_tasks.run_expense_preview(failed_id, FailingExtractor(), storage)
+        async with sessions() as session:
+            state = await ExpensePreviewJobRepository(session).read_state(env.workspace.id, env.user.id, failed_id)
+            assert state.status is ExpensePreviewJobStatus.FAILED
+            assert state.error_code is ExpensePreviewJobError.PROVIDER_ERROR
     finally:
         await _cleanup(sessions, env, [f.id for f in seeded])

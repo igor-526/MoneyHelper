@@ -10,7 +10,13 @@ from celery.exceptions import SoftTimeLimitExceeded
 from core.entities import ExpensePreviewJobError
 from core.exceptions import ExpensePreviewTimeoutError, FiscalReceiptError, ReceiptRecognitionError
 from core.protocols.utils import ReceiptLLMProtocol, S3ObjectReaderProtocol
-from core.schemas import ExpensePreviewJobInput, ExpensePreviewJobResult, ExtractedReceipt
+from core.schemas import (
+    ExpensePreviewFailureRecord,
+    ExpensePreviewFailureTrace,
+    ExpensePreviewJobInput,
+    ExpensePreviewJobResult,
+    ExtractedReceipt,
+)
 from depends.repositories import get_expense_preview_job_repository
 from depends.services import get_receipt_recognition_service
 from depends.utils import get_receipt_extractor, get_s3_storage
@@ -21,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 QUEUE = "expense_preview"
 TASK_NAME = "expense_preview.recognize"
+RAW_RESPONSE_LIMIT = 16384
 app = Celery("moneyhelper", broker=settings.celery_broker_url.get_secret_value())
 app.conf.update(
     task_default_queue=QUEUE,
@@ -35,6 +42,19 @@ app.conf.update(
         "socket_timeout": 3,
     },
 )
+
+
+def truncate_raw_response(value: str, limit: int = RAW_RESPONSE_LIMIT) -> str:
+    encoded = value.encode("utf-8")
+    if len(encoded) <= limit:
+        return value
+    truncated = encoded[:limit]
+    while truncated:
+        try:
+            return truncated.decode("utf-8")
+        except UnicodeDecodeError:
+            truncated = truncated[:-1]
+    return ""
 
 
 async def recognize_preview(
@@ -73,13 +93,17 @@ async def run_expense_preview(
 
     result = None
     error = None
+    failure = None
+    diagnostics = ExpensePreviewFailureTrace()
+    recognizer_service = get_receipt_recognition_service(recognizer)
     try:
-        result = await get_receipt_recognition_service(recognizer).process(
+        result = await recognizer_service.process(
             data,
             lambda: storage if storage is not None else get_s3_storage(),
             save,
             active,
             set_stage,
+            diagnostics,
         )
         if result is None:
             return
@@ -97,32 +121,36 @@ async def run_expense_preview(
             case _:
                 error, reason = ExpensePreviewJobError.UNAVAILABLE, f"Внутренний сбой ({exception_class})"
 
-        logger.warning(
-            "Сбой распознавания: %s",
-            json.dumps(
-                {
-                    "job_id": str(job_id),
-                    "stage": stage,
-                    "file_number": file_number,
-                    "exception": exception_class,
-                    "code": error,
-                    "reason": reason,
-                    "validation": validation,
-                    "finish_reason": metadata.finish_reason if metadata is not None else None,
-                    "refusal": metadata.refusal if metadata is not None else None,
-                    "completion_tokens": metadata.completion_tokens if metadata is not None else None,
-                },
-                ensure_ascii=False,
-            ),
+        snapshot = recognizer_service.failure_metadata(diagnostics)
+        failure = ExpensePreviewFailureRecord(
+            metadata=snapshot, raw_response=truncate_raw_response(diagnostics.raw_response)
         )
+        logged = {
+            **snapshot.model_dump(mode="json"),
+            "job_id": str(job_id),
+            "stage": stage,
+            "file_number": file_number,
+            "exception": exception_class,
+            "code": error,
+            "reason": reason,
+            "validation": validation,
+            "finish_reason": metadata.finish_reason if metadata is not None else snapshot.finish_reason,
+            "refusal": metadata.refusal if metadata is not None else snapshot.refusal,
+            "completion_tokens": metadata.completion_tokens if metadata is not None else snapshot.completion_tokens,
+        }
+        logger.warning("Сбой распознавания: %s", json.dumps(logged, ensure_ascii=False))
 
+    diagnostics_failed = False
     async with SessionFactory.begin() as session:
-        await get_expense_preview_job_repository(session).finish(
+        diagnostics_failed = await get_expense_preview_job_repository(session).finish(
             job_id,
             result=result,
             error=error,
             started_at=started_at,
+            failure=failure,
         )
+    if diagnostics_failed is True:
+        logger.warning("Не удалось сохранить диагностику сбоя: job_id=%s", job_id)
 
 
 async def _run_worker_task(job_id: UUID) -> None:

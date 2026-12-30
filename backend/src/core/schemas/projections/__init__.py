@@ -17,6 +17,9 @@ from .exchange_rate import (
 )
 from .expense_preview import (
     ExpensePreviewContext,
+    ExpensePreviewFailureMetadata,
+    ExpensePreviewFailureRecord,
+    ExpensePreviewFailureTrace,
     ExpensePreviewJobFile,
     ExpensePreviewJobInput,
     ExpensePreviewJobResult,
@@ -51,6 +54,9 @@ __all__ = [
     "ExchangeRateHistory",
     "ExchangeRatePoint",
     "ExpensePreviewContext",
+    "ExpensePreviewFailureMetadata",
+    "ExpensePreviewFailureRecord",
+    "ExpensePreviewFailureTrace",
     "ExpensePreviewJobFile",
     "ExpensePreviewJobInput",
     "ExpensePreviewJobResult",

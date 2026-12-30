@@ -335,5 +335,54 @@ async def test_provider_transport_error_hides_request_url(
     with pytest.raises(ReceiptRecognitionError) as exc:
         await extractor.extract(image, categories=())
     assert exc.value.code is ExpensePreviewJobError.PROVIDER_ERROR
-    assert exc.value.metadata is None
+    assert exc.value.metadata is not None
+    assert exc.value.metadata.http_status is None
+    assert exc.value.metadata.model == "fixture-model"
     assert "секрет" not in str(exc.value)
+
+
+async def test_response_metadata_belongs_to_current_call_only(
+    options: OpenAIReceiptOptions, image: RecognitionImage
+) -> None:
+    calls = 0
+
+    def respond(_: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "id": "gen-first",
+                    "provider": "FirstHost",
+                    "choices": [
+                        {
+                            "finish_reason": "stop",
+                            "native_finish_reason": "stop",
+                            "message": {"content": json.dumps({"receipts": [_receipt()]})},
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 11, "completion_tokens": 7, "cost": 0.12},
+                },
+            )
+        return httpx.Response(502, text="второй-ответ")
+
+    extractor = OpenAIReceiptExtractor(options, httpx.MockTransport(respond))
+    first = await extractor.extract(image, categories=())
+    assert first.metadata is not None
+    assert first.metadata.generation_id == "gen-first"
+    assert first.metadata.provider == "FirstHost"
+    assert first.metadata.prompt_tokens == 11
+    assert first.metadata.completion_tokens == 7
+    assert first.metadata.cost == 0.12
+    assert first.metadata.http_status == 200
+    assert first.metadata.response_bytes is not None
+    assert first.raw_response
+    with pytest.raises(ReceiptRecognitionError) as exc:
+        await extractor.extract(image, categories=())
+    assert exc.value.metadata is not None
+    assert exc.value.metadata.generation_id is None
+    assert exc.value.metadata.provider is None
+    assert exc.value.metadata.prompt_tokens is None
+    assert exc.value.metadata.http_status == 502
+    assert "gen-first" not in (exc.value.raw_response or "")

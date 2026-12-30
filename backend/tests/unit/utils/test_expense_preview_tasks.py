@@ -538,3 +538,109 @@ async def test_worker_uses_current_classification_batch_in_diagnostics(
     assert entry["validation"][0][0] == ("rows[0].?" if structural else "rows[].row_id")
     assert "секрет" not in caplog.text and "Traceback" not in caplog.text
     assert worker_repository.finish.await_args.kwargs["error"] is ExpensePreviewJobError.INVALID_RESPONSE
+    failure = worker_repository.finish.await_args.kwargs["failure"]
+    assert failure is not None
+    assert failure.metadata.stage == "classify"
+    assert failure.metadata.check == ("schema" if structural else "row_id")
+
+
+def test_truncate_raw_response_keeps_utf8_boundary() -> None:
+    payload = "я" * 9000
+    truncated = expense_preview_tasks.truncate_raw_response(payload)
+    encoded = truncated.encode("utf-8")
+    assert len(encoded) <= expense_preview_tasks.RAW_RESPONSE_LIMIT
+    assert truncated == "я" * (expense_preview_tasks.RAW_RESPONSE_LIMIT // 2)
+    assert expense_preview_tasks.truncate_raw_response("коротко") == "коротко"
+
+
+async def test_worker_success_does_not_store_failure(
+    worker_repository: SimpleNamespace,
+) -> None:
+    data, storage = job(Decimal(20), categories=(FOOD,))
+    worker_repository.start.return_value = data
+    await expense_preview_tasks.run_expense_preview(uuid4(), MockReceiptExtractor(), storage)
+    assert worker_repository.finish.await_args.kwargs["error"] is None
+    assert worker_repository.finish.await_args.kwargs["failure"] is None
+    assert worker_repository.finish.await_args.kwargs["result"] is not None
+
+
+async def test_worker_records_extract_failure_without_model_response(
+    caplog: pytest.LogCaptureFixture, worker_repository: SimpleNamespace
+) -> None:
+    data, storage = job(Decimal(20))
+    worker_repository.start.return_value = data
+    job_id = uuid4()
+    await expense_preview_tasks.run_expense_preview(job_id, MockReceiptExtractor("failure"), storage)
+    failure = worker_repository.finish.await_args.kwargs["failure"]
+    assert failure is not None
+    assert failure.raw_response == ""
+    assert failure.metadata.stage == "extract_photo"
+    entry = _logged_failure(caplog, job_id)
+    assert "raw_response" not in entry
+    assert "Рис с курицей" not in caplog.text
+
+
+async def test_worker_refine_and_truncated_raw_are_stored(
+    caplog: pytest.LogCaptureFixture, worker_repository: SimpleNamespace
+) -> None:
+    data, storage = job(Decimal(20), categories=(FOOD,))
+    first = await recognize_preview(data, MockReceiptExtractor(), storage)
+    assert first is not None
+    worker_repository.start.return_value = data.model_copy(
+        update={"previous": PhotoExtraction(receipts=first.receipts), "refine_comment": "Исправь"}
+    )
+
+    class FailingRefine(MockReceiptExtractor):
+        async def refine(self, *args: object, **kwargs: object) -> PhotoExtraction:
+            raise ReceiptRecognitionError(
+                ExpensePreviewJobError.INVALID_RESPONSE,
+                "Сбой доработки",
+                raw_response="я" * 9000 + "секретная-позиция 20.00",
+            )
+
+    job_id = uuid4()
+    await expense_preview_tasks.run_expense_preview(job_id, FailingRefine(), storage)
+    failure = worker_repository.finish.await_args.kwargs["failure"]
+    assert failure is not None
+    assert failure.metadata.stage == "refine"
+    assert len(failure.raw_response.encode("utf-8")) <= expense_preview_tasks.RAW_RESPONSE_LIMIT
+    assert "секретная-позиция" not in caplog.text
+    assert "20.00" not in json.dumps(_logged_failure(caplog, job_id), ensure_ascii=False)
+
+
+async def test_worker_warns_when_diagnostics_write_fails(
+    caplog: pytest.LogCaptureFixture, worker_repository: SimpleNamespace
+) -> None:
+    data, storage = job(Decimal(20))
+    worker_repository.start.return_value = data
+    worker_repository.finish = AsyncMock(return_value=True)
+    job_id = uuid4()
+    await expense_preview_tasks.run_expense_preview(job_id, MockReceiptExtractor("failure"), storage)
+    messages = [record.getMessage() for record in caplog.records if record.name == expense_preview_tasks.__name__]
+    assert any(message.startswith("Сбой распознавания:") for message in messages)
+    assert f"Не удалось сохранить диагностику сбоя: job_id={job_id}" in messages
+    assert worker_repository.finish.await_args.kwargs["error"] is ExpensePreviewJobError.UNAVAILABLE
+    assert worker_repository.finish.await_args.kwargs["result"] is None
+
+
+async def test_schema_classification_failure_is_visible(
+    caplog: pytest.LogCaptureFixture, worker_repository: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data, storage = job(Decimal(20))
+    worker_repository.start.return_value = data
+
+    class BrokenSchema(MockReceiptExtractor):
+        async def classify(self, positions, *, categories, comment, units_only):
+            raise ReceiptRecognitionError.from_validation(
+                ValidationError.from_exception_data(
+                    "rows",
+                    [{"type": "missing", "loc": ("rows",), "input": {}}],
+                )
+            )
+
+    job_id = uuid4()
+    await expense_preview_tasks.run_expense_preview(job_id, BrokenSchema(), storage)
+    failure = worker_repository.finish.await_args.kwargs["failure"]
+    assert failure.metadata.stage == "classify"
+    assert failure.metadata.check == "schema"
+    assert "Рис" not in caplog.text

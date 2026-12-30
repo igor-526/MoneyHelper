@@ -68,19 +68,39 @@ class ReceiptResponseMetadata(BaseSchema):
     finish_reason: str | None = Field(default=None, description="Категория завершения генерации")
     refusal: str | None = Field(default=None, description="Категория отказа модели")
     completion_tokens: int | None = Field(default=None, description="Число токенов ответа")
+    model: str | None = Field(default=None, description="Имя модели текущего запроса")
+    provider: str | None = Field(default=None, description="Имя провайдера из ответа OpenRouter")
+    generation_id: str | None = Field(default=None, description="Идентификатор генерации из ответа провайдера")
+    http_status: int | None = Field(default=None, description="HTTP-статус ответа провайдера")
+    native_finish_reason: str | None = Field(default=None, description="Исходная причина завершения провайдера")
+    response_bytes: int | None = Field(default=None, description="Длина тела ответа провайдера в байтах")
+    prompt_tokens: int | None = Field(default=None, description="Число токенов запроса")
+    cost: float | None = Field(default=None, description="Стоимость запроса, если провайдер её вернул")
+    duration_ms: int | None = Field(default=None, description="Длительность запроса к провайдеру в миллисекундах")
+    prepared_bytes: int | None = Field(default=None, description="Размер изображения после подготовки в байтах")
+    prepared_width: int | None = Field(default=None, description="Ширина изображения после подготовки")
+    prepared_height: int | None = Field(default=None, description="Высота изображения после подготовки")
+    original_width: int | None = Field(default=None, description="Ширина исходного изображения")
+    original_height: int | None = Field(default=None, description="Высота исходного изображения")
 
 
 class ReceiptModelResponse(BaseSchema):
     """Результат модели с метаданными для диагностики в памяти."""
 
     _metadata: ReceiptResponseMetadata | None = PrivateAttr(default=None)
+    _raw_response: str = PrivateAttr(default="")
 
     @property
     def metadata(self) -> ReceiptResponseMetadata | None:
         return self._metadata
 
-    def with_metadata(self, metadata: ReceiptResponseMetadata) -> Self:
+    @property
+    def raw_response(self) -> str:
+        return self._raw_response
+
+    def with_metadata(self, metadata: ReceiptResponseMetadata, raw_response: str = "") -> Self:
         self._metadata = metadata
+        self._raw_response = raw_response
         return self
 
 

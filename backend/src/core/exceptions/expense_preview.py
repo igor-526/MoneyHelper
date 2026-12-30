@@ -57,6 +57,17 @@ class ExpensePreviewUnavailableError(AppError):
 class ExpensePreviewTimeoutError(AppError):
     status_code = 504
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        metadata: ReceiptResponseMetadata | None = None,
+        raw_response: str = "",
+    ) -> None:
+        self.metadata = metadata
+        self.raw_response = raw_response
+        super().__init__(message)
+
 
 class ReceiptRecognitionError(Exception):
     """Контролируемый сбой с безопасным описанием и диагностикой ответа."""
@@ -68,16 +79,21 @@ class ReceiptRecognitionError(Exception):
         *,
         metadata: ReceiptResponseMetadata | None = None,
         validation: tuple[tuple[str, str], ...] = (),
+        raw_response: str = "",
     ) -> None:
         self.code = code
         self.reason = reason
         self.metadata = metadata
         self.validation = validation
+        self.raw_response = raw_response
         super().__init__(reason)
 
     @classmethod
     def from_validation(
-        cls, exc: ValidationError, metadata: ReceiptResponseMetadata | None = None
+        cls,
+        exc: ValidationError,
+        metadata: ReceiptResponseMetadata | None = None,
+        raw_response: str = "",
     ) -> ReceiptRecognitionError:
         from core.entities import ExpensePreviewJobError
 
@@ -96,6 +112,7 @@ class ReceiptRecognitionError(Exception):
             "Ответ модели не прошёл проверку",
             metadata=metadata,
             validation=tuple(validation),
+            raw_response=raw_response,
         )
 
 
