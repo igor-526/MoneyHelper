@@ -9,7 +9,12 @@ from pydantic import ValidationError
 
 from core.entities import ExpensePreviewJobError, ReceiptQR, normalize_expense_position_unit
 from core.exceptions import ExpensePreviewUnavailableError, ReceiptRecognitionError
-from core.protocols.utils import FiscalReceiptProtocol, ReceiptLLMProtocol, S3ObjectReaderProtocol
+from core.protocols.utils import (
+    FiscalReceiptProtocol,
+    ReceiptLLMProtocol,
+    S3ObjectReaderProtocol,
+    S3PresignedGetUrlProtocol,
+)
 from core.schemas import (
     ClassifiedReceiptRow,
     ExpensePreviewFailureMetadata,
@@ -135,12 +140,14 @@ class ReceiptRecognitionService:
         preview: ReceiptPreviewService,
         batch_size: int,
         timeout: float,
+        image_mode: str = "inline",
     ) -> None:
         self._llm = llm
         self._fiscal = fiscal
         self._preview = preview
         self._batch_size = batch_size
         self._timeout = timeout
+        self._image_mode = image_mode
 
     def failure_metadata(self, trace: ExpensePreviewFailureTrace) -> ExpensePreviewFailureMetadata:
         return _failure_metadata(trace)
@@ -153,11 +160,12 @@ class ReceiptRecognitionService:
         active: Callable[[], Awaitable[bool]] | None = None,
         stage: Callable[[str, int | None], None] | None = None,
         diagnostics: ExpensePreviewFailureTrace | None = None,
+        presigner: Callable[[], S3PresignedGetUrlProtocol] | None = None,
     ) -> ExpensePreviewJobResult | None:
         if diagnostics is not None:
             diagnostics.category_count = len(data.context.categories)
         try:
-            return await self._process(data, storage, save, active, stage, diagnostics)
+            return await self._process(data, storage, save, active, stage, diagnostics, presigner)
         except Exception as exc:
             if diagnostics is not None:
                 self._capture(diagnostics, exc)
@@ -171,6 +179,7 @@ class ReceiptRecognitionService:
         active: Callable[[], Awaitable[bool]] | None,
         stage: Callable[[str, int | None], None] | None,
         diagnostics: ExpensePreviewFailureTrace | None,
+        presigner: Callable[[], S3PresignedGetUrlProtocol] | None,
     ) -> ExpensePreviewJobResult | None:
         if data.previous is not None and data.refine_comment is not None:
             self._mark(diagnostics, stage, "refine", None)
@@ -184,7 +193,7 @@ class ReceiptRecognitionService:
                 receipts = [await self._fiscal.fetch(ReceiptQR.parse(data.qrraw))]
             else:
                 self._mark(diagnostics, stage, "extract_photo", None)
-                photo_receipts = await self._extract_photos(data, storage(), active, stage, diagnostics)
+                photo_receipts = await self._extract_photos(data, storage, presigner, active, stage, diagnostics)
                 if photo_receipts is None:
                     return None
                 receipts = photo_receipts
@@ -253,13 +262,16 @@ class ReceiptRecognitionService:
     async def _extract_photos(
         self,
         data: ExpensePreviewJobInput,
-        storage: S3ObjectReaderProtocol,
+        storage: Callable[[], S3ObjectReaderProtocol],
+        presigner: Callable[[], S3PresignedGetUrlProtocol] | None,
         active: Callable[[], Awaitable[bool]] | None,
         stage: Callable[[str, int | None], None] | None,
         diagnostics: ExpensePreviewFailureTrace | None,
     ) -> list[ExtractedReceipt] | None:
         receipts = []
         index = 0
+        reader: S3ObjectReaderProtocol | None = None
+        signer: S3PresignedGetUrlProtocol | None = None
         for file_number, file_ref in enumerate(data.files, start=1):
             self._mark(diagnostics, stage, "extract_photo", file_number)
             if diagnostics is not None:
@@ -269,11 +281,22 @@ class ReceiptRecognitionService:
                 diagnostics.image_height = file_ref.image_height
             if active is not None and not await active():
                 return None
-            image = RecognitionImage(
-                media_type=file_ref.content_type, data=await storage.get_object(file_ref.storage_key)
-            )
-            if diagnostics is not None and diagnostics.file_size is None:
-                diagnostics.file_size = len(image.data)
+            if self._image_mode == "url":
+                if presigner is None:
+                    raise ExpensePreviewUnavailableError("Распознавание расходов не настроено")
+                if signer is None:
+                    signer = presigner()
+                image = RecognitionImage(
+                    media_type=file_ref.content_type,
+                    url=await signer.presigned_get_url(file_ref.storage_key),
+                )
+            else:
+                if reader is None:
+                    reader = storage()
+                payload = await reader.get_object(file_ref.storage_key)
+                image = RecognitionImage(media_type=file_ref.content_type, data=payload)
+                if diagnostics is not None and diagnostics.file_size is None:
+                    diagnostics.file_size = len(payload)
             try:
                 async with asyncio.timeout(self._timeout):
                     extraction = await self._llm.extract(image, categories=(), comment=None)

@@ -10,6 +10,7 @@ from botocore.exceptions import BotoCoreError
 from botocore.exceptions import ClientError as BotoClientError
 
 from core.exceptions import StorageOperationError
+from settings import AI_EXPENSE_PRESIGNED_URL_TTL_SECONDS
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -60,6 +61,13 @@ class S3Storage:
             self._log_error("get_object", exc)
             raise StorageOperationError("Не удалось обратиться к файловому хранилищу") from None
 
+    async def presigned_get_url(self, key: str) -> str:
+        try:
+            return await asyncio.to_thread(self._presign_get_sync, key)
+        except (BotoClientError, BotoCoreError, OSError) as exc:
+            self._log_error("presigned_get_url", exc)
+            raise StorageOperationError("Не удалось обратиться к файловому хранилищу") from None
+
     def _put_sync(self, key: str, data: bytes, content_type: str) -> None:
         self._client.put_object(
             Bucket=self._bucket,
@@ -75,6 +83,13 @@ class S3Storage:
             return bytes(body.read())
         finally:
             body.close()
+
+    def _presign_get_sync(self, key: str) -> str:
+        return self._client.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": self._bucket, "Key": key},
+            ExpiresIn=AI_EXPENSE_PRESIGNED_URL_TTL_SECONDS,
+        )
 
     @staticmethod
     def _log_error(operation: str, exc: Exception) -> None:

@@ -1,6 +1,7 @@
+from typing import Self
 from uuid import UUID
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, model_validator
 
 from core.entities import Currency
 
@@ -25,7 +26,14 @@ class RecognitionImage(BaseSchema):
     model_config = ConfigDict(frozen=True)
 
     media_type: str = Field(description="MIME-тип изображения")
-    data: bytes = Field(description="Содержимое изображения")
+    data: bytes | None = Field(default=None, description="Содержимое изображения в режиме inline")
+    url: str | None = Field(default=None, description="Предподписанная ссылка на изображение в режиме url")
+
+    @model_validator(mode="after")
+    def validate_payload(self) -> Self:
+        if (self.data is None) == (self.url is None):
+            raise ValueError("Нужно передать либо содержимое изображения, либо ссылку")
+        return self
 
 
 class RecognitionCategory(BaseSchema):

@@ -77,6 +77,7 @@ async def test_each_photo_is_processed_once_and_positions_are_grouped() -> None:
         async def extract(
             self, image: RecognitionImage, *, categories: tuple[RecognitionCategory, ...], comment: str | None = None
         ) -> PhotoExtraction:
+            assert image.data is not None
             self.calls.append(image.data)
             return await super().extract(image, categories=categories)
 
@@ -644,3 +645,33 @@ async def test_schema_classification_failure_is_visible(
     assert failure.metadata.stage == "classify"
     assert failure.metadata.check == "schema"
     assert "Рис" not in caplog.text
+
+
+async def test_url_mode_failure_log_hides_presigned_signature(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    worker_repository: SimpleNamespace,
+) -> None:
+    monkeypatch.setattr(settings, "ai_expense_image_mode", "url")
+    data, storage = job(Decimal(20))
+    worker_repository.start.return_value = data
+    signature = "super-secret-signature"
+    original = storage.presigned_get_url
+
+    async def signed(key: str) -> str:
+        url = await original(key)
+        return url.replace(url.split("X-Amz-Signature=")[1], signature)
+
+    storage.presigned_get_url = signed  # type: ignore[method-assign]
+    job_id = uuid4()
+    with caplog.at_level(logging.WARNING):
+        await expense_preview_tasks.run_expense_preview(job_id, MockReceiptExtractor("failure"), storage)
+    assert storage.get_calls == []
+    assert storage.presign_calls == ["ws/photo_0.png"]
+    assert signature not in caplog.text
+    assert "X-Amz-Signature" not in caplog.text
+    failure = worker_repository.finish.await_args.kwargs["failure"]
+    dumped = failure.model_dump_json()
+    assert signature not in dumped
+    assert "X-Amz-Signature" not in dumped
+    assert "https://s3.example" not in dumped

@@ -74,7 +74,8 @@ services:
       - -A
       - utils.expense_preview_tasks:app
       - worker
-      - --concurrency=3
+      - --concurrency=2
+      - --max-tasks-per-child=20
       - --queues=expense_preview
       - --loglevel=INFO
 

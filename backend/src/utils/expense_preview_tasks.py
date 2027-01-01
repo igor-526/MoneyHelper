@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 from datetime import UTC, datetime
+from typing import cast
 from uuid import UUID
 
 from celery import Celery
@@ -9,7 +10,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 
 from core.entities import ExpensePreviewJobError
 from core.exceptions import ExpensePreviewTimeoutError, FiscalReceiptError, ReceiptRecognitionError
-from core.protocols.utils import ReceiptLLMProtocol, S3ObjectReaderProtocol
+from core.protocols.utils import ReceiptLLMProtocol, S3ObjectReaderProtocol, S3PresignedGetUrlProtocol
 from core.schemas import (
     ExpensePreviewFailureRecord,
     ExpensePreviewFailureTrace,
@@ -19,7 +20,7 @@ from core.schemas import (
 )
 from depends.repositories import get_expense_preview_job_repository
 from depends.services import get_receipt_recognition_service
-from depends.utils import get_receipt_extractor, get_s3_storage
+from depends.utils import get_receipt_extractor, get_s3_presigner, get_s3_storage
 from settings import settings
 from utils.database import SessionFactory, close_database
 
@@ -62,7 +63,9 @@ async def recognize_preview(
     recognizer: ReceiptLLMProtocol,
     storage: S3ObjectReaderProtocol,
 ) -> ExpensePreviewJobResult | None:
-    return await get_receipt_recognition_service(recognizer).process(data, lambda: storage)
+    return await get_receipt_recognition_service(recognizer).process(
+        data, lambda: storage, presigner=lambda: cast(S3PresignedGetUrlProtocol, storage)
+    )
 
 
 async def run_expense_preview(
@@ -104,6 +107,7 @@ async def run_expense_preview(
             active,
             set_stage,
             diagnostics,
+            lambda: cast(S3PresignedGetUrlProtocol, storage) if storage is not None else get_s3_presigner(),
         )
         if result is None:
             return

@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from settings import DEV_DEFAULT_JWT_SECRET, Settings
+from settings import AI_EXPENSE_PRESIGNED_URL_TTL_SECONDS, DEV_DEFAULT_JWT_SECRET, Settings
 
 
 def _settings(monkeypatch: pytest.MonkeyPatch, **env: str | None) -> Settings:
@@ -215,3 +215,43 @@ def test_enabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_reads_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _settings(monkeypatch, SEEDING_ENABLED="false").seeding_enabled is False
+
+
+def test_ai_expense_image_mode_defaults_to_inline(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = _settings(monkeypatch, ENVIRONMENT="development", AI_EXPENSE_IMAGE_MODE=None)
+    assert settings.ai_expense_image_mode == "inline"
+
+
+@pytest.mark.parametrize("value", ["url", "INLINE", " Url "])
+def test_ai_expense_image_mode_accepts_known_values(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    settings = _settings(monkeypatch, ENVIRONMENT="development", AI_EXPENSE_IMAGE_MODE=value)
+    assert settings.ai_expense_image_mode == value.strip().lower()
+
+
+@pytest.mark.parametrize("value", ["public", "s3", ""])
+def test_ai_expense_image_mode_rejects_unknown_values(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    with pytest.raises(ValidationError):
+        _settings(monkeypatch, ENVIRONMENT="development", AI_EXPENSE_IMAGE_MODE=value)
+
+
+def test_presigned_url_ttl_covers_ai_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = _settings(monkeypatch, ENVIRONMENT="development")
+    assert settings.ai_expense_timeout < AI_EXPENSE_PRESIGNED_URL_TTL_SECONDS
+    assert settings.ai_expense_timeout == 120
+    assert settings.celery_task_soft_time_limit == 380
+    assert settings.celery_task_time_limit == 400
+    assert settings.celery_visibility_timeout == 600
+    assert settings.ai_expense_timeout * 3 < settings.celery_task_soft_time_limit < settings.celery_task_time_limit
+    assert settings.celery_visibility_timeout > settings.celery_task_time_limit
+
+
+def test_ai_timeout_not_below_presigned_ttl_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValidationError, match="предподписанной ссылки"):
+        _settings(
+            monkeypatch,
+            ENVIRONMENT="development",
+            AI_EXPENSE_TIMEOUT="300",
+            CELERY_TASK_SOFT_TIME_LIMIT="1000",
+            CELERY_TASK_TIME_LIMIT="1100",
+            CELERY_VISIBILITY_TIMEOUT="1200",
+        )

@@ -1,6 +1,11 @@
 import os
 import subprocess
 import sys
+from urllib.parse import parse_qs, urlsplit
+
+from settings import AI_EXPENSE_PRESIGNED_URL_TTL_SECONDS
+from tests.fakes import FakeS3PresignedGetUrl
+from utils.s3 import S3Options, S3Storage
 
 
 def test_s3_storage_import_without_development_stubs() -> None:
@@ -30,3 +35,34 @@ assert storage is not None
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+async def test_presigned_get_url_lives_300_seconds_and_uses_endpoint() -> None:
+    storage = S3Storage(
+        S3Options(
+            endpoint_url="https://s3.ru-1.storage.selcloud.ru",
+            region="ru-1",
+            bucket="mh-files",
+            access_key_id="key",
+            secret_access_key="secret",
+            addressing_style="path",
+        )
+    )
+    url = await storage.presigned_get_url("ws/photo.jpg")
+    parsed = urlsplit(url)
+    query = parse_qs(parsed.query)
+    assert parsed.scheme == "https"
+    assert parsed.netloc == "s3.ru-1.storage.selcloud.ru"
+    assert "localhost" not in url
+    assert "files.example.com" not in url
+    assert query["X-Amz-Expires"] == [str(AI_EXPENSE_PRESIGNED_URL_TTL_SECONDS)]
+    assert AI_EXPENSE_PRESIGNED_URL_TTL_SECONDS == 300
+    assert "X-Amz-Signature" in query
+
+
+async def test_fake_presigner_issues_distinct_urls() -> None:
+    presigner = FakeS3PresignedGetUrl()
+    first = await presigner.presigned_get_url("ws/photo.jpg")
+    second = await presigner.presigned_get_url("ws/photo.jpg")
+    assert first != second
+    assert presigner.calls == ["ws/photo.jpg", "ws/photo.jpg"]

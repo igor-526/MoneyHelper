@@ -19,7 +19,7 @@ from core.schemas import (
 )
 from core.schemas.api import ExpensePreviewJobRequest
 from core.services import ReceiptPreviewService, ReceiptRecognitionService
-from tests.fakes import InMemoryS3Storage, MockReceiptExtractor
+from tests.fakes import FakeS3PresignedGetUrl, InMemoryS3Storage, MockReceiptExtractor
 
 FOOD = RecognitionCategory(id=UUID(int=1), path="Еда")
 DRINK = RecognitionCategory(id=UUID(int=2), path="Напитки")
@@ -56,8 +56,8 @@ def _job() -> tuple[ExpensePreviewJobInput, InMemoryS3Storage]:
     return data, storage
 
 
-def _service(extractor: MockReceiptExtractor) -> ReceiptRecognitionService:
-    return ReceiptRecognitionService(extractor, _Fiscal(), ReceiptPreviewService(), 20, 5)
+def _service(extractor: MockReceiptExtractor, image_mode: str = "inline") -> ReceiptRecognitionService:
+    return ReceiptRecognitionService(extractor, _Fiscal(), ReceiptPreviewService(), 20, 5, image_mode)
 
 
 @pytest.mark.parametrize(
@@ -127,3 +127,32 @@ async def test_qr_classification_failure_keeps_stage_and_check() -> None:
     assert snapshot.check == "row_id"
     assert "Секретный чай" not in snapshot.model_dump_json()
     assert "qrraw" not in snapshot.model_dump_json()
+
+
+async def test_url_mode_does_not_download_and_issues_new_link_on_retry() -> None:
+    data, storage = _job()
+    presigner = FakeS3PresignedGetUrl()
+    urls: list[str] = []
+
+    class RecordingExtractor(MockReceiptExtractor):
+        async def extract(self, image, *, categories, comment=None):
+            assert image.data is None
+            assert image.url is not None
+            urls.append(image.url)
+            return await super().extract(image, categories=categories, comment=comment)
+
+    service = _service(RecordingExtractor(), "url")
+    first = await service.process(data, lambda: storage, presigner=lambda: presigner)
+    second = await service.process(data, lambda: storage, presigner=lambda: presigner)
+    assert first is not None and second is not None
+    assert storage.get_calls == []
+    assert presigner.calls == ["ws/photo.png", "ws/photo.png"]
+    assert urls[0] != urls[1]
+    assert "X-Amz-Signature" in urls[0]
+
+
+async def test_inline_mode_downloads_file() -> None:
+    data, storage = _job()
+    result = await _service(MockReceiptExtractor()).process(data, lambda: storage)
+    assert result is not None
+    assert storage.get_calls == ["ws/photo.png"]

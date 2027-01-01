@@ -13,3 +13,7 @@
 
 Helm-релизы ставятся в namespace `moneyhelper` с `imageTag` = SHA коммита и `--wait`. Секреты репозитория:
 `KUBE_CONFIG` (kubeconfig в base64) и `VITE_API_URL`; публикация образов — через `GITHUB_TOKEN`.
+
+Worker распознавания `expense-preview-worker` в Helm и Compose запускается с `--concurrency=2` и
+`--max-tasks-per-child=20`. Режим изображения задаёт секрет `AI_EXPENSE_IMAGE_MODE`: в боевом контуре
+`url` (предподписанная ссылка S3), локально `inline`, потому что адреса MinIO недоступны провайдеру модели.

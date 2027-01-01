@@ -48,7 +48,7 @@ def _resize_source(image: Image.Image) -> None:
     if pixels > _MAX_WORKING_PIXELS and image.mode in {"RGBA", "LA"}:
         # В Pillow обычный ресайз с альфа-каналом создаёт копию полного исходника.
         resampling = Image.Resampling.NEAREST
-    image.thumbnail(dimensions, resampling, reducing_gap=None)
+    image.thumbnail(dimensions, resampling, reducing_gap=2.0)
     ImageOps.exif_transpose(image, in_place=True)
 
 
@@ -63,9 +63,15 @@ def _flatten(image: Image.Image) -> Image.Image:
     return image.convert("RGB")
 
 
+def _image_bytes(source: RecognitionImage) -> bytes:
+    if source.data is None:
+        raise ClientError("Не удалось подготовить изображение для распознавания")
+    return source.data
+
+
 def _prepare_jpeg(source: RecognitionImage, byte_limit: int) -> tuple[bytes, int, int, int, int]:
     try:
-        with Image.open(BytesIO(source.data)) as original:
+        with Image.open(BytesIO(_image_bytes(source))) as original:
             original_width, original_height = original.size
             _resize_source(original)
             image = _flatten(original)
@@ -299,7 +305,7 @@ class OpenAIReceiptExtractor:
 
     def _request_bytes(
         self, image: RecognitionImage, categories: tuple[RecognitionCategory, ...], comment: str | None
-    ) -> tuple[bytes, tuple[int, int, int, int, int]]:
+    ) -> tuple[bytes, tuple[int, int, int, int, int] | None]:
         options = self._options
         content: list[dict[str, Any]] = []
         context: dict[str, Any] = {}
@@ -309,11 +315,17 @@ class OpenAIReceiptExtractor:
             context["user_comment"] = comment
         if context:
             content.append({"type": "text", "text": json.dumps(context, ensure_ascii=False)})
-        prepared, width, height, original_width, original_height = _prepare_jpeg(image, options.max_image_bytes)
-        data_url = f"data:image/jpeg;base64,{b64encode(prepared).decode('ascii')}"
-        content.append({"type": "image_url", "image_url": {"url": data_url}})
+        prepared: tuple[int, int, int, int, int] | None
+        if image.url is not None:
+            content.append({"type": "image_url", "image_url": {"url": image.url}})
+            prepared = None
+        else:
+            jpeg, width, height, original_width, original_height = _prepare_jpeg(image, options.max_image_bytes)
+            data_url = f"data:image/jpeg;base64,{b64encode(jpeg).decode('ascii')}"
+            content.append({"type": "image_url", "image_url": {"url": data_url}})
+            prepared = (len(jpeg), width, height, original_width, original_height)
         body = self._body(_SYSTEM_PROMPT, content, classify=bool(categories))
-        return body, (len(prepared), width, height, original_width, original_height)
+        return body, prepared
 
     def _refine_bytes(
         self,

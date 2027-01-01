@@ -15,3 +15,7 @@ class S3StorageProtocol(S3ObjectReaderProtocol, S3ObjectWriterProtocol, Protocol
 
 class S3UrlBuilderProtocol(Protocol):
     def build_url(self, storage_key: str) -> str: ...
+
+
+class S3PresignedGetUrlProtocol(Protocol):
+    async def presigned_get_url(self, key: str) -> str: ...

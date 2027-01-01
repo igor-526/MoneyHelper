@@ -524,7 +524,7 @@ async def test_qr_worker_retry_preserves_snapshot_and_refines_without_provider(
         await _cleanup(sessions, env)
 
 
-async def test_celery_runs_at_most_three_jobs(engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_celery_runs_at_most_two_jobs(engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch) -> None:
     broker = os.environ.get("TEST_CELERY_BROKER_URL")
     if not broker:
         pytest.skip("TEST_CELERY_BROKER_URL не задан")
@@ -550,7 +550,7 @@ async def test_celery_runs_at_most_three_jobs(engine: AsyncEngine, monkeypatch: 
         await env.setup()
         now = datetime.now(UTC)
         seeded = await _seed_files(session, env.workspace.id, storage=storage)
-        jobs = [await _enqueue(env, uuid4(), now, seeded) for _ in range(4)]
+        jobs = [await _enqueue(env, uuid4(), now, seeded) for _ in range(3)]
 
     async def statuses() -> list[ExpensePreviewJobStatus]:
         async with sessions() as session:
@@ -565,16 +565,23 @@ async def test_celery_runs_at_most_three_jobs(engine: AsyncEngine, monkeypatch: 
         pytest.fail(f"Не дождались {count} заданий в состоянии {state}")
 
     try:
-        with start_worker(celery, pool="prefork", concurrency=3, queues=[queue], perform_ping_check=False):
+        with start_worker(
+            celery,
+            pool="prefork",
+            concurrency=2,
+            queues=[queue],
+            perform_ping_check=False,
+            max_tasks_per_child=20,
+        ):
             try:
                 for job in jobs:
                     celery.send_task(expense_preview_tasks.TASK_NAME, args=[str(job)], queue=queue)
-                await wait_for(ExpensePreviewJobStatus.RUNNING, 3)
+                await wait_for(ExpensePreviewJobStatus.RUNNING, 2)
                 assert (await statuses()).count(ExpensePreviewJobStatus.QUEUED) == 1
                 await asyncio.sleep(0.15)
-                assert (await statuses()).count(ExpensePreviewJobStatus.RUNNING) == 3
+                assert (await statuses()).count(ExpensePreviewJobStatus.RUNNING) == 2
                 release.set()
-                await wait_for(ExpensePreviewJobStatus.SUCCEEDED, 4)
+                await wait_for(ExpensePreviewJobStatus.SUCCEEDED, 3)
             finally:
                 release.set()
     finally:

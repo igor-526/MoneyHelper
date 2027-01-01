@@ -31,7 +31,7 @@ migration:
 
 workers:
   - name: expense-preview-worker
-    command: ["uv", "run", "--no-sync", "celery", "-A", "utils.expense_preview_tasks:app", "worker", "--concurrency=3", "--queues=expense_preview", "-l", "info"]
+    command: ["uv", "run", "--no-sync", "celery", "-A", "utils.expense_preview_tasks:app", "worker", "--concurrency=2", "--max-tasks-per-child=20", "--queues=expense_preview", "-l", "info"]
     replicas: 1
 
   - name: expense-preview-dispatcher

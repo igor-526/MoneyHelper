@@ -79,6 +79,7 @@ from depends.utils import (
     S3StorageDep,
     S3UrlBuilderDep,
     TokenServiceDep,
+    get_ai_expense_image_mode,
     get_fiscal_receipt_client,
     get_receipt_extractor,
     get_receipt_recognition_options,
@@ -361,5 +362,10 @@ ExpensePositionUnitServiceDep = Annotated[ExpensePositionUnitService, Depends(ge
 def get_receipt_recognition_service(llm: ReceiptLLMProtocol | None = None) -> ReceiptRecognitionService:
     batch_size, timeout = get_receipt_recognition_options()
     return ReceiptRecognitionService(
-        llm or get_receipt_extractor(), get_fiscal_receipt_client(), get_receipt_preview_service(), batch_size, timeout
+        llm or get_receipt_extractor(),
+        get_fiscal_receipt_client(),
+        get_receipt_preview_service(),
+        batch_size,
+        timeout,
+        get_ai_expense_image_mode(),
     )

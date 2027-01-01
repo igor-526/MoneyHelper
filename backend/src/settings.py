@@ -11,6 +11,7 @@ ORIGIN_PATTERN = re.compile(r"^https?://[^/\s?#]+$")
 # Годится только для локальной разработки: вне development использование этого значения запрещено.
 DEV_DEFAULT_JWT_SECRET = "insecure-development-secret-key-change-me-please"
 JWT_SECRET_MIN_LENGTH = 32
+AI_EXPENSE_PRESIGNED_URL_TTL_SECONDS = 300
 
 
 def _validate_s3_url(value: str, env_name: str) -> str:
@@ -156,6 +157,11 @@ class Settings(BaseSettings):
     ai_expense_timeout: float = Field(
         default=120, alias="AI_EXPENSE_TIMEOUT", description="Таймаут запроса к ИИ в секундах", gt=0
     )
+    ai_expense_image_mode: Literal["url", "inline"] = Field(
+        default="inline",
+        alias="AI_EXPENSE_IMAGE_MODE",
+        description="Режим передачи изображения модели: url или inline",
+    )
     ai_expense_queue_ttl_seconds: int = Field(
         default=86_400,
         alias="AI_EXPENSE_QUEUE_TTL_SECONDS",
@@ -226,12 +232,19 @@ class Settings(BaseSettings):
             raise ValueError("Дедлайн ИИ, мягкий и жёсткий лимиты Celery должны возрастать")
         if self.celery_visibility_timeout <= self.celery_task_time_limit:
             raise ValueError("Период невидимости задания должен превышать жёсткий лимит Celery")
+        if self.ai_expense_timeout >= AI_EXPENSE_PRESIGNED_URL_TTL_SECONDS:
+            raise ValueError("AI_EXPENSE_TIMEOUT должен быть меньше срока жизни предподписанной ссылки")
         return self
 
     @field_validator("ai_expense_temperature", mode="before")
     @classmethod
     def parse_ai_expense_temperature(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("ai_expense_image_mode", mode="before")
+    @classmethod
+    def normalize_ai_expense_image_mode(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
 
     @field_validator("ai_expense_base_url")
     @classmethod

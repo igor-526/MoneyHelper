@@ -10,6 +10,7 @@ from core.protocols.utils import (
     FiscalReceiptProtocol,
     PasswordHasherProtocol,
     ReceiptLLMProtocol,
+    S3PresignedGetUrlProtocol,
     S3StorageProtocol,
     S3UrlBuilderProtocol,
 )
@@ -49,7 +50,7 @@ def is_registration_enabled() -> bool:
     return settings.registration_enabled
 
 
-def get_s3_storage() -> S3StorageProtocol:
+def _s3_storage() -> S3Storage:
     if not settings.s3_configured:
         raise StorageUnavailableError("Файловое хранилище не настроено")
     return S3Storage(
@@ -62,6 +63,18 @@ def get_s3_storage() -> S3StorageProtocol:
             addressing_style=settings.s3_addressing_style,
         )
     )
+
+
+def get_s3_storage() -> S3StorageProtocol:
+    return _s3_storage()
+
+
+def get_s3_presigner() -> S3PresignedGetUrlProtocol:
+    return _s3_storage()
+
+
+def get_ai_expense_image_mode() -> str:
+    return settings.ai_expense_image_mode
 
 
 def get_receipt_extractor() -> ReceiptLLMProtocol:

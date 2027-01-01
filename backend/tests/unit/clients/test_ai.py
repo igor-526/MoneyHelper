@@ -10,7 +10,7 @@ import httpx
 import pytest
 from PIL import Image
 
-from clients.ai import OpenAIReceiptExtractor, OpenAIReceiptOptions, image_data_url
+from clients.ai import _MAX_WORKING_PIXELS, OpenAIReceiptExtractor, OpenAIReceiptOptions, image_data_url
 from core.entities import ExpensePreviewJobError
 from core.exceptions import ExpensePreviewTimeoutError, ExpensePreviewUnavailableError, ReceiptRecognitionError
 from core.schemas import ReceiptCollection, RecognitionCategory, RecognitionImage
@@ -386,3 +386,59 @@ async def test_response_metadata_belongs_to_current_call_only(
     assert exc.value.metadata.prompt_tokens is None
     assert exc.value.metadata.http_status == 502
     assert "gen-first" not in (exc.value.raw_response or "")
+
+
+async def test_url_mode_sends_presigned_link_without_preparing_jpeg(
+    options: OpenAIReceiptOptions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = "https://s3.example/ws/photo.jpg?X-Amz-Expires=300&X-Amz-Signature=secret-signature"
+    image = RecognitionImage(media_type="image/jpeg", url=url)
+
+    def boom(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Режим url не должен готовить JPEG")
+
+    monkeypatch.setattr("clients.ai._prepare_jpeg", boom)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        photo = payload["messages"][1]["content"][-1]
+        assert photo["image_url"]["url"] == url
+        assert not photo["image_url"]["url"].startswith("data:")
+        return _completion({"receipts": [_receipt(currency="RUB", amount="50")]})
+
+    result = await OpenAIReceiptExtractor(options, httpx.MockTransport(respond)).extract(image, categories=())
+    assert result.metadata is not None
+    assert result.metadata.prepared_bytes is None
+
+
+async def test_inline_mode_still_prepares_data_url(options: OpenAIReceiptOptions, image: RecognitionImage) -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        data_url = payload["messages"][1]["content"][-1]["image_url"]["url"]
+        assert data_url.startswith("data:image/jpeg;base64,")
+        return _completion({"receipts": [_receipt(currency="RUB", amount="50")]})
+
+    result = await OpenAIReceiptExtractor(options, httpx.MockTransport(respond)).extract(image, categories=())
+    assert result.metadata is not None
+    assert result.metadata.prepared_bytes is not None
+
+
+def test_resize_uses_reducing_gap_and_keeps_working_pixel_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, object] = {}
+    original = Image.Image.thumbnail
+
+    def thumbnail(
+        self: Image.Image,
+        size: tuple[float, float],
+        resample: Image.Resampling = Image.Resampling.BICUBIC,
+        reducing_gap: float | None = 2.0,
+    ) -> None:
+        captured["reducing_gap"] = reducing_gap
+        original(self, size, resample, reducing_gap=reducing_gap)
+
+    monkeypatch.setattr(Image.Image, "thumbnail", thumbnail)
+    source = BytesIO()
+    Image.new("RGB", (32, 32), "white").save(source, format="JPEG")
+    image_data_url(RecognitionImage(media_type="image/jpeg", data=source.getvalue()), 4096)
+    assert captured["reducing_gap"] == 2.0
+    assert _MAX_WORKING_PIXELS == 12_000_000

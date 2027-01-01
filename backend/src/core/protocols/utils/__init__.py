@@ -2,6 +2,7 @@ from .ai_protocol import ReceiptExtractorProtocol
 from .s3_protocol import (
     S3ObjectReaderProtocol,
     S3ObjectWriterProtocol,
+    S3PresignedGetUrlProtocol,
     S3StorageProtocol,
     S3UrlBuilderProtocol,
 )
@@ -17,6 +18,7 @@ __all__ = [
     "RefreshTokenVerifierProtocol",
     "S3ObjectReaderProtocol",
     "S3ObjectWriterProtocol",
+    "S3PresignedGetUrlProtocol",
     "S3StorageProtocol",
     "S3UrlBuilderProtocol",
     "TokenIssuerProtocol",
